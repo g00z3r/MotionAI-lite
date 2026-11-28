@@ -3,7 +3,7 @@ export type LocalDate = string; // YYYY-MM-DD in StudentProfile.timezone
 export type Timestamp = string; // ISO 8601 with offset
 export interface StudentProfile { id: ID; name: string; timezone: string; semesterStart: LocalDate; semesterEnd: LocalDate; preferredSessionMinutes: number; studyPreference: 'morning' | 'afternoon' | 'evening' }
 export interface Course { id: ID; code: string; name: string; color: string; difficulty: number; confidence: number; currentGrade: number; targetGrade: number }
-export interface Assessment { id: ID; courseId: ID; title: string; dueDate: LocalDate; weightPercent: number; gradePercent: number | null }
+export interface Assessment { id: ID; courseId: ID; title: string; dueDate: LocalDate; start?: Timestamp; end?: Timestamp; weightPercent: number; gradePercent: number | null }
 export interface AcademicGoal { id: ID; courseId: ID; targetGrade: number; weeklyMinutes: number }
 export interface Availability { id: ID; weekday: number; startTime: string; endTime: string } // Monday=1, Sunday=7; HH:mm
 export interface Commitment { id: ID; title: string; start: Timestamp; end: Timestamp }

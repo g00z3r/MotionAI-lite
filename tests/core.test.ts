@@ -112,6 +112,7 @@ test('commitments validate timestamps, persist in the active semester and preser
 
 
 import { createSeed } from '../server/core/seed';
+import { timedBlocks } from '../src/features/academic-ui/calendarLayout';
 import { allocate, priority, validateSchedule } from '../server/features/academic/engine';
 import { preview, apply } from '../server/features/academic/services';
 import type { StudentContext, ScheduleChangeProposal, StudySession } from '../shared/types';
@@ -216,4 +217,44 @@ test('fragmented capacity yields flexible allocations and local timezone survive
   s.goals[0].weeklyMinutes=30;
   assert.ok(allocate(s,s.today,s.today).sessions.reduce((n,x)=>n+x.durationMinutes,0)<baseline);
 
+});
+
+test('timed demo assessments appear in hourly layout, block study capacity, and prioritize pre-exam prep',()=>{
+  const s=createSeed();
+  const expected = [
+    { id: 'midterm-calculus', date: '2026-10-23', startMin: 10*60, endMin: 12*60 },
+    { id: 'midterm-cs', date: '2026-10-24', startMin: 13*60, endMin: 15*60 },
+    { id: 'midterm-psych', date: '2026-10-25', startMin: 10*60, endMin: 11*60+30 },
+    { id: 'midterm-physics', date: '2026-10-26', startMin: 14*60, endMin: 16*60 }
+  ];
+  for (const e of expected) {
+    const a = s.assessments.find(x => x.id === e.id);
+    assert.ok(a?.start && a?.end, `${e.id} must have sample start and end`);
+    const blocks = timedBlocks(s, e.date);
+    const blk = blocks.find(b => b.id === e.id && b.kind === 'Assessment');
+    assert.ok(blk, `${e.id} must appear in timedBlocks on ${e.date}`);
+    assert.equal(blk.start, e.startMin);
+    assert.equal(blk.end, e.endMin);
+  }
+  // Untimed assessments must not have fabricated start/end times
+  assert.ok(s.assessments.filter(a => !a.id.startsWith('midterm-')).every(a => !a.start && !a.end));
+
+  // Engine treats timed assessment windows as fixed unavailable time and prioritizes prep before the exam
+  s.sessions = [];
+  s.availability = Array.from({ length: 7 }, (_, i) => ({ id: `av-${i}`, weekday: i + 1, startTime: '09:00', endTime: '20:00' }));
+  const plan = allocate(s, '2026-10-23', '2026-10-26');
+  validateSchedule(s, plan.sessions, new Set(['2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26']));
+  for (const e of expected) {
+    const a = s.assessments.find(x => x.id === e.id)!;
+    const aStart = Date.parse(a.start!), aEnd = Date.parse(a.end!);
+    const timedOnDay = plan.sessions.filter(x => x.date === e.date && x.mode === 'timed');
+    for (const sess of timedOnDay) {
+      if (sess.mode !== 'timed') continue;
+      const sStart = Date.parse(sess.start), sEnd = Date.parse(sess.end);
+      assert.ok(sEnd <= aStart || sStart >= aEnd, `study session ${sess.id} must not overlap timed assessment ${e.id}`);
+      if (sess.assessmentId === e.id) {
+        assert.ok(sEnd <= aStart, `prep for ${e.id} on exam day must finish before exam starts`);
+      }
+    }
+  }
 });

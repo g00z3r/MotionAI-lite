@@ -146,7 +146,10 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
               ))}
               {blocks.map(x => {
                 const isCommitment = x.kind === 'Commitment';
-                const session = !isCommitment ? s.sessions.find(item => item.id === x.id) : undefined;
+                const isAssessment = x.kind === 'Assessment';
+                const isFixed = isCommitment || isAssessment;
+                const session = !isFixed ? s.sessions.find(item => item.id === x.id) : undefined;
+                const assessment = isAssessment ? s.assessments.find(item => item.id === x.id) : undefined;
                 const course = s.courses.find(c => c.id === x.courseId);
                 const state = session
                   ? session.status === 'completed'
@@ -162,19 +165,22 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                 const heightPx = Math.max(14, (duration / 60) * 64 - 2);
                 const tier = duration < 20 ? 'micro' : duration < 30 ? 'short' : duration < 60 ? 'medium' : 'long';
                 const theme = isCommitment ? { bg: '#f2f3f6', accent: '#8e95a8', ink: '#3b404d' } : courseTheme(x.courseId, course?.color);
-                const taskLabel = isCommitment ? x.title : cleanTaskTitle(x.title);
+                const taskLabel = isCommitment ? x.title : isAssessment ? x.title : cleanTaskTitle(x.title);
                 const primaryLabel = isCommitment ? x.title : (course?.name || taskLabel);
                 const timeRange = `${fmtMin(x.start)}–${fmtMin(x.end)}`;
+                const weightLabel = assessment ? `${assessment.weightPercent}%` : '';
                 const tooltip = isCommitment
                   ? `${x.title} · ${timeRange} (${duration} min) · Protected commitment`
-                  : `${course?.name || 'Study'} (${course?.code || ''}) · ${taskLabel} · ${timeRange} (${duration} min)${state === 'completed' ? ' · Completed' : state === 'unconfirmed' ? ' · Unconfirmed' : state === 'missed' ? ' · Skipped' : ''}`;
+                  : isAssessment
+                    ? `🔒 ${course?.name || ''} (${course?.code || ''}) · ${x.title} · ${timeRange} · ${weightLabel} · Fixed assessment`
+                    : `${course?.name || 'Study'} (${course?.code || ''}) · ${taskLabel} · ${timeRange} (${duration} min)${state === 'completed' ? ' · Completed' : state === 'unconfirmed' ? ' · Unconfirmed' : state === 'missed' ? ' · Skipped' : ''}`;
 
                 return (
                   <article
                     data-motion-id={`${x.kind}:${x.id}`}
-                    data-motion-version={JSON.stringify([x.title, x.start, x.end, session?.status, session?.date])}
-                    className={`positioned-event ${isCommitment ? 'event-fixed' : 'event-adaptive'} tier-${tier} state-${state}`}
-                    key={x.id}
+                    data-motion-version={JSON.stringify([x.title, x.start, x.end, session?.status, session?.date, assessment?.weightPercent])}
+                    className={`positioned-event ${isFixed ? 'event-fixed' : 'event-adaptive'} ${isAssessment ? 'event-assessment' : ''} tier-${tier} state-${state}`}
+                    key={`${x.kind}-${x.id}`}
                     style={{
                       top: (x.start / 60) * 64 + 1,
                       height: heightPx,
@@ -182,39 +188,42 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                       width: `calc(${100 / x.lanes}% - 4px)`,
                       backgroundColor: theme.bg,
                       borderLeftColor: theme.accent,
+                      ...(isAssessment ? { borderColor: `${theme.accent}55`, borderLeftColor: theme.accent } : {}),
                       color: theme.ink
                     }}
                     title={tooltip}
                   >
                     {tier === 'micro' && (
-                      <strong className="ev-line">{isCommitment ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                      <strong className="ev-line">{isFixed ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
                     )}
                     {tier === 'short' && (
                       <strong className="ev-line">
-                        {isCommitment ? `🔒 ${primaryLabel}` : `${primaryLabel} · ${duration}m`}
+                        {isAssessment ? `🔒 ${primaryLabel} · ${taskLabel}` : isCommitment ? `🔒 ${primaryLabel}` : `${primaryLabel} · ${duration}m`}
                       </strong>
                     )}
                     {tier === 'medium' && (
                       <>
                         <div className="ev-head">
-                          <strong className="ev-line">{isCommitment ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                          <strong className="ev-line">{isFixed ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                          {isAssessment && weightLabel && <span className="ev-badge">{weightLabel}</span>}
                           {state === 'completed' && <span className="ev-badge done" aria-label="Completed">✓</span>}
                           {state === 'unconfirmed' && <span className="ev-badge unconf" aria-label="Unconfirmed">•</span>}
                         </div>
                         <span className="ev-sub">
-                          {isCommitment ? timeRange : `${taskLabel} · ${duration} min`}
+                          {isAssessment ? `${taskLabel} · ${timeRange}` : isCommitment ? timeRange : `${taskLabel} · ${duration} min`}
                         </span>
                       </>
                     )}
                     {tier === 'long' && (
                       <>
                         <div className="ev-head">
-                          <strong className="ev-line">{isCommitment ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                          <strong className="ev-line">{isFixed ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                          {isAssessment && weightLabel && <span className="ev-badge">{weightLabel}</span>}
                           {state === 'completed' && <span className="ev-badge done" aria-label="Completed">✓</span>}
                           {state === 'unconfirmed' && <span className="ev-badge unconf" aria-label="Unconfirmed">Unconfirmed</span>}
                         </div>
                         <span className="ev-sub">
-                          {isCommitment ? `${duration} min` : `${taskLabel} · ${duration} min`}
+                          {isAssessment ? taskLabel : isCommitment ? `${duration} min` : `${taskLabel} · ${duration} min`}
                         </span>
                         <small className="ev-time">{timeRange}</small>
                       </>

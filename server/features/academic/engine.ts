@@ -44,7 +44,8 @@ function capacity(state: StudentContext, date: string): Slot[] {
     const last=slots.at(-1);
     if(last && s.start<=last.end) last.end=Math.max(last.end,s.end); else slots.push(s);
   }
-  return state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), slots);
+  const afterCommitments = state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), slots);
+  return state.assessments.reduce((s,a)=>a.start && a.end ? subtract(s,Date.parse(a.start),Date.parse(a.end)) : s, afterCommitments);
 }
 const total = (slots: Slot[]) => slots.reduce((n,s)=>n+(s.end-s.start)/60000,0);
 function reserve(slots: Slot[], session: StudySession): Slot[] | null {
@@ -217,6 +218,12 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
         }
       }
 
+      const upcomingAssessments = state.assessments
+        .filter(a=>a.courseId===task.courseId && a.gradePercent===null && a.dueDate>=date)
+        .sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id));
+      const sameDayTimed = upcomingAssessments[0]?.dueDate === date && upcomingAssessments[0]?.start
+        ? Date.parse(upcomingAssessments[0].start)
+        : null;
       const preferred=state.profile.studyPreference==='morning'?9:state.profile.studyPreference==='afternoon'?14:18;
       const preferredTime=instant(date,preferred*60,state.profile.timezone);
       const dayTimedCount = generated.filter(g => g.date === date && g.mode === 'timed').length;
@@ -229,11 +236,14 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
           const clamped = Math.max(lo, Math.min(preferredTime, hi));
           const aligned = snapTime(clamped, lo, hi, 15);
           const startMs = aligned <= hi ? aligned : snapTime(clamped, lo, hi, 5);
-          return { ...s, start: startMs };
+          const beforeExam = sameDayTimed !== null && startMs + desired * 60000 <= sameDayTimed ? 0 : 1;
+          return { ...s, start: startMs, beforeExam };
         })
-        .sort((a,b)=>Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
+        .sort((a,b)=>a.beforeExam - b.beforeExam || Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
       const slot=ordered[0];
-      const assessment=state.assessments.filter(a=>a.courseId===task.courseId && a.gradePercent===null && a.dueDate>=date).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id))[0];
+      const assessment = (sameDayTimed !== null && slot && slot.start >= sameDayTimed)
+        ? upcomingAssessments.find(a => !a.start || a.dueDate > date || Date.parse(a.start) >= slot.start + desired * 60000)
+        : upcomingAssessments[0];
       const id=task.recoveryId || uuid(`plan:${task.courseId}:${date}:${generated.filter(s=>s.courseId===task.courseId && s.date===date).length}`);
       // Never reuse a protected ID when regenerating an already reported plan.
       let unique=id; for(let i=1;kept.some(s=>s.id===unique)||generated.some(s=>s.id===unique);i++) unique=uuid(`${id}:${i}`);
