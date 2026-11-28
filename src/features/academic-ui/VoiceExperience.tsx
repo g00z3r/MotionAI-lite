@@ -1,5 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {sendVoiceCommand,type VoiceCommandResult} from '../../api';
+import {Companion} from './Companion';
+import type {SessionRequest} from './StudySession';
 import type {ApplicationServices} from '../../../shared/services';
 import type {StudentContext} from '../../../shared/types';
 
@@ -26,13 +28,18 @@ export function bindRecognition(rec:Recognition, callbacks:{text:(text:string)=>
  return ()=>{active=false;rec.onresult=null;rec.onend=null;rec.onerror=null;rec.abort();};
 }
 
-export function VoiceExperience({context,services: _services,run,busy,onClose,active=true}:{context:StudentContext;services:ApplicationServices;run:(work:()=>Promise<unknown>)=>void;busy:boolean;onClose:()=>void;active?:boolean}){
+export function VoiceExperience({context,services: _services,run,busy,onClose,active=true,sessionRequest,onSessionComplete,sessionEnding=false}:{context:StudentContext;services:ApplicationServices;run:(work:()=>Promise<unknown>)=>void;busy:boolean;onClose:()=>void;active?:boolean;sessionRequest?:SessionRequest|null;onSessionComplete?:()=>void;sessionEnding?:boolean}){
  const [listening,setListening]=useState(false);const [starting,setStarting]=useState(false);
  const [text,setText]=useState('');const [status,setStatus]=useState('Ready');const [level,setLevel]=useState(0);
  const [editorOpen,setEditorOpen]=useState(false);const [responseOpen,setResponseOpen]=useState(false);
- const [processing,setProcessing]=useState(false);const [response,setResponse]=useState<VoiceCommandResult|null>(null);
- const [history,setHistory]=useState<ChatTurn[]>([]);const [error,setError]=useState('');
- const conversationId=useRef(crypto.randomUUID());const recognition=useRef<Recognition|null>(null);const detach=useRef<(()=>void)|null>(null);
+ const [processing,setProcessing]=useState(false);
+ const memoryKey=`motion-conversation:${context.profile.id}:${context.semester.id}`;
+ const [memory]=useState<{id:string;history:ChatTurn[];response?:VoiceCommandResult|null}>(()=>{try{const saved=JSON.parse(sessionStorage.getItem(memoryKey)||'null');if(saved?.id&&Array.isArray(saved.history))return saved;}catch{}return {id:crypto.randomUUID(),history:[]};});
+ const [response,setResponse]=useState<VoiceCommandResult|null>(memory.response||null);
+ const [history,setHistory]=useState<ChatTurn[]>(memory.history);const [error,setError]=useState('');
+ const [celebrating,setCelebrating]=useState(false);const [speaking,setSpeaking]=useState(false);
+ const seenRequest=useRef(0);const ending=useRef(false);const autoDay=useRef('');const previousSchedule=useRef(JSON.stringify(context.sessions));const conversationBottom=useRef<HTMLDivElement>(null);
+ const conversationId=useRef(memory.id);const recognition=useRef<Recognition|null>(null);const detach=useRef<(()=>void)|null>(null);
  const stream=useRef<MediaStream|null>(null);const audio=useRef<AudioContext|null>(null);const frame=useRef(0);
  const alive=useRef(true);const epoch=useRef(0);const startingRef=useRef(false);const processingRef=useRef(false);
 
@@ -63,14 +70,13 @@ export function VoiceExperience({context,services: _services,run,busy,onClose,ac
   }catch(e){if(alive.current&&attempt===epoch.current)endRecording(e instanceof Error?e.message:'Microphone unavailable');}
  }
 
- async function submit(){
-  const command=text.trim();if(!command||busy||processingRef.current)return;
+ async function submit(command=text.trim()){if(!command||busy||processingRef.current)return;
   processingRef.current=true;setProcessing(true);setError('');setResponseOpen(true);
   try{
    const result=await sendVoiceCommand({text:command,sessionId:conversationId.current});
    if(!alive.current)return;
-   setHistory(prev=>[...prev.slice(-6),{role:'user',text:command},{role:'assistant',text:result.reply}]);
-   setResponse(result);
+   setHistory(prev=>[...prev.slice(-38),{role:'user',text:command},{role:'assistant',text:result.reply}]);
+   setResponse(result);received(result);
    setText('');
    if(result.mutated)run(()=>Promise.resolve());
   }catch(e){
@@ -92,8 +98,8 @@ export function VoiceExperience({context,services: _services,run,busy,onClose,ac
    });
    if(!alive.current||!result)return;
    const finalResult=result as VoiceCommandResult;
-   setHistory(prev=>[...prev.slice(-7),{role:'assistant',text:finalResult.reply}]);
-   setResponse(finalResult);
+   setHistory(prev=>[...prev.slice(-39),{role:'assistant',text:finalResult.reply}]);
+   setResponse(finalResult);received(finalResult);
    setText('');
   }catch(e){
    if(!alive.current)return;
@@ -101,6 +107,33 @@ export function VoiceExperience({context,services: _services,run,busy,onClose,ac
   }finally{processingRef.current=false;if(alive.current)setProcessing(false);}
  }
 
+ useEffect(()=>{try{sessionStorage.setItem(memoryKey,JSON.stringify({id:conversationId.current,history,response}));}catch{}},[history,response,memoryKey]);
+ function received(result:VoiceCommandResult){
+  setSpeaking(true);if(result.mutated)setCelebrating(true);
+  if((ending.current||sessionEnding)&&result.mutated&&result.tool==='submit_check_in'){ending.current=false;onSessionComplete?.();}
+ }
+ useEffect(()=>{if(!speaking)return;const timer=setTimeout(()=>setSpeaking(false),2200);return()=>clearTimeout(timer);},[speaking,history]);
+ useEffect(()=>{if(!celebrating)return;const timer=setTimeout(()=>setCelebrating(false),3600);return()=>clearTimeout(timer);},[celebrating,context.sessions]);
+ useEffect(()=>{const signature=JSON.stringify(context.sessions);if(previousSchedule.current!==signature){previousSchedule.current=signature;setCelebrating(true);}},[context.sessions]);
+ useEffect(()=>{conversationBottom.current?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});},[history,processing,responseOpen]);
+ useEffect(()=>{
+  if(processing||busy||!sessionRequest||seenRequest.current===sessionRequest.id)return;
+  seenRequest.current=sessionRequest.id;setResponseOpen(true);
+  if(sessionRequest.kind==='reopen'){setEditorOpen(true);return;}
+  if(sessionRequest.kind==='evening'){ending.current=true;setEditorOpen(true);void submit("Let's do my evening check-in.");}
+  else void submit('Morning briefing');
+ },[sessionRequest,processing,busy]);
+ useEffect(()=>{
+  const key=`motion-briefing:${context.profile.id}:${context.semester.id}:${context.today}`;
+  if(autoDay.current===key)return;autoDay.current=key;
+  try{if(localStorage.getItem(key))return;}catch{}
+  // A successful read marks the academic day; refreshes do not repeat the greeting.
+  setResponseOpen(true);processingRef.current=true;setProcessing(true);
+  void sendVoiceCommand({text:'Morning briefing',sessionId:conversationId.current}).then(result=>{
+   if(!alive.current)return;setResponse(result);setHistory(prev=>[...prev,{role:'assistant',text:result.reply}]);received(result);
+   try{localStorage.setItem(key,'shown');}catch{}
+  }).catch(e=>{if(alive.current)setError(e instanceof Error?e.message:'Could not load your briefing.');}).finally(()=>{processingRef.current=false;if(alive.current)setProcessing(false);});
+ },[context.today,context.semester.id]);
  const pending=processing||busy;
  const needsConfirm=response?.status==='needs_confirmation'&&response.pendingAction;
  const needsApproval=response?.status==='done'&&response.schedule?.needsApproval;
@@ -111,23 +144,23 @@ export function VoiceExperience({context,services: _services,run,busy,onClose,ac
    <textarea aria-label="Command transcript" placeholder='Try "Morning briefing", "I&apos;m done studying for today", or "I got 55% on my calculus midterm"' value={text} onChange={e=>{if(listening||starting)endRecording();setText(e.target.value);}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!pending&&!listening&&!starting&&text.trim()){e.preventDefault();void submit();}}}/>
    <div className="voice-editor-actions"><button disabled={pending||listening||starting||!text.trim()} onClick={()=>void submit()}>Submit Command</button></div>
   </section>
-  <section hidden={!responseOpen} className="voice-window voice-response" role="region" aria-label="AI response" aria-busy={processing}>
+  <div className="companion-dock"><section hidden={!responseOpen} className="companion-bubble" role="region" aria-label="AI response" aria-busy={processing}>
    <div className="voice-window-heading"><strong>Motion · {context.today}</strong><button className="voice-close" aria-label="Close AI response" onClick={()=>setResponseOpen(false)}>×</button></div>
    <div className="voice-response-content" aria-live="polite">
     {processing?<div className="voice-loading" role="status"><span/><span/><span/><p>Working on it...</p></div>
      :error?<p className="voice-error" role="alert">{error}</p>
-     :history.length>0?history.slice(-4).map((turn,i)=><p key={i} className={turn.role==='user'?'voice-user-turn':'voice-reply'}><strong>{turn.role==='user'?'You: ':'Motion: '}</strong>{turn.text}</p>)
+     :history.length>0?history.map((turn,i)=><p key={i} className={turn.role==='user'?'voice-user-turn':'voice-reply'}><strong>{turn.role==='user'?'You: ':'Motion: '}</strong>{turn.text}</p>)
      :<p className="voice-reply">{response?.reply}</p>}
-   </div>
+    <div ref={conversationBottom}/></div>
    {!processing&&needsConfirm&&<div className="voice-response-actions">
     <button disabled={pending} onClick={()=>void confirmAction(response!.pendingAction!.tool,response!.pendingAction!.args)}>Confirm {response!.pendingAction!.title}</button>
-    <button className="secondary" onClick={()=>{setResponse(null);setHistory(prev=>[...prev.slice(-7),{role:'assistant',text:'Cancelled. No changes were made.'}]);}}>Cancel</button>
+    <button className="secondary" onClick={()=>{setResponse(null);setHistory(prev=>[...prev.slice(-39),{role:'assistant',text:'Cancelled. No changes were made.'}]);}}>Cancel</button>
    </div>}
    {!processing&&needsApproval&&<div className="voice-response-actions">
     <button disabled={pending} onClick={()=>void confirmAction('approve_schedule_change',{proposalId:response!.schedule!.proposalId})}>Approve schedule</button>
-    <button className="secondary" onClick={()=>{setResponse(prev=>prev?{...prev,schedule:undefined}:null);setHistory(prev=>[...prev.slice(-7),{role:'assistant',text:'Schedule left unchanged. You can review the pending suggestion beside the calendar.'}]);}}>Cancel</button>
+    <button className="secondary" onClick={()=>{setResponse(prev=>prev?{...prev,schedule:undefined}:null);setHistory(prev=>[...prev.slice(-39),{role:'assistant',text:'Schedule left unchanged. You can review the pending suggestion beside the calendar.'}]);}}>Cancel</button>
    </div>}
-  </section>
+  <div className="companion-compose"><button className="text-button" onClick={()=>setEditorOpen(true)}>Reply</button><button className="text-button" disabled={pending} onClick={()=>void submit("Morning briefing")}>Briefing</button></div></section><Companion state={listening?"listening":processing?"thinking":celebrating?"celebrating":speaking?"speaking":"idle"} open={responseOpen} onClick={()=>setResponseOpen(!responseOpen)}/></div>
   <section hidden={!active} className="voice-window voice-recording" aria-label="Recording controls">
    <button className="voice-close recording-close" aria-label="Close recording controls" onClick={()=>{endRecording();onClose();}}>×</button>
    <div className={`sound-wave ${listening?'active':''}`} aria-hidden="true">{Array.from({length:31},(_,i)=><i key={i} style={{height:6+Math.sin((i+1)*1.7)**2*(listening?8+level*28:10),animationDelay:`${i*-.045}s`}}/>)}</div>
