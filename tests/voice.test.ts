@@ -664,3 +664,84 @@ test('structured AI cards and extended adaptive phrases (party, busy tomorrow, f
     await cleanup();
   }
 });
+
+test('P0 regression: exact failing hangout, party follow-up, caught-up, falling-behind and day-off phrases actually adapt calendar', async () => {
+  const sid = 'p0-adapt';
+
+  // 1. Exact hangout sentence with "4:00 p.m. to 6:00 p.m." + push down reviews -> adds commitment AND clears 2026-10-20 study sessions
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const p = await handleVoiceCommand(services, {
+        text: 'I have a hangout tomorrow from 4:00 p.m. to 6:00 p.m. can you push down all of my reviews to the next day or allocated throughout the weekend',
+        sessionId: sid
+      });
+      assert.equal(p.status, 'needs_confirmation');
+      assert.equal(p.pendingAction?.tool, 'add_commitment');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.ok(store.read().commitments.some(c => c.title === 'Hangout' && c.start === '2026-10-20T16:00:00-04:00' && c.end === '2026-10-20T18:00:00-04:00'));
+      assert.equal(done.schedule?.needsApproval, true);
+      await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: done.schedule!.proposalId } }, sessionId: sid });
+      assert.equal(store.read().sessions.filter(s => s.date === '2026-10-20' && s.status === 'planned').length, 0, 'all tomorrow reviews moved off 2026-10-20');
+      assert.ok(store.read().sessions.filter(s => s.date > '2026-10-20' && s.status === 'planned').length > 0, 'workload preserved on later days');
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 2. Exact party multi-turn with "from 6:00 p.m. to 10:00 p.m. I'm going to be partying" -> adds commitment AND clears 2026-10-20
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const ask = await handleVoiceCommand(services, { text: 'I want to party tomorrow push back all of my tasks for tomorrow', sessionId: sid });
+      assert.equal(ask.status, 'done');
+      assert.match(ask.reply, /what time/i);
+
+      const p = await handleVoiceCommand(services, { text: "from 6:00 p.m. to 10:00 p.m. I'm going to be partying", sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      assert.equal(p.pendingAction?.tool, 'add_commitment');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.ok(store.read().commitments.some(c => c.title === 'Party' && c.start === '2026-10-20T18:00:00-04:00' && c.end === '2026-10-20T22:00:00-04:00'));
+      await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: done.schedule!.proposalId } }, sessionId: sid });
+      assert.equal(store.read().sessions.filter(s => s.date === '2026-10-20' && s.status === 'planned').length, 0);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 3. Caught up with calculus -> removes today's calculus study session on approval without fabricating logs
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const logsBefore = store.read().logs.length;
+      const p = await handleVoiceCommand(services, { text: "I'm already caught up with calculus, so I don't need to study it today.", sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: done.schedule!.proposalId } }, sessionId: sid });
+      assert.equal(store.read().sessions.filter(s => s.courseId === 'calculus' && s.date === '2026-10-19' && s.status === 'planned').length, 0);
+      assert.equal(store.read().logs.length, logsBefore);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 4. Falling behind in data structures -> lowers confidence and proposes updated schedule
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const p = await handleVoiceCommand(services, { text: "I'm falling behind in data structures. Can you give me more time to study it?", sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.equal(store.read().courses.find(c => c.id === 'cs')?.confidence, 3);
+      assert.ok(done.schedule?.proposalId);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 5. Take tomorrow off -> adds Personal break on 2026-10-20 and moves all planned sessions off 2026-10-20
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const p = await handleVoiceCommand(services, { text: 'I want to take tomorrow off.', sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      assert.equal(p.pendingAction?.tool, 'add_commitment');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: done.schedule!.proposalId } }, sessionId: sid });
+      assert.ok(store.read().commitments.some(c => c.title === 'Personal break' && c.start.startsWith('2026-10-20T')));
+      assert.equal(store.read().sessions.filter(s => s.date === '2026-10-20' && s.status === 'planned').length, 0);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+});

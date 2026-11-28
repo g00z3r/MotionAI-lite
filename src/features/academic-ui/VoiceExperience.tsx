@@ -343,7 +343,12 @@ export function VoiceExperience({
       });
       if (!alive.current || !result) return;
       const finalResult = result as VoiceCommandResult;
-      setHistory(prev => [...prev.slice(-39), { role: 'assistant', text: finalResult.reply, ...(finalResult.card ? { card: finalResult.card } : {}) }]);
+      setHistory(prev => {
+        const cleaned = tool === 'approve_schedule_change'
+          ? prev.filter(t => !(t.card?.kind === 'proposal' && t.card.status === 'pending'))
+          : prev;
+        return [...cleaned.slice(-39), { role: 'assistant', text: finalResult.reply, ...(finalResult.card ? { card: finalResult.card } : {}) }];
+      });
       setResponse(finalResult);
       received(finalResult);
       setText('');

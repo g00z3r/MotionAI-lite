@@ -18,7 +18,7 @@ function minor(changes: ScheduleChange[], today: string): boolean {
   return shift<=30*60000 && Date.parse(a.end)-Date.parse(a.start)===Date.parse(b.end)-Date.parse(b.start) && JSON.stringify(restA)===JSON.stringify(restB);
 }
 function propose(state: StudentContext, reason: string, start: string, end: string): ScheduleChangeProposal {
-  const result=allocate(state,start,end);
+  const result=allocate(state,start,end,reason);
   const changes: ScheduleChange[]=[];
   const next=new Map(result.sessions.map(s=>[s.id,s]));
   for(const before of state.sessions) {

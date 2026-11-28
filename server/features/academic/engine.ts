@@ -94,10 +94,12 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
 }
 
 interface Task { courseId: string; start: string; end: string; remaining: number; assigned: number; score: number; recoveryId?: string }
-export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string) {
+export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, reason = '') {
   const start=[requestedStart,state.today,state.profile.semesterStart].sort().at(-1)!;
   const end=[requestedEnd,state.profile.semesterEnd].sort()[0];
   if(start>end) return {sessions:state.sessions,unscheduledMinutes:0,outstandingCatchUpMinutes:0};
+  const postponeDays = new Set([...reason.matchAll(/\[POSTPONE_DAY:(\d{4}-\d{2}-\d{2})\]/g)].map(m => m[1]));
+  const skipCourseDays = new Set([...reason.matchAll(/\[SKIP_COURSE_DAY:([^:\]]+):(\d{4}-\d{2}-\d{2})\]/g)].map(m => `${m[1]}:${m[2]}`));
   const tasks: Task[]=[];
   const surplus=new Map<string,number>();
   for(const log of state.logs) {
@@ -160,12 +162,13 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   const kept=state.sessions.filter(s=>!editable.includes(s));
   const generated: StudySession[]=[];
   for(let date=start;date<=end;date=addDays(date,1)) {
+    if (postponeDays.has(date)) continue;
     let slots=capacity(state,date); let flexible=0;
     // Completed work occupies real time even though it is never changed.
     for(const s of kept.filter(s=>s.date===date && s.status!=='missed')) {
       if(s.mode==='timed') slots=subtract(slots,Date.parse(s.start),Date.parse(s.end)); else flexible+=s.durationMinutes;
     }
-    const candidates=editable.filter(s=>s.date===date).sort((a,b)=>a.mode===b.mode?a.id.localeCompare(b.id):a.mode==='timed'?-1:1);
+    const candidates=editable.filter(s=>s.date===date && !skipCourseDays.has(`${s.courseId}:${date}`)).sort((a,b)=>a.mode===b.mode?a.id.localeCompare(b.id):a.mode==='timed'?-1:1);
     for(let s of candidates) {
       if(s.title!=='Catch-up study' && s.durationMinutes>state.profile.preferredSessionMinutes) continue;
       const task=tasks.find(t=>t.courseId===s.courseId && t.start<=date && t.end>=date && t.remaining>=s.durationMinutes && (t.recoveryId ? t.recoveryId===s.id : !recovery.has(s.id)));
@@ -198,7 +201,7 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       return assessment.title;
     };
     while(total(slots)>flexible) {
-      const task=tasks.filter(t=>t.start<=date && t.end>=date && t.remaining>0 && (!t.recoveryId || (t.remaining<=total(slots)-flexible && !generated.some(s=>s.id===t.recoveryId)))).sort((a,b)=>b.score/(1+b.assigned/state.profile.preferredSessionMinutes)-a.score/(1+a.assigned/state.profile.preferredSessionMinutes) || a.courseId.localeCompare(b.courseId) || (a.recoveryId||'').localeCompare(b.recoveryId||''))[0];
+      const task=tasks.filter(t=>t.start<=date && t.end>=date && t.remaining>0 && !skipCourseDays.has(`${t.courseId}:${date}`) && (!t.recoveryId || (t.remaining<=total(slots)-flexible && !generated.some(s=>s.id===t.recoveryId)))).sort((a,b)=>b.score/(1+b.assigned/state.profile.preferredSessionMinutes)-a.score/(1+a.assigned/state.profile.preferredSessionMinutes) || a.courseId.localeCompare(b.courseId) || (a.recoveryId||'').localeCompare(b.recoveryId||''))[0];
       if(!task) break;
       const capLeft = total(slots) - flexible;
       let desired: number;

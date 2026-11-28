@@ -105,6 +105,8 @@ interface CheckInDraft {
 interface PersonalTimeDraft {
   title: string;
   date: string;
+  postponeDay?: boolean;
+  reasonHint?: string;
 }
 interface SessionState {
   semesterId: string;
@@ -389,38 +391,79 @@ function parseConfidenceChange(text: string, currentConfidence: number): number 
   return undefined;
 }
 
+function normalizeSpeechTimes(text: string): string {
+  const words: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12' };
+  return text
+    .replace(/\b([ap])\.m\.?/gi, (_, ap: string) => `${ap.toLowerCase()}m`)
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, w => words[w.toLowerCase()] ?? w);
+}
+
+function extractTimeRange(raw: string): { startTime: string; endTime: string } | null {
+  const text = normalizeSpeechTimes(raw);
+  const m = text.match(/\b(?:from|between)?\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|and|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
+  if (!m) return null;
+  let s = m[1].trim();
+  let e = m[2].trim();
+  // Inherit pm/am when student says "between 6 and 10 tonight" or "from 4 to 6 pm"
+  const eMer = e.match(/(am|pm)$/i)?.[1];
+  const sMer = s.match(/(am|pm)$/i)?.[1];
+  if (!sMer && eMer) s = `${s} ${eMer}`;
+  if (!sMer && !eMer && /\b(tonight|evening|afternoon|night)\b/i.test(text)) {
+    s = `${s} pm`;
+    e = `${e} pm`;
+  }
+  try {
+    return { startTime: parseTime(s), endTime: parseTime(e) };
+  } catch {
+    return null;
+  }
+}
+
+function wantsDayPostponed(text: string): boolean {
+  return /\b(push (?:back|down)|move|shift|clear|redistribute|allocate|postpone)\b.*\b(all|my|reviews?|tasks?|sessions?|studying|work|everything)\b/i.test(text)
+    || /\b(take (?:the )?(?:today|tomorrow|\w+day) off|day off|rest day|want (?:a )?break)\b/i.test(text);
+}
+
 function extractCommitmentOrAvailability(ctx: StudentContext, text: string): ExtraAction | null {
   const lower = text.toLowerCase();
-  const timeRange = text.match(/\b(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
-  const startAndDur = !timeRange ? text.match(/\bat\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s+for\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i) : null;
+  const norm = normalizeSpeechTimes(text);
+  const tr = extractTimeRange(text);
+  const startAndDur = !tr ? norm.match(/\bat\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s+for\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i) : null;
   const isAvailability = /\b(available|unavailable|free to study|study hours|every day|weekdays|weekends|busy\s+(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays))\b/i.test(lower);
 
-  if ((timeRange || startAndDur) && !isAvailability && /\b(have|add|schedule|shift|work|dentist|doctor|appointment|meeting|seminar|practice|game|class|event|dinner|lunch|commitment)\b/i.test(lower)) {
+  if ((tr || startAndDur) && !isAvailability && /\b(have|add|schedule|shift|work|dentist|doctor|appointment|meeting|seminar|practice|game|class|event|dinner|lunch|commitment|hangout|hang out|party|celebrate|friends)\b/i.test(lower)) {
     const date = findDateToken(text) ?? 'tomorrow';
-    const cleaned = text
-      .replace(/^(?:i\s+have\s+(?:a\s+|an\s+)?|add\s+(?:a\s+|an\s+)?(?:commitment\s+(?:for\s+)?)?|schedule\s+(?:a\s+|an\s+)?)/i, '')
-      .replace(/\b(?:on\s+)?(?:today|tomorrow|yesterday|(?:this|next)\s+\w+day|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/gi, '')
-      .replace(/\b(?:from\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-|–|until)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, '')
-      .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s+for\s+\d+(?:\.\d+)?\s*(?:hours?|hrs?|minutes?|mins?)\b/gi, '')
-      .replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim();
-    const title = cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : 'Commitment';
-    if (timeRange) {
-      const args = { title, date, startTime: timeRange[1].trim(), endTime: timeRange[2].trim() };
-      return { tool: 'add_commitment', args, summary: `Add "${title}" on ${resolveDate(ctx, date)} (${parseTime(args.startTime)}–${parseTime(args.endTime)})` };
+    const title = /hang ?out/i.test(lower) ? 'Hangout'
+      : /party|celebrate/i.test(lower) ? 'Party'
+      : /work|shift/i.test(lower) ? 'Work'
+      : /dentist/i.test(lower) ? 'Dentist appointment'
+      : /doctor/i.test(lower) ? 'Doctor appointment'
+      : /friends/i.test(lower) ? 'Time with friends'
+      : norm
+          .replace(/^(?:i\s+have\s+(?:a\s+|an\s+)?|add\s+(?:a\s+|an\s+)?(?:commitment\s+(?:for\s+)?)?|schedule\s+(?:a\s+|an\s+)?)/i, '')
+          .replace(/\b(?:on\s+)?(?:today|tomorrow|yesterday|(?:this|next)\s+\w+day|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/gi, '')
+          .replace(/\b(?:from|between)?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|and|-|–|until)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, '')
+          .replace(/\b(?:can you|could you|please).*$/i, '')
+          .replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim() || 'Commitment';
+    const cleanTitle = title[0].toUpperCase() + title.slice(1);
+    const postponeDay = wantsDayPostponed(text);
+    if (tr) {
+      const args: Record<string, unknown> = { title: cleanTitle, date, startTime: tr.startTime, endTime: tr.endTime, ...(postponeDay ? { postponeDay: true } : {}) };
+      return { tool: 'add_commitment', args, summary: `Add "${cleanTitle}" on ${resolveDate(ctx, date)} (${tr.startTime}–${tr.endTime})${postponeDay ? ' and redistribute that day\'s study sessions' : ''}` };
     }
     if (startAndDur) {
       const unit = startAndDur[3].toLowerCase();
       const durationMinutes = unit.startsWith('h') ? Math.round(Number(startAndDur[2]) * 60) : Math.round(Number(startAndDur[2]));
-      const args = { title, date, startTime: startAndDur[1].trim(), durationMinutes };
-      return { tool: 'add_commitment', args, summary: `Add "${title}" on ${resolveDate(ctx, date)} (${parseTime(args.startTime)} for ${durationMinutes} min)` };
+      const args: Record<string, unknown> = { title: cleanTitle, date, startTime: startAndDur[1].trim(), durationMinutes, ...(postponeDay ? { postponeDay: true } : {}) };
+      return { tool: 'add_commitment', args, summary: `Add "${cleanTitle}" on ${resolveDate(ctx, date)} (${parseTime(startAndDur[1].trim())} for ${durationMinutes} min)${postponeDay ? ' and redistribute that day\'s study sessions' : ''}` };
     }
   }
 
   if (/\b(busy|unavailable|available|free|availability)\b/i.test(lower)) {
     const daysMatch = text.match(/\b(every ?day|daily|weekdays?|weekends?|(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*(?:\s*(?:,|and)\s*)?)+)\b/i);
     if (daysMatch) {
-      const action = /\b(busy|unavailable|block|remove)\b/i.test(lower) ? (timeRange ? 'remove' : 'clear') : /\badd\b/i.test(lower) ? 'add' : 'set';
-      const args = { days: daysMatch[1], action, ...(timeRange ? { startTime: timeRange[1].trim(), endTime: timeRange[2].trim() } : {}) };
+      const action = /\b(busy|unavailable|block|remove)\b/i.test(lower) ? (tr ? 'remove' : 'clear') : /\badd\b/i.test(lower) ? 'add' : 'set';
+      const args = { days: daysMatch[1], action, ...(tr ? { startTime: tr.startTime, endTime: tr.endTime } : {}) };
       return { tool: 'set_availability', args, summary: `Update availability (${action} ${daysMatch[1]})` };
     }
   }
@@ -621,7 +664,7 @@ function routeLocally(ctx: StudentContext, raw: string, session: SessionState): 
         }
       };
     }
-    return { name: 'replan_schedule', args: { reason: `Student is caught up in ${course.name}; reduce or reallocate upcoming study allocations.` } };
+    return { name: 'replan_schedule', args: { reason: `Student is caught up in ${course.name}; reduce or reallocate upcoming study allocations. [SKIP_COURSE_DAY:${course.id}:${ctx.today}]` } };
   }
 
   // 0b. Finished everything today ("I finished everything I needed to do today")
@@ -660,26 +703,29 @@ function routeLocally(ctx: StudentContext, raw: string, session: SessionState): 
     };
   }
 
-  // 0d. Taking an intentional break today ("I just want a break today", "take the day off")
-  // Never treat an intentional break as failed study adherence (missed): protect it as a personal commitment.
-  if (/\b(want a break|need a break|take a break|taking a break|day off|rest day)\b/i.test(lower)) {
-    const todayWeekday = (() => { const d = new Date(`${ctx.today}T12:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; })();
-    const todayAvail = ctx.availability.filter(a => a.weekday === todayWeekday).sort((a, b) => a.startTime.localeCompare(b.startTime));
-    const startTime = todayAvail[0]?.startTime ?? '14:00';
-    const endTime = todayAvail.at(-1)?.endTime ?? '20:00';
-    return { name: 'add_commitment', args: { title: 'Personal break', date: 'today', startTime, endTime } };
+  // 0d. Taking an intentional break ("I just want a break today", "I want to take tomorrow off")
+  // Never treat an intentional break as failed study adherence (missed): protect it as a personal commitment + redistribute that day.
+  if (/\b(want a break|need a break|take a break|taking a break|day off|rest day|take (?:today|tomorrow|\w+day) off)\b/i.test(lower)) {
+    const dateToken = findDateToken(text) ?? 'today';
+    const targetDate = resolveDate(ctx, dateToken);
+    const weekday = (() => { const d = new Date(`${targetDate}T12:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; })();
+    const avail = ctx.availability.filter(a => a.weekday === weekday).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const startTime = avail[0]?.startTime ?? '14:00';
+    const endTime = avail.at(-1)?.endTime ?? '20:00';
+    return { name: 'add_commitment', args: { title: 'Personal break', date: dateToken, startTime, endTime, postponeDay: true } };
   }
 
-  // 0e. Protecting personal time ("I want to go out with my friends tonight", "I wanna party tonight", "I'm busy tomorrow")
-  if (/\b(go out|hang out|see friends|with (?:my )?friends|party|celebrate|date night|movie night|personal time|take tonight off|busy (?:today|tonight|tomorrow))\b/i.test(lower)) {
-    const timeRange = text.match(/\b(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
+  // 0e. Protecting personal time ("I want to go out with my friends tonight", "I wanna party tomorrow push back all my tasks", "I have a hangout tomorrow 4:00 p.m. to 6:00 p.m.", "I'm busy tomorrow")
+  if (/\b(go out|hang ?out|see friends|with (?:my )?friends|party|celebrate|date night|movie night|personal time|take tonight off|busy (?:today|tonight|tomorrow))\b/i.test(lower)) {
+    const tr = extractTimeRange(text);
     const date = findDateToken(text) ?? 'today';
-    const title = /party|celebrate/i.test(lower) ? 'Party' : /friends/i.test(lower) ? 'Time with friends' : /busy/i.test(lower) ? 'Personal commitment' : 'Personal time';
-    if (timeRange) {
-      return { name: 'add_commitment', args: { title, date, startTime: timeRange[1].trim(), endTime: timeRange[2].trim() } };
+    const postponeDay = wantsDayPostponed(text);
+    const title = /hang ?out/i.test(lower) ? 'Hangout' : /party|celebrate/i.test(lower) ? 'Party' : /friends/i.test(lower) ? 'Time with friends' : /busy/i.test(lower) ? 'Personal commitment' : 'Personal time';
+    if (tr) {
+      return { name: 'add_commitment', args: { title, date, startTime: tr.startTime, endTime: tr.endTime, ...(postponeDay ? { postponeDay: true } : {}) } };
     }
-    session.personalTime = { title, date };
-    return { conversational: `Sounds good — what time would you like me to protect for "${title}" ${date === 'today' ? 'today' : date} (for example, "6 PM to 10 PM" or "all day") so I can reorganize your study sessions around it?` };
+    session.personalTime = { title, date, postponeDay, reasonHint: text };
+    return { conversational: `Sounds good — what time would you like me to protect for "${title}" ${date === 'today' ? 'today' : date} (for example, "6 PM to 10 PM" or "all day") so I can ${postponeDay ? 'protect that time and move your tasks off that day' : 'reorganize your study sessions around it'}?` };
   }
 
   // 0. Evening check-in trigger
@@ -845,7 +891,21 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
     }
     const tool = tools.get(input.confirm.tool);
     if (!tool) throw new ServiceError('NOT_FOUND', `Unknown tool "${input.confirm.tool}".`);
-    const data = await tool.run(input.confirm.args);
+    const { postponeDay, ...toolArgs } = input.confirm.args as Record<string, unknown> & { postponeDay?: boolean };
+    let data = await tool.run(toolArgs);
+    // If the student also asked to push back / clear all flexible work on that commitment's day,
+    // trigger the real scheduling engine with [POSTPONE_DAY:YYYY-MM-DD] so all sessions on that day redistribute!
+    if (tool.name === 'add_commitment' && postponeDay) {
+      const savedDate = (data.saved as { date?: string } | undefined)?.date;
+      if (savedDate) {
+        const refreshed = await services.previewScheduleChanges({
+          reason: `Protected "${String(toolArgs.title)}" and moved flexible study sessions off ${savedDate} [POSTPONE_DAY:${savedDate}]`
+        });
+        const updatedCtx = await services.getStudentContext({});
+        const schedule = describeProposal(updatedCtx, refreshed);
+        data = { ...data, schedule, message: `Added "${String(toolArgs.title)}" on ${savedDate} and proposed moving that day's study sessions to upcoming days. ${schedule.message}` };
+      }
+    }
     const schedule = data.schedule as ScheduleSummary | undefined;
     const reply = typeof data.message === 'string' ? data.message : formatReadReply(tool.name, data);
     const card = buildProposalCard(schedule);
@@ -951,16 +1011,16 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
     }
   }
 
-  // 2c. Local fallback: complete a pending personal-time follow-up ("6 PM to 10 PM" or "all day")
+  // 2c. Local fallback: complete a pending personal-time follow-up ("from 6:00 p.m. to 10:00 p.m." or "all day")
   if (session.personalTime) {
-    const timeRange = input.text.match(/\b(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
+    const tr = extractTimeRange(input.text);
     const allDay = /\ball day\b|\bwhole day\b/i.test(input.text);
-    if (timeRange || allDay) {
-      const { title, date } = session.personalTime;
+    if (tr || allDay) {
+      const { title, date, postponeDay } = session.personalTime;
       session.personalTime = undefined;
-      const args = timeRange
-        ? { title, date, startTime: timeRange[1].trim(), endTime: timeRange[2].trim() }
-        : { title, date, startTime: '09:00', endTime: '21:00' };
+      const args: Record<string, unknown> = tr
+        ? { title, date, startTime: tr.startTime, endTime: tr.endTime, ...(postponeDay ? { postponeDay: true } : {}) }
+        : { title, date, startTime: '09:00', endTime: '21:00', ...(postponeDay ? { postponeDay: true } : {}) };
       const summary = summarizePendingAction(ctx, 'add_commitment', 'Add commitment', args);
       recordTurn(session, 'assistant', summary);
       return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'add_commitment', mutated: false, pendingAction: { tool: 'add_commitment', title: 'Add commitment', summary, args } };
