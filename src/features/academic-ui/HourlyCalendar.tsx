@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentContext } from '../../../shared/types';
-import { timedBlocks } from './calendarLayout';
+import { timedBlocks, zonedParts } from './calendarLayout';
 
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 const fmtMin = (m: number) => {
@@ -58,11 +58,15 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
 
   const dayBlocks = useMemo(() => days.map(day => ({ day, blocks: timedBlocks(s, day) })), [s, days]);
 
+  const earliestMinute = useMemo(
+    () => dayBlocks.flatMap(d => d.blocks).reduce((min, b) => Math.min(min, b.start), Infinity),
+    [dayBlocks]
+  );
+
   useEffect(() => {
-    const earliest = dayBlocks.flatMap(d => d.blocks).reduce((min, b) => Math.min(min, b.start), Infinity);
-    const targetHour = Number.isFinite(earliest) ? Math.max(6, Math.min(13, Math.floor(earliest / 60) - 1)) : 8;
+    const targetHour = Number.isFinite(earliestMinute) ? Math.max(6, Math.min(13, Math.floor(earliestMinute / 60) - 1)) : 8;
     scroll.current?.scrollTo({ top: targetHour * 64 });
-  }, [days[0]]);
+  }, [days[0], earliestMinute]);
 
   const hasDeadlines = days.some(day => s.assessments.some(a => a.dueDate === day));
 
@@ -87,6 +91,9 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
             const extra = list.length - 1;
             const course = first ? s.courses.find(c => c.id === first.courseId) : undefined;
             const urgency = first ? deadlineUrgency(first.dueDate, s.today, first.gradePercent !== null) : 'upcoming';
+            const firstTime = first?.start && first?.end
+              ? `${fmtMin(zonedParts(first.start, s.profile.timezone).minute)}–${fmtMin(zonedParts(first.end, s.profile.timezone).minute)}`
+              : '';
             return (
               <div className="deadline-cell" key={day}>
                 {first && (
@@ -95,12 +102,12 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                     data-motion-version={JSON.stringify(first)}
                     className={`deadline-pill ${urgency}`}
                     style={{ borderLeftColor: course?.color || '#d3944e' }}
-                    title={`${course?.name || ''} (${course?.code || ''}) · ${first.title} (${first.weightPercent}%) · Fixed deadline`}
+                    title={`${course?.name || ''} (${course?.code || ''}) · ${first.title}${firstTime ? ` · ${firstTime}` : ''} (${first.weightPercent}%) · Fixed deadline`}
                   >
                     <span className="deadline-title">
                       <span aria-hidden="true">🔒</span> {course?.code} · {first.title}
                     </span>
-                    <small>{first.weightPercent}%{urgency === 'due-today' ? ' · Today' : urgency === 'overdue' ? ' · Check status' : ''}</small>
+                    <small>{firstTime ? `${firstTime} · ` : ''}{first.weightPercent}%{urgency === 'due-today' ? ' · Today' : urgency === 'overdue' ? ' · Check status' : ''}</small>
                   </article>
                 )}
                 {extra > 0 && (
@@ -116,11 +123,14 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                   <div className="deadline-popover" role="dialog" aria-label={`Deadlines on ${day}`}>
                     {list.map(a => {
                       const c = s.courses.find(x => x.id === a.courseId);
+                      const aTime = a.start && a.end
+                        ? `${fmtMin(zonedParts(a.start, s.profile.timezone).minute)}–${fmtMin(zonedParts(a.end, s.profile.timezone).minute)}`
+                        : '';
                       return (
                         <div key={a.id} className="deadline-popover-row">
                           <span style={{ color: c?.color }}>{c?.code}</span>
                           <strong>{a.title}</strong>
-                          <small>{a.weightPercent}%</small>
+                          <small>{aTime ? `${aTime} · ` : ''}{a.weightPercent}%</small>
                         </div>
                       );
                     })}

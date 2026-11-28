@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { StudentContext, Semester } from '../../shared/types';
-import { createSeed } from './seed';
+import { createSeed, DEMO_MIDTERM_TIMES } from './seed';
 import { ServiceError } from './errors';
 interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext> }
 export interface Store {
@@ -25,6 +25,21 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
     await db.write();
   }
   const data = () => db.data as Database;
+  // Non-destructively backfill known demo midterm times on existing demo-student records only.
+  // Never fabricate times for imported syllabuses or alter progress, commitments, or study history.
+  let backfilled = false;
+  for (const term of Object.values(data().terms)) {
+    if (term.profile?.id !== 'demo-student') continue;
+    for (const a of term.assessments || []) {
+      const sample = DEMO_MIDTERM_TIMES[a.id];
+      if (sample && a.dueDate === sample.dueDate && (!a.start || !a.end)) {
+        a.start = sample.start;
+        a.end = sample.end;
+        backfilled = true;
+      }
+    }
+  }
+  if (backfilled) await db.write();
   let queue: Promise<unknown> = Promise.resolve();
   function transaction<T>(work: (draft: Database) => T): Promise<T> {
     const result = queue.then(async () => {

@@ -258,3 +258,31 @@ test('timed demo assessments appear in hourly layout, block study capacity, and 
     }
   }
 });
+
+test('openStore non-destructively backfills demo midterm times on existing DB without fabricating imported syllabus times', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'motion-backfill-'));
+  try {
+    const dbPath = join(dir, 'db.json');
+    // Simulate an existing persisted v2 database created before midterm times existed
+    const legacySeed = createSeed();
+    for (const a of legacySeed.assessments) { delete a.start; delete a.end; }
+    legacySeed.assessments.push({ id: 'imported-uuid-1', courseId: 'calculus', title: 'Imported Essay', dueDate: '2026-11-10', weightPercent: 15, gradePercent: null });
+    legacySeed.commitments.push({ id: 'custom-c', title: 'Custom commitment', start: '2026-10-22T18:00:00-04:00', end: '2026-10-22T20:00:00-04:00' });
+    const v2 = { version: 2, activeId: 'fall-2026', revision: 7, terms: { 'fall-2026': { ...legacySeed, revision: 7 } } };
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(dbPath, JSON.stringify(v2, null, 2));
+
+    const store = await openStore(dbPath);
+    const ctx = store.read();
+    assert.equal(ctx.revision, 7);
+    assert.ok(ctx.commitments.some(c => c.id === 'custom-c'), 'existing commitments preserved');
+    assert.equal(ctx.assessments.find(a => a.id === 'midterm-calculus')?.start, '2026-10-23T10:00:00-04:00');
+    assert.equal(ctx.assessments.find(a => a.id === 'midterm-cs')?.start, '2026-10-24T13:00:00-04:00');
+    assert.equal(ctx.assessments.find(a => a.id === 'midterm-psych')?.end, '2026-10-25T11:30:00-04:00');
+    assert.equal(ctx.assessments.find(a => a.id === 'midterm-physics')?.end, '2026-10-26T16:00:00-04:00');
+    const imported = ctx.assessments.find(a => a.id === 'imported-uuid-1');
+    assert.ok(imported && !imported.start && !imported.end, 'imported syllabus assessment must not get fabricated times');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

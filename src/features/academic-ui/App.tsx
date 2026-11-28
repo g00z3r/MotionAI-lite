@@ -6,6 +6,8 @@ import { Courses, Profile, Documents, SetupUpload } from './Editors';
 import { Planner } from './Planner';
 import {StudySessionControls,useStudySession} from './StudySession';
 import {useAdaptiveMotion} from './useAdaptiveMotion';
+import {zonedParts} from './calendarLayout';
+const fmtClock=(m:number)=>{const h=Math.floor(m/60);return `${h%12||12}:${String(m%60).padStart(2,'0')} ${h<12||h===24?'AM':'PM'}`;};
 export default function App(){
  const client=useQueryClient();const [panel,setPanel]=useState('');const [voice,setVoice]=useState(false);const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');const [dirty,setDirty]=useState(false);const [pending,setPending]=useState<(()=>void)|null>(null);const [showAllDeadlines,setShowAllDeadlines]=useState(false);const [unscheduledOpen,setUnscheduledOpen]=useState(false);const afterSave=useRef<(()=>void)|null>(null);const term=useRef('');const [ready,setReady]=useState<Record<string,boolean>>(()=>(()=>{try{return JSON.parse(localStorage.getItem('motion-workspaces')||'{}');}catch{return {};}})());
  const context=useQuery({queryKey:['context'],queryFn:async()=>{const value=await services.getStudentContext({});if(dirty&&term.current&&term.current!==value.semester.id)throw new Error('Semester changed elsewhere. Finish or discard your draft first.');term.current=value.semester.id;setActiveSemester(value.semester.id);return value;},refetchInterval:2000});
@@ -31,7 +33,7 @@ export default function App(){
   <div className="sidebar-section">
    <div className="task-heading"><h2>Deadlines</h2><span>{upcomingDeadlines.length}</span></div>
    {!upcomingDeadlines.length&&<p className="quiet">No upcoming deadlines.</p>}
-   {(showAllDeadlines?upcomingDeadlines:upcomingDeadlines.slice(0,4)).map(a=>{const c=s.courses.find(x=>x.id===a.courseId);const daysLeft=Math.round((Date.parse(`${a.dueDate}T12:00:00Z`)-Date.parse(`${s.today}T12:00:00Z`))/86400000);const tag=daysLeft<0?'Overdue':daysLeft===0?'Due today':daysLeft<=3?`In ${daysLeft}d`:`${daysLeft}d`;return <article className={`task-item compact ${daysLeft<=0?'urgent':daysLeft<=3?'soon':''}`} key={a.id}><div className="task-item-top"><span className="task-type" style={{color:c?.color||'#a0896e'}}>{c?.code} · {a.weightPercent}%</span><span className="deadline-badge">{tag}</span></div><strong>{a.title}</strong><time>Due {a.dueDate}</time></article>;})}
+   {(showAllDeadlines?upcomingDeadlines:upcomingDeadlines.slice(0,4)).map(a=>{const c=s.courses.find(x=>x.id===a.courseId);const daysLeft=Math.round((Date.parse(`${a.dueDate}T12:00:00Z`)-Date.parse(`${s.today}T12:00:00Z`))/86400000);const tag=daysLeft<0?'Overdue':daysLeft===0?'Due today':daysLeft<=3?`In ${daysLeft}d`:`${daysLeft}d`;const timeSpan=a.start&&a.end?` · ${fmtClock(zonedParts(a.start,s.profile.timezone).minute)}–${fmtClock(zonedParts(a.end,s.profile.timezone).minute)}`:'';return <article className={`task-item compact ${daysLeft<=0?'urgent':daysLeft<=3?'soon':''}`} key={a.id}><div className="task-item-top"><span className="task-type" style={{color:c?.color||'#a0896e'}}>{c?.code} · {a.weightPercent}%</span><span className="deadline-badge">{tag}</span></div><strong>{a.title}</strong><time>Due {a.dueDate}{timeSpan}</time></article>;})}
    {upcomingDeadlines.length>4&&<button className="text-button" onClick={()=>setShowAllDeadlines(!showAllDeadlines)}>{showAllDeadlines?'Show fewer':`View all deadlines (${upcomingDeadlines.length})`}</button>}
   </div>
   {unscheduled.length>0&&<div className="sidebar-section">

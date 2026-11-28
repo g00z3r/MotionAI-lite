@@ -16,7 +16,7 @@ export const schemas: Record<ServiceName, z.ZodType> = {
   createSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
   selectSemester: z.object({id}),
   saveCourse: z.object({id:id.optional(),code:z.string().min(1).max(30),name:z.string().min(1).max(100),color:z.string().regex(/^#[0-9a-fA-F]{6}$/),difficulty:confidence,confidence,targetGrade:percent,currentGrade:percent.optional()}),
-  saveAssessment: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),dueDate:date,weightPercent:percent}),
+  saveAssessment: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),dueDate:date,start:z.iso.datetime({offset:true}).optional(),end:z.iso.datetime({offset:true}).optional(),weightPercent:percent}).refine(v=>(!v.start&&!v.end)||(Boolean(v.start&&v.end)&&Date.parse(v.end!)>Date.parse(v.start!)),'Assessment end must follow start.'),
   saveDocument: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),filename:z.string().min(1).max(200).optional(),base64:z.string().max(14000000).regex(/^[A-Za-z0-9+/=\r\n]+$/).optional()}).refine(v=>!v.base64||!!v.filename),
   removeDocument: z.object({id}),
   getStudentContext: z.object({}), getAcademicProgress: z.object({}),
