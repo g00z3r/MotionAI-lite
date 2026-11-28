@@ -7,6 +7,21 @@ export async function callService<K extends ServiceName>(name: K, input: Service
   if (!response.ok) throw new Error(`${result.error?.code || 'REQUEST_FAILED'}: ${result.error?.message || response.statusText}`);
   return result.data;
 }
+export interface VoiceCommandResult {
+  status: 'done' | 'needs_confirmation';
+  mode: 'openai' | 'gemini' | 'local';
+  reply: string;
+  tool?: string;
+  mutated: boolean;
+  pendingAction?: { tool: string; title: string; summary: string; args: Record<string, unknown> };
+  schedule?: { proposalId: string; severity: 'minor' | 'major'; status: 'pending' | 'applied'; needsApproval: boolean; message: string; changes: { course: string; session: string; from: string; to: string }[] };
+}
+export async function sendVoiceCommand(input: { text: string; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }): Promise<VoiceCommandResult> {
+  const response = await fetch('/api/voice/command', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message || response.statusText);
+  return result.data;
+}
 // Typed service object shared by frontend and voice adapter. Implementations stay server-side.
 export const services: ApplicationServices = {
   addCommitment: input=>callService("addCommitment",input),
