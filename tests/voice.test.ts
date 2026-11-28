@@ -10,6 +10,7 @@ import { openStore } from '../server/core/store';
 import { createServices } from '../server/core/services';
 import type { ApplicationServices } from '../shared/services';
 import { createTools, editAvailability, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate } from '../server/features/accountability/voiceos/tools';
+import { clearVoiceSession, handleVoiceCommand } from '../server/features/accountability/assistant';
 
 const VOICEOS_DIR = resolve('server/features/accountability/voiceos');
 
@@ -232,6 +233,278 @@ test('MCP server exposes all tools over MCP protocol and updates shared state en
     await client.close().catch(() => undefined);
     await mcpServer.close().catch(() => undefined);
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('web voice assistant handles all 4 MVP commands with confirmation gating and schedule approval', async () => {
+  const { store, services, cleanup } = await makeTools();
+  try {
+    // 1. Academic overview (read-only -> runs immediately)
+    const overview = await handleVoiceCommand(services, { text: "What's my academic overview?" });
+    assert.equal(overview.status, 'done');
+    assert.equal(overview.tool, 'planner_overview');
+    assert.equal(overview.mutated, false);
+    assert.match(overview.reply, /Calculus II/);
+
+    // 2. Tomorrow's schedule (read-only -> runs immediately for 2026-10-20)
+    const sched = await handleVoiceCommand(services, { text: "What's my schedule tomorrow?" });
+    assert.equal(sched.status, 'done');
+    assert.equal(sched.tool, 'get_schedule');
+    assert.equal(sched.data?.start, '2026-10-20');
+    assert.equal(sched.data?.end, '2026-10-20');
+    assert.match(sched.reply, /2026-10-20/);
+
+    // 3. Record grade (acting -> requires confirmation before mutating)
+    const gradePrompt = await handleVoiceCommand(services, { text: 'I got 55 percent on my calculus midterm.' });
+    assert.equal(gradePrompt.status, 'needs_confirmation');
+    assert.equal(gradePrompt.pendingAction?.tool, 'record_grade');
+    assert.equal(store.read().assessments.find(a => a.id === 'midterm-calculus')?.gradePercent, null);
+
+    const gradeDone = await handleVoiceCommand(services, { confirm: { tool: gradePrompt.pendingAction!.tool, args: gradePrompt.pendingAction!.args } });
+    assert.equal(gradeDone.status, 'done');
+    assert.equal(gradeDone.mutated, true);
+    assert.equal(store.read().assessments.find(a => a.id === 'midterm-calculus')?.gradePercent, 55);
+    assert.equal(gradeDone.schedule?.needsApproval, true);
+
+    // 4. Add commitment (acting -> requires confirmation before mutating, then major approval)
+    const workPrompt = await handleVoiceCommand(services, { text: 'I have work tomorrow from 2 PM to 6 PM.' });
+    assert.equal(workPrompt.status, 'needs_confirmation');
+    assert.equal(workPrompt.pendingAction?.tool, 'add_commitment');
+    assert.equal(store.read().commitments.some(c => /work/i.test(c.title)), false);
+
+    const workDone = await handleVoiceCommand(services, { confirm: { tool: workPrompt.pendingAction!.tool, args: workPrompt.pendingAction!.args } });
+    assert.equal(workDone.status, 'done');
+    assert.equal(workDone.mutated, true);
+    const added = store.read().commitments.find(c => c.start === '2026-10-20T14:00:00-04:00' && c.end === '2026-10-20T18:00:00-04:00');
+    assert.ok(added, 'commitment persisted with exact America/Toronto offset');
+    assert.equal(workDone.schedule?.needsApproval, true);
+
+    // Approve the major schedule proposal
+    const approved = await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: workDone.schedule!.proposalId } } });
+    assert.equal(approved.status, 'done');
+    assert.ok(store.read().sessions.length > 12, 'Real engine generates the remaining semester');
+  } finally { await cleanup(); }
+});
+
+test('morning briefing uses real student context including priorities, deadlines, unfinished work and commitments', async () => {
+  const { store, services, cleanup } = await makeTools();
+  const sid = 'briefing-test';
+  try {
+    // Add a missed past session so unfinished work is present in real state
+    await store.mutate(s => {
+      s.sessions.push({ id: 'past-missed-phys', courseId: 'physics', date: '2026-10-18', mode: 'flexible', durationMinutes: 60, status: 'missed', title: 'Problem set 2' });
+    });
+
+    const res = await handleVoiceCommand(services, { text: 'Give me my morning briefing.', sessionId: sid });
+    assert.equal(res.status, 'done');
+    assert.equal(res.tool, 'get_daily_briefing');
+    assert.match(res.reply, /180 minutes planned/);
+    assert.match(res.reply, /Top priorities:.*Calculus II/);
+    assert.match(res.reply, /Upcoming deadlines:.*Midterm/);
+    assert.match(res.reply, /Unfinished or missed work.*Problem set 2/);
+    assert.match(res.reply, /Upcoming commitments:.*Research seminar/);
+  } finally {
+    clearVoiceSession(sid);
+    await cleanup();
+  }
+});
+
+test('multi-turn evening check-in understands short contextual replies, confirms before saving, updates confidence & commitments, and handles minor/major rescheduling', async () => {
+  const { store, services, cleanup } = await makeTools();
+  const sid = 'checkin-e2e';
+  try {
+    const beforeCompleted = store.read().sessions.filter(s => s.status === 'completed');
+
+    // Greeting works conversationally
+    const hi = await handleVoiceCommand(services, { text: 'Hi', sessionId: sid });
+    assert.equal(hi.status, 'done');
+    assert.match(hi.reply, /morning briefing/i);
+
+    // Start evening check-in
+    const t1 = await handleVoiceCommand(services, { text: "I'm done studying for today.", sessionId: sid });
+    assert.equal(t1.status, 'done');
+    assert.match(t1.reply, /Calculus II/);
+    assert.match(t1.reply, /How did Calculus II go\?/);
+
+    // Turn 2: shortened session ("Only 30 minutes")
+    const t2 = await handleVoiceCommand(services, { text: 'Only 30 minutes', sessionId: sid });
+    assert.equal(t2.status, 'done');
+    assert.match(t2.reply, /Data Structures/);
+
+    // Turn 3: completed + confidence increased ("Yeah, and I feel a lot more confident now")
+    const t3 = await handleVoiceCommand(services, { text: 'Yeah, and I feel a lot more confident now.', sessionId: sid });
+    assert.equal(t3.status, 'done');
+    assert.match(t3.reply, /Cognitive Psychology/);
+
+    // Turn 4: contextual "Move it to tomorrow" -> intentional postponement (NOT marked missed!)
+    const t4 = await handleVoiceCommand(services, { text: 'Move it to tomorrow', sessionId: sid });
+    assert.equal(t4.status, 'done');
+    assert.match(t4.reply, /won't mark Cognitive Psychology as missed/);
+    assert.match(t4.reply, /Mechanics/);
+
+    // Turn 5: contextual "Not really" -> missed -> moves to wrap-up question
+    const t5 = await handleVoiceCommand(services, { text: 'Not really', sessionId: sid });
+    assert.equal(t5.status, 'done');
+    assert.match(t5.reply, /availability or commitments/i);
+
+    // Turn 6: add a commitment during wrap-up -> triggers confirmation summary before saving
+    const t6 = await handleVoiceCommand(services, { text: 'I have work tomorrow from 2 PM to 6 PM', sessionId: sid });
+    assert.equal(t6.status, 'needs_confirmation');
+    assert.equal(t6.pendingAction?.tool, 'submit_check_in');
+    assert.match(t6.reply, /Calculus II: 30 min completed/);
+    assert.match(t6.reply, /Data Structures: 45 min completed/);
+    assert.doesNotMatch(t6.reply, /Cognitive Psychology: missed/);
+    assert.match(t6.reply, /Mechanics: missed/);
+    assert.match(t6.reply, /Data Structures 5\/5/);
+    assert.match(t6.reply, /Work/);
+
+    // Nothing written to store before confirmation!
+    assert.equal(store.read().checkIns.length, 0);
+    assert.equal(store.read().sessions.find(s => s.id === 'today-calculus')?.status, 'planned');
+
+    // Confirm check-in -> persists check-in, logs, confidence, commitment, and proposes schedule change
+    const saved = await handleVoiceCommand(services, { confirm: { tool: t6.pendingAction!.tool, args: t6.pendingAction!.args }, sessionId: sid });
+    assert.equal(saved.status, 'done');
+    assert.equal(saved.mutated, true);
+    assert.equal(store.read().checkIns.length, 1);
+    assert.equal(store.read().sessions.find(s => s.id === 'today-calculus')?.status, 'completed');
+    assert.equal(store.read().logs.find(l => l.sessionId === 'today-calculus')?.actualMinutes, 30);
+    assert.equal(store.read().courses.find(c => c.id === 'cs')?.confidence, 5);
+    assert.equal(store.read().sessions.find(s => s.id === 'today-psych')?.status, 'planned');
+    assert.equal(store.read().sessions.find(s => s.id === 'today-physics')?.status, 'missed');
+    assert.ok(store.read().commitments.some(c => c.start === '2026-10-20T14:00:00-04:00' && c.end === '2026-10-20T18:00:00-04:00'));
+    assert.equal(saved.schedule?.needsApproval, true);
+
+    // Approve the major schedule change -> calendar updates while preserving earlier completed sessions
+    const approved = await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: saved.schedule!.proposalId } }, sessionId: sid });
+    assert.equal(approved.status, 'done');
+    assert.ok(store.read().sessions.length > 12, 'Real engine generates the remaining semester');
+    for (const prev of beforeCompleted) {
+      assert.equal(store.read().sessions.find(s => s.id === prev.id)?.status, 'completed');
+    }
+  } finally {
+    clearVoiceSession(sid);
+    await cleanup();
+  }
+});
+
+test('evening check-in automatically applies minor schedule proposals when B classifies them as minor', async () => {
+  const { services, cleanup } = await makeTools();
+  const sid = 'checkin-minor';
+  try {
+    let appliedApprovedFlag: boolean | undefined;
+    const minorServices: ApplicationServices = {
+      ...services,
+      async submitCheckIn(input) {
+        const res = await services.submitCheckIn(input);
+        return { ...res, proposal: { ...res.proposal, severity: 'minor' } };
+      },
+      async applyScheduleChanges(input) {
+        appliedApprovedFlag = input.approved;
+        const p = await services.applyScheduleChanges({ proposalId: input.proposalId, approved: true });
+        return { ...p, severity: 'minor' };
+      }
+    };
+
+    const res = await handleVoiceCommand(minorServices, {
+      confirm: { tool: 'submit_check_in', args: { date: '2026-10-19', confidence: { calculus: 3 }, note: 'Quick check-in', reports: [{ sessionId: 'today-calculus', actualMinutes: 30, status: 'completed' }] } },
+      sessionId: sid
+    });
+    assert.equal(appliedApprovedFlag, false);
+    assert.equal(res.schedule?.status, 'applied');
+    assert.equal(res.schedule?.needsApproval, false);
+  } finally {
+    clearVoiceSession(sid);
+    await cleanup();
+  }
+});
+
+test('casual bidirectional coaching phrases: caught up, finished everything, falling behind, personal time, and break day', async () => {
+  const sid = 'vision-phrases';
+
+  // 1. Caught up with calculus -> proposes replan WITHOUT fabricating completed sessions, study logs, or confidence increases
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const logsBefore = store.read().logs.length;
+      const p = await handleVoiceCommand(services, { text: "I'm already caught up with calculus.", sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      assert.equal(p.pendingAction?.tool, 'replan_schedule');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.equal(store.read().courses.find(c => c.id === 'calculus')?.confidence, 2); // unchanged!
+      assert.equal(store.read().sessions.find(s => s.id === 'today-calculus')?.status, 'planned'); // not fabricated!
+      assert.equal(store.read().logs.length, logsBefore); // no fabricated study minutes!
+      assert.ok(done.schedule?.proposalId);
+
+      // Only when student explicitly states improved confidence does confidence change (still zero fabricated study logs)
+      const pConf = await handleVoiceCommand(services, { text: "I'm caught up with calculus and feel much more confident.", sessionId: sid });
+      assert.equal(pConf.status, 'needs_confirmation');
+      assert.equal(pConf.pendingAction?.tool, 'submit_check_in');
+      await handleVoiceCommand(services, { confirm: { tool: pConf.pendingAction!.tool, args: pConf.pendingAction!.args }, sessionId: sid });
+      assert.equal(store.read().courses.find(c => c.id === 'calculus')?.confidence, 3);
+      assert.equal(store.read().logs.length, logsBefore);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 2. Finished everything today -> asks for actual study time first (no fabricated minutes), then logs stated duration
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const ask = await handleVoiceCommand(services, { text: 'I finished everything I needed to do today.', sessionId: sid });
+      assert.equal(ask.status, 'done');
+      assert.match(ask.reply, /how many minutes/i);
+
+      const p = await handleVoiceCommand(services, { text: 'About 30 minutes each', sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.equal(store.read().sessions.filter(s => s.date === '2026-10-19' && s.status === 'completed').length, 4);
+      assert.equal(store.read().logs.find(l => l.sessionId === 'today-calculus')?.actualMinutes, 30);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 3. Falling behind in unknown course ("chemistry") clarifies; known course ("physics") lowers confidence & replans
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const ask = await handleVoiceCommand(services, { text: "I'm falling behind in chemistry.", sessionId: sid });
+      assert.equal(ask.status, 'done');
+      assert.match(ask.reply, /Which of your courses/);
+
+      const p = await handleVoiceCommand(services, { text: "I'm falling behind in physics.", sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.equal(store.read().courses.find(c => c.id === 'physics')?.confidence, 2);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 4. Personal time ("I want to go out with my friends tonight") -> asks for time -> adds commitment & replans
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const ask = await handleVoiceCommand(services, { text: 'I want to go out with my friends tonight.', sessionId: sid });
+      assert.equal(ask.status, 'done');
+      assert.match(ask.reply, /what time/i);
+
+      const p = await handleVoiceCommand(services, { text: '6 PM to 10 PM', sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      assert.equal(p.pendingAction?.tool, 'add_commitment');
+      await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.ok(store.read().commitments.some(c => c.title === 'Time with friends' && c.start === '2026-10-19T18:00:00-04:00' && c.end === '2026-10-19T22:00:00-04:00'));
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 5. Intentional break ("I just want a break today") -> protects break as commitment, NOT missed sessions
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const p = await handleVoiceCommand(services, { text: 'I just want a break today.', sessionId: sid });
+      assert.equal(p.status, 'needs_confirmation');
+      assert.equal(p.pendingAction?.tool, 'add_commitment');
+      const done = await handleVoiceCommand(services, { confirm: { tool: p.pendingAction!.tool, args: p.pendingAction!.args }, sessionId: sid });
+      assert.equal(store.read().sessions.filter(s => s.date === '2026-10-19' && s.status === 'missed').length, 0);
+      assert.ok(store.read().commitments.some(c => c.title === 'Personal break' && c.start.startsWith('2026-10-19T')));
+      assert.ok(done.schedule?.proposalId);
+    } finally { clearVoiceSession(sid); await cleanup(); }
   }
 });
 

@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import type { ApplicationServices } from '../../../../shared/services';
 import type { Assessment, Availability, Course, ScheduleChangeProposal, StudentContext, StudySession } from '../../../../shared/types';
+import { buildMorningBriefing } from '../services';
 
 export class ToolError extends Error { constructor(public code: string, message: string) { super(message); } }
 
@@ -239,12 +240,30 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
     }),
     defineTool({
       name: 'get_daily_briefing', title: 'Daily briefing', readOnly: true, inputSchema: {},
-      description: 'Read today\'s Motion briefing: minutes planned and logged and what to start with. Use when the user asks what to study today, for their plan or briefing for today, or what is next.',
+      description: 'Read today\'s Motion morning briefing: what to study today, upcoming deadlines, top course priorities and why, unfinished or missed work from earlier days, upcoming commitments, and recommended study allocations. Use when the user asks for their morning briefing, what to study today, what to prioritize, or their plan for today.',
       async handler() {
         const ctx = await services.getStudentContext({});
         const briefing = await services.getDailyBriefing({ date: ctx.today });
+        const details = buildMorningBriefing(ctx, ctx.today);
         const sessions = ctx.sessions.filter(s => s.date === ctx.today).map(s => sessionView(ctx, s));
-        return { briefing, sessions, ...glance(header('Today in Motion', ctx.today, 'sun'), stats([['Planned', `${briefing.plannedMinutes} min`], ['Logged', `${briefing.completedMinutes} min`]]), listBlock('Sessions', sessions.map(s => ({ title: `${s.course} · ${s.title}`, subtitle: `${s.when} · ${s.durationMinutes} min`, trailing: s.status })))) };
+        return {
+          briefing,
+          today: ctx.today,
+          priorities: details.priorities,
+          upcomingAssessments: details.upcomingAssessments,
+          unfinishedWork: details.unfinishedWork,
+          upcomingCommitments: details.upcomingCommitments,
+          sessions,
+          message: briefing.text,
+          ...glance(
+            header('Morning briefing', ctx.today, 'sun'),
+            stats([['Planned', `${briefing.plannedMinutes} min`], ['Logged', `${briefing.completedMinutes} min`], ['Deadlines', String(details.upcomingAssessments.length)]]),
+            listBlock('Priorities & sessions', [
+              ...details.priorities.map(p => ({ icon: 'star', title: `Priority: ${p.course}`, subtitle: p.reason })),
+              ...sessions.map(s => ({ icon: 'clock', title: `${s.course} · ${s.title}`, subtitle: `${s.when} · ${s.durationMinutes} min`, trailing: s.status }))
+            ])
+          )
+        };
       }
     }),
     defineTool({
