@@ -1,0 +1,84 @@
+# Shared application contracts
+
+`shared/types.ts` and `shared/services.ts` are the source of truth. `src/api.ts` implements the typed asynchronous HTTP client. `server/core/services.ts` composes the feature implementations. The frontend does not select mock versus real services; feature owners replace their own implementations in place.
+
+## Representations
+
+- IDs are stable strings. Seed IDs are readable; new records use UUIDs.
+- Calendar dates are `YYYY-MM-DD` in `StudentProfile.timezone` (`America/Toronto`). The demo starts on `2026-10-19`; all current-date logic reads `StudentContext.today`.
+- Timestamps are ISO 8601 with a UTC offset; availability uses 24-hour `HH:mm` and weekday 1=Monday through 7=Sunday.
+- Durations are nonnegative integer minutes. Confidence and difficulty are integers from 1–5. Grades, target grades and assessment weights use 0–100 percentages.
+- Assessments have fixed `dueDate`; commitments have fixed start/end timestamps. These are separate from flexible study allocations.
+- A timed `StudySession` has `mode: 'timed'`, date, start/end and durationMinutes. A flexible session has `mode: 'flexible'`, date and durationMinutes, with no invented time slot.
+- Every session has `planned`, `completed` or `missed` status. StudyLog records actual minutes and the reported result independently of the plan. Completed/past sessions and logs survive regeneration.
+- Course currentGrade is the weighted average of graded assessments only. Null grades are ungraded, not zero. AcademicProgress.averageGrade is the simple mean of course currentGrade values in this mock.
+
+## Domain records
+
+| Type | Required fields (optional marked `?`) |
+|---|---|
+| StudentProfile | id, name, timezone, semesterStart, semesterEnd, preferredSessionMinutes, studyPreference (`morning/afternoon/evening`) |
+| Course | id, code, name, color, difficulty, confidence, currentGrade, targetGrade |
+| Assessment | id, courseId, title, dueDate, weightPercent, gradePercent (number or null) |
+| AcademicGoal | id, courseId, targetGrade, weeklyMinutes |
+| Availability | id, weekday, startTime, endTime |
+| Commitment | id, title, start, end |
+| StudySession | id, courseId, assessmentId?, date, durationMinutes, status, title, mode; start/end for timed sessions |
+| StudyLog | id, sessionId, date, actualMinutes, status (`completed/missed`), confidence? |
+| DailyCheckIn | id, date, confidence (course ID → 1–5), note |
+| DailyBriefing | id, date, text, plannedMinutes, completedMinutes |
+| ScheduleChange | id, sessionId, before (session or null), after (session or null), reason |
+| ScheduleChangeProposal | id, sourceRevision, reason, changes, severity (`minor/major`), status (`pending/applied`), unscheduledMinutes |
+
+StudentContext contains revision, today, profile, courses, assessments, goals, availability, commitments, sessions, logs, checkIns and proposals. All consumers refetch it after mutations. Polling every two seconds also picks up changes from a separate adapter call.
+
+## Exact service inputs and outputs
+
+Each call takes one input object and returns a Promise of the output. One demo student is implicit; no student ID parameter or authentication is required.
+
+| Method | Input | Output / mock behavior |
+|---|---|---|
+| getStudentContext | `{}` | `StudentContext` snapshot |
+| updateStudentProfile | `{patch: {name?, preferredSessionMinutes?, studyPreference?}}` | Saved `StudentProfile`; identity, dates and timezone stay fixed |
+| importSyllabus | `{filename: string, pdfBase64: string}` | `{course: Course, assessments: Assessment[], source: 'mock'|'ai', warnings: string[]}`; mock returns Calculus preview and explicit fixture warning; does not persist an import |
+| generateSemesterPlan | `{start: LocalDate, end: LocalDate}` | Persisted `ScheduleChangeProposal`; mock illustrates a future allocation move, not full semester generation |
+| getSchedule | `{start: LocalDate, end: LocalDate}` | `{sessions: StudySession[], commitments: Commitment[], assessments: Assessment[]}` within inclusive date range; commitments overlap the range |
+| logStudySession | `{sessionId: string, actualMinutes: number, status: 'completed'|'missed', confidence?: number}` | Persisted `StudyLog`; updates session result and optional course confidence |
+| submitCheckIn | `{date: LocalDate, confidence: Record<string,number>, note: string, reports: StudyReport[]}` | `{checkIn: DailyCheckIn, proposal: ScheduleChangeProposal}`; atomic save of reports, confidence, check-in and mock pending major proposal |
+| updateAvailability | `{availability: Availability[]}` | Saved `Availability[]`; replaces the list; does not reschedule by itself |
+| recordGrade | `{assessmentId: string, gradePercent: number}` | Saved `Assessment`; updates course weighted currentGrade |
+| updateAcademicGoal | `{goalId: string, targetGrade: number, weeklyMinutes: number}` | Saved `AcademicGoal`; also updates course targetGrade |
+| previewScheduleChanges | `{reason: string}` | Persisted `ScheduleChangeProposal`; active sessions stay unchanged |
+| applyScheduleChanges | `{proposalId: string, approved: boolean}` | Applied `ScheduleChangeProposal`; rejects stale or unapproved major changes |
+| getDailyBriefing | `{date: LocalDate}` | `DailyBriefing` derived from current sessions/logs; deterministic text |
+| getAcademicProgress | `{}` | `{completedMinutes, plannedMinutes, completedSessions, averageGrade}` |
+
+`StudyReport` has the same fields as logStudySession input. Session reports accept only past/current planned sessions and can be submitted once per session. Missed sessions must have zero actual minutes. Check-in dates must equal the simulated date. Unknown references fail. Profile names are 1–100 characters; session preference is 5–240 minutes; general minute inputs are 0–10080; notes are at most 2000 characters. Availability end must be later than start. Range start must be no later than end.
+
+Syllabus input is JSON base64 (not multipart), filename ending `.pdf`, maximum 10 MB in UI and approximately 14 million base64 characters at API. The mock validates the PDF header shape only. Developer B must validate and parse actual contents before claiming extraction.
+
+## State, approval and history
+
+The server is authoritative. All writes use `Store.mutate`, which serializes writes, clones before mutation, rolls back validation failures and persists via lowdb atomic writes. Each successful mutation advances the global revision. Reads return clones. One process owns each database file; never run multiple API instances against it.
+
+Preview persists a proposal without changing active sessions. `sourceRevision` matches the state revision after preview is saved. Any later mutation makes a pending proposal stale; request a new preview. Applying an already applied proposal returns it without applying its changes again (the wrapper still advances the revision).
+
+The foundation mock moves the first future planned flexible allocation one day later, never beyond semesterEnd. It always produces a major proposal, possibly with no changes if no eligible session remains. Its output is a fixture for integration, not a capacity-aware schedule. The full engine must respect availability, commitments and semester boundaries, and report unscheduledMinutes rather than overbook.
+
+B also keeps two internal exports stable for C's atomic check-in orchestration: `preview(state: StudentContext, reason: string): ScheduleChangeProposal` and `apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal`. These mutate the supplied draft only and perform no disk writes. Call them inside `Store.mutate`; preview sets sourceRevision to the revision after that transaction commits. Do not call an asynchronous service mutation from inside another mutation.
+
+The agreed full-engine default is: a minor change moves at most one future timed session within the same day by no more than 30 minutes, preserves its duration, and creates no conflicts. Other changes are major. B implements classification and C's check-in orchestration applies minor proposals automatically; major proposals remain pending until explicit approval. The foundation demonstrates the major path only. Application services keep this policy common to voice and UI.
+
+## HTTP and errors
+
+All services use `POST /api/services/<exactMethodName>` with the input as the JSON body. Success is `{data: <output>}`. Failure is `{error: {code, message}}` with HTTP 400 for domain/input errors, 404 for unknown references/services and 500 for unexpected failures. The client throws an Error containing code and message. HTTP input uses Zod schemas in `server/core/validation.ts`; adapters calling server services directly must validate equivalent inputs first.
+
+Typical codes: `INVALID_INPUT`, `NOT_FOUND`, `APPROVAL_REQUIRED`, `STALE_PROPOSAL`, `HISTORY_PROTECTED`, `ALREADY_LOGGED`, `FUTURE_SESSION`, `INVALID_DATE`, `DUPLICATE_REPORT`. A failed compound check-in leaves the entire state unchanged.
+
+`GET /api/health` returns `{ok:true,mode:'mock'}`. Outside production, `POST /api/dev/advance-day` advances today by one date and `POST /api/dev/reset` replaces demo data while retaining a monotonic revision. They return `{data: LocalDate}`. UI clock controls appear only in Vite development mode. Advancing the clock does not silently mark sessions missed.
+
+## VoiceOS boundary
+
+Developer C first verifies the actual hackathon integration method and credentials. No VoiceOS SDK, endpoint or transport is assumed. `src/features/voice/VoicePanel.tsx` is a replaceable mock command surface receiving `ApplicationServices`; server-side adapter code belongs in C's accountability directory until its transport is known.
+
+Map recognized intent to an existing typed service: study report → logStudySession; evening check-in → submitCheckIn; availability → updateAvailability then preview; grades → recordGrade then preview; briefing → getDailyBriefing; progress → getAcademicProgress. Read context to resolve a spoken course/session name to a stable ID. Validate structured inputs and ask for clarification for ambiguous names. Require an explicit confirmation before applying a major proposal. Never duplicate scheduling logic, bypass the persistence store, or expose credentials to the frontend. A remote provider may need a tunnel; add it only once the real transport requires it.
