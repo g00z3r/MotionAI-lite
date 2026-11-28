@@ -34,6 +34,26 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
 export function preview(state: StudentContext, reason: string): ScheduleChangeProposal {
   return propose(state,reason,state.today,state.profile.semesterEnd);
 }
+// Editing keeps its existing response; consumers discover the preview in context.
+// Empty onboarding workspaces still use explicit initial generation.
+export function previewAfterEdit(state: StudentContext, reason: string): void {
+  if(state.sessions.length||state.proposals.some(p=>p.status==='applied')) preview(state,reason);
+}
+// Atomic helper for C: preview and apply only the existing minor/no-change policy.
+export function adaptAfterCheckIn(state: StudentContext): ScheduleChangeProposal {
+  const latest=state.checkIns.at(-1);
+  const reports=state.logs.filter(l=>l.date===state.today);
+  const reason=`Evening check-in: ${reports.reduce((n,l)=>n+l.actualMinutes,0)} minutes logged, ${reports.filter(l=>l.status==='missed').length} missed reports, ${Object.keys(latest?.confidence||{}).length} confidence updates; reconcile catch-up, goals and available time`;
+  const proposal=preview(state,reason);
+  if(proposal.severity==='minor') {
+    // apply normally checks a committed revision. This helper shares the preview's
+    // enclosing transaction, so use its draft revision until that transaction commits.
+    proposal.sourceRevision=state.revision;
+    apply(state,proposal.id,false);
+    proposal.sourceRevision=state.revision+1;
+  }
+  return proposal;
+}
 export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
   const proposal=requireRecord(state.proposals.find(p=>p.id===proposalId),'Proposal');
   if(proposal.status==='applied') return proposal;
@@ -78,12 +98,14 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       const graded = state.assessments.filter(a => a.courseId === assessment.courseId && a.gradePercent !== null);
       const weight = graded.reduce((n,a) => n+a.weightPercent,0);
       requireRecord(state.courses.find(c => c.id === assessment.courseId), 'Course').currentGrade = weight ? Math.round(graded.reduce((n,a) => n+a.gradePercent!*a.weightPercent,0)/weight) : 0;
+      previewAfterEdit(state,'Grade updated: reconsider course priority and future study demand');
       return assessment;
     }),
     updateAcademicGoal: ({ goalId, targetGrade, weeklyMinutes }) => store.mutate(state => {
       const goal = requireRecord(state.goals.find(g => g.id === goalId), 'Goal');
       Object.assign(goal, { targetGrade, weeklyMinutes });
       requireRecord(state.courses.find(c => c.id === goal.courseId), 'Course').targetGrade = targetGrade;
+      previewAfterEdit(state,'Academic goal updated: reconcile future study allocations');
       return goal;
     }),
     previewScheduleChanges: ({ reason }) => store.mutate(state => preview(state, reason)),

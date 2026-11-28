@@ -90,3 +90,13 @@ Review the course and every assessment. Missing dates/weights stay blank; correc
 Verification: `npm run build`, `npm test`, and `node --import tsx tests/syllabus-smoke.ts <pdf-path>`. The smoke script expects the [University of Toronto CSC300 Winter 2025 syllabus](https://www.cs.toronto.edu/dcs/ugdocs/course-outlines/2025/Winter/CSC300H1S-Winter2025.pdf). It parses the real PDF, then uses a labeled provider stub by default; add `--live` with `OPENAI_API_KEY` for a real provider call. It uses an isolated temporary database, confirms a section date, stores the document, generates/applies sessions and verifies restart persistence. The sample requires a Winter 2025 semester; its final exam is TBA.
 
 Provider implementation follows [OpenAI structured output documentation](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat); the PDF extraction API follows [pdf-parse documentation](https://www.npmjs.com/package/pdf-parse).
+
+## Final adaptive academic behavior
+
+The real deterministic engine supersedes earlier fixture descriptions. Profile/course/grade/goal/availability edits now save a schedule preview alongside the edit when a calendar exists. Refetch shared context and review the latest proposal; major changes require approval and intervening edits invalidate old proposals. New empty terms still need initial plan generation.
+
+Partial/missed reports create catch-up; extra actual study offsets catch-up first and can reduce future allocations. Lower confidence/grades or higher goals reconsider demand; reduced goals remove work. Fixed commitments block time; a weekday without availability is a rest day. Shorter preferred sessions split future allocations. Valid existing allocations favor stability; study-period preference guides newly placed sessions. Completed history, logs and assessment deadlines remain protected.
+
+Check-ins use the shared academic preview/apply path, including automatic minor/no-change application. Daily briefings now describe sessions, priorities, deadlines and catch-up. VoiceOS remains Developer C's integration; this pass adds no speech transport or AI provider. A must expose the reserved commitment/current-grade inputs and render updated context/proposals. See the final section of CONTRACTS.md and TASKS.md.
+
+Run `npm run build`, `npm test`, and `node --import tsx tests/adaptation-smoke.ts`. The last command uses an isolated temporary database and covers partial/extra work, missed-day recovery, rest days, commitments, profile/grade/goals, no-change outcomes, approvals/history and persistence. It does not verify the integrated frontend or live voice transport.
