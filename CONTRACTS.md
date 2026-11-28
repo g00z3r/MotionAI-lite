@@ -111,3 +111,9 @@ New terms start with empty records and use their start date as the simulated dat
 Voice HTTP writes should send `X-Semester-Id` from the most recent getStudentContext response so an in-flight command cannot land in another semester. The service count is now 23 (14 original, 8 workspace/editing extensions, 1 commitment service).
 
 The current calendar UI polls context every two seconds and displays commitments as timed events. Major proposals appear inline in Upcoming. VoiceExperience is currently the rendered browser speech/waveform component in Developer A's directory; VoicePanel's existing props are retained, but VoicePanel is no longer mounted by App. Developer C's MCP stdio integration can update the same HTTP services independently. Connecting its transcript stream to the animated UI is a separate UI/transport integration step.
+
+## Voice/engine integration contracts
+
+The original 23 ApplicationServices signatures remain unchanged. VoiceOS has 13 tools; browser fallback commands are handled by POST `/api/voice/command` with `{text,conversationId,semesterId}` and respond with `{data:<tool result>}`. This is a transport/controller endpoint over existing services, not another data store or scheduler. Browser conversations are serialized, semester-bound, and limited to 100 recent conversations in process memory. MCP tool calls are serialized per MCP session. No scheduling decision is duplicated in either adapter.
+
+The real engine is active. Calls to submitCheckIn return the proposal created in their Store transaction; adapters settle that returned proposal directly. They do not preview a second time. Calls to previewScheduleChanges must resolve before applyScheduleChanges; sourceRevision anticipates the committed mutation. Academic updates are immediately persisted, but major scheduling changes stay pending. An intervening mutation invalidates a proposal and approval regenerates it for a fresh confirmation.

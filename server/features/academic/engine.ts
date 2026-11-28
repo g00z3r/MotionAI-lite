@@ -1,0 +1,181 @@
+import { createHash } from 'node:crypto';
+import type { Course, StudentContext, StudySession } from '../../../shared/types';
+import { ServiceError } from '../../core/errors';
+
+const DAY = 86400000;
+export const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / DAY);
+const week = (date: string) => addDays(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
+const uuid = (key: string) => {
+  const h = createHash('sha256').update(key).digest('hex');
+  return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;
+};
+
+// Local wall-clock conversion uses the profile's IANA zone, including DST.
+function localParts(time: number, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(time);
+  const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour)*60 + Number(p.minute) };
+}
+function instant(date: string, minutes: number, zone: string) {
+  const target = Date.parse(`${date}T00:00:00Z`) + minutes*60000;
+  let value = target;
+  for (let i=0; i<4; i++) {
+    const p = localParts(value, zone);
+    const actual = Date.parse(`${p.date}T00:00:00Z`) + p.minutes*60000;
+    if (actual === target) return value;
+    value += target-actual;
+  }
+  throw new ServiceError('INVALID_INPUT', 'Availability falls in a daylight-saving clock gap.');
+}
+type Slot = { start: number; end: number };
+function subtract(slots: Slot[], start: number, end: number): Slot[] {
+  return slots.flatMap(s => end <= s.start || start >= s.end ? [s] : [
+    ...(start > s.start ? [{start:s.start,end:start}] : []),
+    ...(end < s.end ? [{start:end,end:s.end}] : [])
+  ]);
+}
+function capacity(state: StudentContext, date: string): Slot[] {
+  const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7+1;
+  const clock = (s: string) => Number(s.slice(0,2))*60+Number(s.slice(3));
+  const raw = state.availability.filter(a=>a.weekday===weekday).map(a=>({start:instant(date,clock(a.startTime),state.profile.timezone),end:instant(date,clock(a.endTime),state.profile.timezone)})).sort((a,b)=>a.start-b.start);
+  const slots: Slot[] = [];
+  for (const s of raw) {
+    const last=slots.at(-1);
+    if(last && s.start<=last.end) last.end=Math.max(last.end,s.end); else slots.push(s);
+  }
+  return state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), slots);
+}
+const total = (slots: Slot[]) => slots.reduce((n,s)=>n+(s.end-s.start)/60000,0);
+function reserve(slots: Slot[], session: StudySession): Slot[] | null {
+  if(session.mode==='timed') {
+    const start=Date.parse(session.start), end=Date.parse(session.end);
+    if(!slots.some(s=>s.start<=start && s.end>=end) || end-start!==session.durationMinutes*60000) return null;
+    return subtract(slots,start,end);
+  }
+  if(total(slots)<session.durationMinutes) return null;
+  return slots; // Flexible minutes are a separate daily capacity reservation.
+}
+
+export function priority(state: StudentContext, course: Course, date: string): number {
+  const next=state.assessments.filter(a=>a.courseId===course.id && a.gradePercent===null && a.dueDate>=date).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))[0];
+  // Each point is explicit: difficulty + confidence deficit + grade gap/10
+  // plus up to 6 urgency points and assessment weight/20.
+  return 1 + course.difficulty + (5-course.confidence) + Math.max(0,course.targetGrade-course.currentGrade)/10
+    + (next ? 6/(1+daysBetween(date,next.dueDate)/7)+next.weightPercent/20 : 0);
+}
+
+export function validateSchedule(state: StudentContext, sessions: StudySession[], dates: Set<string>) {
+  const ids=new Set<string>();
+  for(const s of sessions) {
+    if(ids.has(s.id)) throw new ServiceError('INVALID_INPUT','Duplicate session ID.');
+    ids.add(s.id);
+  }
+  for(const date of dates) {
+    let slots=capacity(state,date); let flexible=0;
+    for(const s of sessions.filter(s=>s.date===date && s.status==='completed')) {
+      if(s.mode==='timed') slots=subtract(slots,Date.parse(s.start),Date.parse(s.end));
+      else if(s.status==='completed') flexible+=s.durationMinutes;
+    }
+    for(const s of sessions.filter(s=>s.date===date && s.status==='planned').sort((a,b)=>a.mode===b.mode? a.id.localeCompare(b.id):a.mode==='timed'?-1:1)) {
+      if(date<state.today || date<state.profile.semesterStart || date>state.profile.semesterEnd || !state.courses.some(c=>c.id===s.courseId) || !Number.isInteger(s.durationMinutes) || s.durationMinutes<=0) throw new ServiceError('INVALID_INPUT','Invalid study allocation.');
+      if(s.assessmentId) {
+        const a=state.assessments.find(a=>a.id===s.assessmentId && a.courseId===s.courseId);
+        if(!a || date>a.dueDate) throw new ServiceError('INVALID_INPUT','Study allocation exceeds its assessment deadline.');
+      }
+      if(s.mode==='timed' && (localParts(Date.parse(s.start),state.profile.timezone).date!==date || localParts(Date.parse(s.end)-1,state.profile.timezone).date!==date)) throw new ServiceError('INVALID_INPUT','Timed allocation must stay within its local date.');
+      const next=reserve(slots,s);
+      if(!next) throw new ServiceError('INVALID_INPUT','Study allocations overlap or exceed availability.');
+      slots=next;
+      if(s.mode==='flexible') flexible+=s.durationMinutes;
+    }
+    if(flexible>total(slots)) throw new ServiceError('INVALID_INPUT','Flexible allocations exceed remaining capacity.');
+  }
+}
+
+interface Task { courseId: string; start: string; end: string; remaining: number; assigned: number; score: number; recoveryId?: string }
+export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string) {
+  const start=[requestedStart,state.today,state.profile.semesterStart].sort().at(-1)!;
+  const end=[requestedEnd,state.profile.semesterEnd].sort()[0];
+  if(start>end) return {sessions:state.sessions,unscheduledMinutes:0};
+  const tasks: Task[]=[];
+  // Stable recovery IDs make a reported deficit a single obligation, independent
+  // of how often preview runs or whether a prior recovery is still planned.
+  const recovery = new Map<string,{courseId:string; minutes:number; deadline:string}>();
+  for(const log of state.logs) {
+    const s=state.sessions.find(s=>s.id===log.sessionId);
+    if(!s) continue;
+    const deficit=Math.max(0,s.durationMinutes-log.actualMinutes);
+    for(let n=0,left=deficit;left>0;n++,left-=15) recovery.set(uuid(`recovery:${log.id}:${n}`),{courseId:s.courseId,minutes:Math.min(15,left),deadline:s.assessmentId ? state.assessments.find(a=>a.id===s.assessmentId)?.dueDate || end : end});
+  }
+  // Recovery reports are credited to the original recovery, never new debt.
+  for(const [id,r] of recovery) {
+    const original=state.logs.find(l=>l.sessionId===id);
+    const existing=state.sessions.find(s=>s.id===id);
+    if(original || existing?.status==='completed' || existing?.status==='missed') continue;
+    if(existing && (existing.date<start || existing.date>end)) continue;
+    const course=state.courses.find(c=>c.id===r.courseId);
+    if(course) tasks.push({courseId:r.courseId,start,end:r.deadline<end?r.deadline:end,remaining:r.minutes,assigned:0,score:priority(state,course,start)+3,recoveryId:id});
+  }
+  for(let monday=week(start);monday<=end;monday=addDays(monday,7)) {
+    const from=monday<start?start:monday, to=addDays(monday,6)>end?end:addDays(monday,6);
+    for(const course of [...state.courses].sort((a,b)=>a.id.localeCompare(b.id))) {
+      const goal=state.goals.find(g=>g.courseId===course.id)?.weeklyMinutes || 0;
+      const score=priority(state,course,from);
+      const termFrom=monday<state.profile.semesterStart?state.profile.semesterStart:monday;
+      const termTo=addDays(monday,6)>state.profile.semesterEnd?state.profile.semesterEnd:addDays(monday,6);
+      // In the first week, reserve past planned obligations and completed work;
+      // deficits are accounted for once by recovery tasks above.
+      const credit=state.sessions.filter(s=>s.courseId===course.id && s.date>=termFrom && s.date<=termTo && !recovery.has(s.id) && (s.date<from || s.status!=='planned')).reduce((n,s)=>n+Math.max(s.durationMinutes,state.logs.find(l=>l.sessionId===s.id)?.actualMinutes || 0),0);
+      const target=Math.ceil(goal*(daysBetween(termFrom,termTo)+1)/7*(1+(score-1)/30));
+      const rangeShare=(daysBetween(from,to)+1)/(daysBetween(from,termTo)+1);
+      tasks.push({courseId:course.id,start:from,end:to,remaining:Math.max(0,Math.ceil((target-credit)*rangeShare)),assigned:0,score});
+    }
+  }
+  const editable=state.sessions.filter(s=>s.status==='planned' && s.date>=start && s.date<=end);
+  const kept=state.sessions.filter(s=>!editable.includes(s));
+  const generated: StudySession[]=[];
+  for(let date=start;date<=end;date=addDays(date,1)) {
+    let slots=capacity(state,date); let flexible=0;
+    // Completed work occupies real time even though it is never changed.
+    for(const s of kept.filter(s=>s.date===date && s.status!=='missed')) {
+      if(s.mode==='timed') slots=subtract(slots,Date.parse(s.start),Date.parse(s.end)); else flexible+=s.durationMinutes;
+    }
+    const candidates=editable.filter(s=>s.date===date).sort((a,b)=>a.mode===b.mode?a.id.localeCompare(b.id):a.mode==='timed'?-1:1);
+    for(let s of candidates) {
+      const task=tasks.find(t=>t.courseId===s.courseId && t.start<=date && t.end>=date && t.remaining>=s.durationMinutes && (t.recoveryId ? t.recoveryId===s.id : !recovery.has(s.id)));
+      if(!task || (s.assessmentId && !state.assessments.some(a=>a.id===s.assessmentId && a.dueDate>=date))) continue;
+      let next=reserve(slots,s);
+      if(!next && s.mode==='timed') {
+        const duration=s.durationMinutes*60000, old=Date.parse(s.start);
+        const options=slots.filter(w=>w.end-w.start>=duration).map(w=>Math.max(w.start,Math.min(old,w.end-duration))).sort((a,b)=>Math.abs(a-old)-Math.abs(b-old)||a-b);
+        if(options.length) {
+          s={...s,start:new Date(options[0]).toISOString(),end:new Date(options[0]+duration).toISOString()};
+          next=reserve(slots,s);
+        }
+      }
+      if(!next || total(next)<flexible+(s.mode==='flexible'?s.durationMinutes:0)) continue;
+      slots=next; if(s.mode==='flexible') flexible+=s.durationMinutes;
+      generated.push(s); task.remaining-=s.durationMinutes; task.assigned+=s.durationMinutes;
+    }
+    while(total(slots)>flexible) {
+      const task=tasks.filter(t=>t.start<=date && t.end>=date && t.remaining>0 && (!t.recoveryId || (t.remaining<=total(slots)-flexible && !generated.some(s=>s.id===t.recoveryId)))).sort((a,b)=>b.score/(1+b.assigned/state.profile.preferredSessionMinutes)-a.score/(1+a.assigned/state.profile.preferredSessionMinutes) || a.courseId.localeCompare(b.courseId) || (a.recoveryId||'').localeCompare(b.recoveryId||''))[0];
+      if(!task) break;
+      const desired=task.recoveryId ? task.remaining : Math.min(task.remaining,state.profile.preferredSessionMinutes,total(slots)-flexible);
+
+      const preferred=state.profile.studyPreference==='morning'?9:state.profile.studyPreference==='afternoon'?14:18;
+      const ordered=[...slots].sort((a,b)=>Math.abs(localParts(a.start,state.profile.timezone).minutes-preferred*60)-Math.abs(localParts(b.start,state.profile.timezone).minutes-preferred*60) || a.start-b.start);
+      const slot=ordered.find(s=>(s.end-s.start)/60000>=desired);
+      const assessment=state.assessments.filter(a=>a.courseId===task.courseId && a.gradePercent===null && a.dueDate>=date).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id))[0];
+      const id=task.recoveryId || uuid(`plan:${task.courseId}:${date}:${generated.filter(s=>s.courseId===task.courseId && s.date===date).length}`);
+      // Never reuse a protected ID when regenerating an already reported plan.
+      let unique=id; for(let i=1;kept.some(s=>s.id===unique)||generated.some(s=>s.id===unique);i++) unique=uuid(`${id}:${i}`);
+      const base={id:unique,courseId:task.courseId,assessmentId:assessment?.id,date,durationMinutes:desired,status:'planned' as const,title:task.recoveryId?'Catch-up study':assessment?`Prepare: ${assessment.title}`:'Weekly study'};
+      if(slot) { generated.push({...base,mode:'timed',start:new Date(slot.start).toISOString(),end:new Date(slot.start+desired*60000).toISOString()}); slots=subtract(slots,slot.start,slot.start+desired*60000); }
+      else { generated.push({...base,mode:'flexible'}); flexible+=desired; }
+      task.remaining-=desired; task.assigned+=desired;
+    }
+  }
+  return {sessions:[...kept,...generated],unscheduledMinutes:tasks.reduce((n,t)=>n+t.remaining,0)};
+}
+
