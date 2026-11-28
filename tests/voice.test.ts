@@ -262,3 +262,23 @@ test('browser spoken phrases perform structured updates with real engine, includ
   await send('Can you adjust my study plan?');const result=await send('Approve those changes.');assert.equal(result.applied,true);
  }finally{await cleanup();}
 });
+import {bindRecognition,type Recognition} from '../src/features/academic-ui/VoiceExperience';
+
+test('consecutive recordings reset final/interim text and detach every old listener',()=>{
+ const recording=()=>({continuous:true,interimResults:true,lang:'en-CA',onresult:null,onerror:null,onend:null,start(){},stop(){},abort(){}} as Recognition);
+ const result=(text:string,isFinal:boolean)=>({isFinal,0:{transcript:text}});
+ const first=recording();let transcript='';let ends=0;
+ const detachFirst=bindRecognition(first,{text:value=>transcript=value,end:()=>ends++,error:()=>{}});
+ first.onresult!({results:[result('Calculus',true),result('mid',false)]});
+ assert.equal(transcript,'Calculus mid');
+ first.onresult!({results:[result('Calculus',true),result('midterm',true)]});
+ assert.equal(transcript,'Calculus midterm');
+ const staleResult=first.onresult!;const staleEnd=first.onend!;
+ detachFirst();assert.equal(first.onresult,null);assert.equal(first.onend,null);assert.equal(first.onerror,null);
+ transcript='';const second=recording();const detachSecond=bindRecognition(second,{text:value=>transcript=value,end:()=>ends++,error:()=>{}});
+ staleResult({results:[result('old speech',true)]});staleEnd();assert.equal(transcript,'');assert.equal(ends,0);
+ second.onresult!({results:[result('Physics',false)]});assert.equal(transcript,'Physics');
+ second.onresult!({results:[result('Physics today',true)]});assert.equal(transcript,'Physics today');
+ second.onresult!({results:[result('Physics today',true)]});assert.equal(transcript,'Physics today');
+ detachSecond();
+});
