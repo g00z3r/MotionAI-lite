@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { ApplicationServices } from '../../../../shared/services';
 import type { Assessment, Availability, Course, ScheduleChangeProposal, StudentContext, StudySession } from '../../../../shared/types';
 import { buildMorningBriefing } from '../services';
+import { syllabusTools } from './syllabusTools';
 
 export class ToolError extends Error { constructor(public code: string, message: string) { super(message); } }
 
@@ -138,8 +139,14 @@ export function describeProposal(ctx: StudentContext, p: ScheduleChangeProposal)
   return { proposalId: p.id, severity: p.severity, status: p.status, needsApproval, stale, unscheduledMinutes: p.unscheduledMinutes, reason: p.reason, changes, message };
 }
 /** Trigger B's engine after relevant data changed. Minor proposals auto-apply (CONTRACTS); major ones wait for approval. */
-export async function adapt(services: ApplicationServices, reason: string): Promise<{ schedule: ScheduleSummary; ctx: StudentContext }> {
-  let proposal = await services.previewScheduleChanges({ reason: cap(reason, 500) });
+export async function adapt(services: ApplicationServices, reason: string, before?: StudentContext): Promise<{ schedule: ScheduleSummary; ctx: StudentContext }> {
+  // Edits can already persist a preview. Reuse only a new, current proposal from
+  // this update; an old pending/applied proposal must never hide new work.
+  const current = before ? await services.getStudentContext({}) : undefined;
+  const latest = current?.proposals.at(-1);
+  const produced = latest && latest.sourceRevision === current!.revision &&
+    !before!.proposals.some(p => p.id === latest.id);
+  const proposal = produced ? latest : await services.previewScheduleChanges({ reason: cap(reason, 500) });
   return settleProposal(services,proposal);
 }
 export async function settleProposal(services:ApplicationServices,initial:ScheduleChangeProposal):Promise<{schedule:ScheduleSummary;ctx:StudentContext}>{
@@ -176,6 +183,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
   lastCourse=course.id;return course;
  }
   return [
+    ...syllabusTools(services),
     defineTool({
       name:'update_confidence',title:'Update subject confidence',readOnly:false,
       inputSchema:{course:courseArg,confidence:z.number().int().min(1).max(5).optional().describe('Explicit rating 1-5. If the student simply says struggling, use 2 (and narrate this); do not invent a study log.')},
@@ -283,7 +291,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         const before = await services.getStudentContext({});
         const course = remember(before, courseQuery); const assessment = resolveAssessment(before, course, assessmentQuery);
         await services.recordGrade({ assessmentId: assessment.id, gradePercent });
-        const { schedule, ctx } = await adapt(services, `Grade recorded: ${course.name} ${assessment.title} ${gradePercent}%`);
+        const { schedule, ctx } = await adapt(services, `Grade recorded: ${course.name} ${assessment.title} ${gradePercent}%`, before);
         const updated = ctx.courses.find(c => c.id === course.id)!;
         return {
           saved: { course: course.name, assessment: assessment.title, dueDate: assessment.dueDate, gradePercent, courseGrade: updated.currentGrade, targetGrade: updated.targetGrade },
@@ -303,7 +311,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         const goal = before.goals.find(g => g.courseId === course.id);
         if (!goal) throw new ToolError('NOT_FOUND', `${course.name} has no goal to update yet.`);
         const saved = await services.updateAcademicGoal({ goalId: goal.id, targetGrade: targetGrade ?? goal.targetGrade, weeklyMinutes: weeklyMinutes ?? goal.weeklyMinutes });
-        const { schedule } = await adapt(services, `Goal updated: ${course.name} target ${saved.targetGrade}%, ${saved.weeklyMinutes} min/week`);
+        const { schedule } = await adapt(services, `Goal updated: ${course.name} target ${saved.targetGrade}%, ${saved.weeklyMinutes} min/week`, before);
         return {
           saved: { course: course.name, targetGrade: saved.targetGrade, weeklyMinutes: saved.weeklyMinutes, previous: { targetGrade: goal.targetGrade, weeklyMinutes: goal.weeklyMinutes } },
           schedule, message: `${course.name} goal is now ${saved.targetGrade}% with ${saved.weeklyMinutes} study minutes a week. ${schedule.message}`,
@@ -332,8 +340,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         if (!session) throw new ToolError('NOT_FOUND', `There is no unlogged ${course.name} session ${day ? `on ${day}` : `on or before ${before.today}`}. It may already be logged or scheduled later.`);
         const minutes = status === 'missed' ? 0 : actualMinutes ?? session.durationMinutes;
         await services.logStudySession({ sessionId: session.id, status, actualMinutes: minutes, ...(confidence !== undefined ? { confidence } : {}) });
-        const shortfall = minutes < session.durationMinutes;
-        const adapted = shortfall ? await adapt(services, `Study adherence: ${course.name} ${session.date} ${status === 'missed' ? 'missed' : `${minutes} of ${session.durationMinutes} min`}`) : null;
+        const adapted = await adapt(services, `Study adherence: ${course.name} ${session.date} ${status === 'missed' ? 'missed' : `${minutes} of ${session.durationMinutes} min`}`, before);
         const logged = { course: course.name, session: session.title, date: session.date, status, actualMinutes: minutes, plannedMinutes: session.durationMinutes, ...(confidence !== undefined ? { confidence } : {}) };
         const base = status === 'missed' ? `Logged ${course.name} on ${session.date} as missed.` : `Logged ${minutes} minutes of ${course.name} on ${session.date}.`;
         return {
@@ -359,7 +366,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         const next = editAvailability(before.availability, days, action, start, end);
         await services.updateAvailability({ availability: next });
         const label = days.map(d => WEEKDAYS[d - 1]).join(', ');
-        const { schedule } = await adapt(services, `Availability changed: ${action} ${label}${start ? ` ${start}-${end}` : ''}`);
+        const { schedule } = await adapt(services, `Availability changed: ${action} ${label}${start ? ` ${start}-${end}` : ''}`, before);
         const changed = days.map(d => ({ day: WEEKDAYS[d - 1], before: dayWindows(before.availability, d), after: dayWindows(next, d) }));
         return {
           availability: changed, schedule,
@@ -417,7 +424,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         const start = localTimestamp(startDate, startClock, tz);
         const end = localTimestamp(endDate, endClock, tz);
         const saved = await services.addCommitment({ title, start, end });
-        const { schedule } = await adapt(services, `Commitment added: ${saved.title} (${startDate} ${startClock}-${endClock})`);
+        const { schedule } = await adapt(services, `Commitment added: ${saved.title} (${startDate} ${startClock}-${endClock})`, before);
         return {
           saved: { id: saved.id, title: saved.title, date: startDate, startTime: startClock, endTime: endClock, start: saved.start, end: saved.end },
           schedule,

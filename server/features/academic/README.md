@@ -1,5 +1,19 @@
 # Academic engine handoff
 
+## Final pass: current integration guidance
+
+The final section of root CONTRACTS.md and TASKS.md is authoritative. The original scheduler handoff below is historical; its statements about untouched shared/core/accountability files and fixture syllabus extraction no longer describe this branch.
+
+Academic editing now saves previews atomically without changing edit responses. Extra actual study cancels same-course recovery before reducing ordinary weekly demand; past-week allocations reconcile already-used surplus. Smaller preferred durations split future sessions; newly placed times honor the preferred period while valid existing sessions favor stability. Rest days omit weekday availability. All history/deadlines remain protected.
+
+User reserved optional `updateAvailability.commitments` (full replacement when supplied, same availability response) and `saveCourse.currentGrade` (manual baseline, later grades recalculate it). A should expose these fields, refetch shared context and review the most recent fresh proposal. A should suppress older pending proposals when the newest check-in proposal was already auto-applied; filter pending proposals by current sourceRevision instead of showing an older stale one. Show nullable changes and unscheduledMinutes.
+
+C's service glue now imports `adaptAfterCheckIn` and `academicBriefing`. Keep these two delegate calls when merging VoiceOS. The check-in helper applies only minor/no-change proposals atomically and preserves the major approval gate. Morning text includes today's sessions, next-seven-day deadlines, priority reasons, recovery and unreported past work. Notes are not parsed circumstances: call typed editing services, then check in. No speech/VoiceOS implementation changed.
+
+`tests/adaptation-smoke.ts` uses isolated databases and a local HTTP server on an ephemeral port. It exercises partial/extra credit, date advancement, missed day, profile edits, commitments/rest days, confidence/grades/goals, no-change auto-application, approval rejection/application, persistence and refreshed briefing/context. Run alongside `npm run build` and `npm test`. Integrated UI and live VoiceOS are not verified here.
+
+## Original scheduler handoff (historical)
+
 `engine.ts` is the shared deterministic allocator for adaptive preview and semester generation. `services.ts` preserves the existing service signatures and synchronous draft-only `preview` / `apply` exports. No shared, core, frontend or accountability files were changed.
 
 ## Allocation policy

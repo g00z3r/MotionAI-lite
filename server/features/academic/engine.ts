@@ -97,8 +97,13 @@ interface Task { courseId: string; start: string; end: string; remaining: number
 export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string) {
   const start=[requestedStart,state.today,state.profile.semesterStart].sort().at(-1)!;
   const end=[requestedEnd,state.profile.semesterEnd].sort()[0];
-  if(start>end) return {sessions:state.sessions,unscheduledMinutes:0};
+  if(start>end) return {sessions:state.sessions,unscheduledMinutes:0,outstandingCatchUpMinutes:0};
   const tasks: Task[]=[];
+  const surplus=new Map<string,number>();
+  for(const log of state.logs) {
+    const session=state.sessions.find(s=>s.id===log.sessionId);
+    if(session) surplus.set(session.courseId,(surplus.get(session.courseId)||0)+Math.max(0,log.actualMinutes-session.durationMinutes));
+  }
   // Stable recovery IDs make a reported deficit a single obligation, independent
   // of how often preview runs or whether a prior recovery is still planned.
   const recovery = new Map<string,{courseId:string; minutes:number; deadline:string}>();
@@ -114,24 +119,42 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     const existing=state.sessions.find(s=>s.id===id);
     if(original || existing?.status==='completed' || existing?.status==='missed') continue;
     if(existing && (existing.date<start || existing.date>end)) continue;
+    const used=Math.min(r.minutes,surplus.get(r.courseId)||0);
+    surplus.set(r.courseId,(surplus.get(r.courseId)||0)-used);
+    const remaining=r.minutes-used;
+    if(!remaining) continue;
     const course=state.courses.find(c=>c.id===r.courseId);
-    if(course) tasks.push({courseId:r.courseId,start,end:r.deadline<end?r.deadline:end,remaining:r.minutes,assigned:0,score:priority(state,course,start)+3,recoveryId:id});
+    if(course) tasks.push({courseId:r.courseId,start,end:r.deadline<end?r.deadline:end,remaining,assigned:0,score:priority(state,course,start)+3,recoveryId:id});
   }
-  for(let monday=week(start);monday<=end;monday=addDays(monday,7)) {
+  // Reconcile earlier weeks too: a surplus already used to reduce a past week's
+  // allocations must not be credited again when the simulated date advances.
+  const surplusDates=state.logs.filter(l=>{const s=state.sessions.find(s=>s.id===l.sessionId);return s&&l.actualMinutes>s.durationMinutes;}).map(l=>state.sessions.find(s=>s.id===l.sessionId)!.date);
+  const firstWeek=week([start,...surplusDates].sort()[0]);
+  for(let monday=firstWeek;monday<=end;monday=addDays(monday,7)) {
     const from=monday<start?start:monday, to=addDays(monday,6)>end?end:addDays(monday,6);
     for(const course of [...state.courses].sort((a,b)=>a.id.localeCompare(b.id))) {
       const goal=state.goals.find(g=>g.courseId===course.id)?.weeklyMinutes || 0;
       const score=priority(state,course,from);
       const termFrom=monday<state.profile.semesterStart?state.profile.semesterStart:monday;
       const termTo=addDays(monday,6)>state.profile.semesterEnd?state.profile.semesterEnd:addDays(monday,6);
+      if(termTo<start) {
+        const historical=state.sessions.filter(s=>s.courseId===course.id&&s.date>=termFrom&&s.date<=termTo&&s.title!=='Catch-up study').reduce((n,s)=>n+s.durationMinutes,0);
+        const historicalTarget=Math.ceil(goal*(daysBetween(termFrom,termTo)+1)/7*(1+(priority(state,course,termFrom)-1)/30));
+        surplus.set(course.id,Math.max(0,(surplus.get(course.id)||0)-Math.max(0,historicalTarget-historical)));
+        continue;
+      }
       // In the first week, reserve past planned obligations and completed work;
       // deficits are accounted for once by recovery tasks above.
-      const credit=state.sessions.filter(s=>s.courseId===course.id && s.date>=termFrom && s.date<=termTo && !recovery.has(s.id) && (s.date<from || s.status!=='planned')).reduce((n,s)=>n+Math.max(s.durationMinutes,state.logs.find(l=>l.sessionId===s.id)?.actualMinutes || 0),0);
+      const credit=state.sessions.filter(s=>s.courseId===course.id && s.date>=termFrom && s.date<=termTo && s.title!=='Catch-up study' && (s.date<from || s.status!=='planned')).reduce((n,s)=>n+s.durationMinutes,0);
       const target=Math.ceil(goal*(daysBetween(termFrom,termTo)+1)/7*(1+(score-1)/30));
       const rangeShare=(daysBetween(from,to)+1)/(daysBetween(from,termTo)+1);
-      tasks.push({courseId:course.id,start:from,end:to,remaining:Math.max(0,Math.ceil((target-credit)*rangeShare)),assigned:0,score});
+      const demand=Math.max(0,Math.ceil((target-credit)*rangeShare));
+      const extra=Math.min(demand,surplus.get(course.id)||0);
+      surplus.set(course.id,(surplus.get(course.id)||0)-extra);
+      tasks.push({courseId:course.id,start:from,end:to,remaining:demand-extra,assigned:0,score});
     }
   }
+  const outstandingCatchUpMinutes=tasks.filter(t=>t.recoveryId).reduce((n,t)=>n+t.remaining,0);
   const editable=state.sessions.filter(s=>s.status==='planned' && s.date>=start && s.date<=end);
   const kept=state.sessions.filter(s=>!editable.includes(s));
   const generated: StudySession[]=[];
@@ -143,6 +166,7 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     }
     const candidates=editable.filter(s=>s.date===date).sort((a,b)=>a.mode===b.mode?a.id.localeCompare(b.id):a.mode==='timed'?-1:1);
     for(let s of candidates) {
+      if(s.title!=='Catch-up study' && s.durationMinutes>state.profile.preferredSessionMinutes) continue;
       const task=tasks.find(t=>t.courseId===s.courseId && t.start<=date && t.end>=date && t.remaining>=s.durationMinutes && (t.recoveryId ? t.recoveryId===s.id : !recovery.has(s.id)));
       if(!task || (s.assessmentId && !state.assessments.some(a=>a.id===s.assessmentId && a.dueDate>=date))) continue;
       let next=reserve(slots,s);
@@ -164,7 +188,8 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       const desired=task.recoveryId ? task.remaining : Math.min(task.remaining,state.profile.preferredSessionMinutes,total(slots)-flexible);
 
       const preferred=state.profile.studyPreference==='morning'?9:state.profile.studyPreference==='afternoon'?14:18;
-      const ordered=[...slots].sort((a,b)=>Math.abs(localParts(a.start,state.profile.timezone).minutes-preferred*60)-Math.abs(localParts(b.start,state.profile.timezone).minutes-preferred*60) || a.start-b.start);
+      const preferredTime=instant(date,preferred*60,state.profile.timezone);
+      const ordered=slots.map(s=>({...s,start:Math.max(s.start,Math.min(preferredTime,s.end-desired*60000))})).sort((a,b)=>Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
       const slot=ordered.find(s=>(s.end-s.start)/60000>=desired);
       const assessment=state.assessments.filter(a=>a.courseId===task.courseId && a.gradePercent===null && a.dueDate>=date).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id))[0];
       const id=task.recoveryId || uuid(`plan:${task.courseId}:${date}:${generated.filter(s=>s.courseId===task.courseId && s.date===date).length}`);
@@ -176,6 +201,6 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       task.remaining-=desired; task.assigned+=desired;
     }
   }
-  return {sessions:[...kept,...generated],unscheduledMinutes:tasks.reduce((n,t)=>n+t.remaining,0)};
+  return {sessions:[...kept,...generated],unscheduledMinutes:tasks.reduce((n,t)=>n+t.remaining,0),outstandingCatchUpMinutes};
 }
 

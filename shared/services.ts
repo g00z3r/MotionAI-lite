@@ -7,7 +7,7 @@ export interface ApplicationServices {
   getSchedule(input: { start: LocalDate; end: LocalDate }): Promise<Schedule>;
   logStudySession(input: StudyReport): Promise<StudyLog>;
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
-  updateAvailability(input: { availability: Availability[] }): Promise<Availability[]>;
+  updateAvailability(input: { availability: Availability[]; commitments?: import('./types').Commitment[] }): Promise<Availability[]>;
   recordGrade(input: { assessmentId: string; gradePercent: number }): Promise<Assessment>;
   updateAcademicGoal(input: { goalId: string; targetGrade: number; weeklyMinutes: number }): Promise<AcademicGoal>;
   previewScheduleChanges(input: { reason: string }): Promise<ScheduleChangeProposal>;
@@ -23,7 +23,7 @@ export interface ApplicationServices {
   listSemesters(input: Record<string, never>): Promise<import('./types').Semester[]>;
   createSemester(input: {label:string;start:string;end:string}): Promise<import('./types').Semester>;
   selectSemester(input: {id:string}): Promise<StudentContext>;
-  saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number}): Promise<import('./types').Course>;
+  saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number;currentGrade?:number}): Promise<import('./types').Course>;
   saveAssessment(input: {id?:string;courseId:string;title:string;dueDate:string;weightPercent:number}): Promise<Assessment>;
   saveDocument(input: {id?:string;courseId:string;title:string;filename?:string;base64?:string}): Promise<import('./types').CourseDocument>;
   removeDocument(input: {id:string}): Promise<{removed:boolean}>;

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { ApplicationServices } from '../../../shared/services';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
+import { previewAfterEdit } from './services';
 
 export function editingServices(store: Store): Pick<ApplicationServices,'updateSemester'|'listSemesters'|'createSemester'|'selectSemester'|'saveCourse'|'saveAssessment'|'saveDocument'|'removeDocument'> {
  const uploadDirectory=store.uploadDirectory;
@@ -12,15 +13,16 @@ export function editingServices(store: Store): Pick<ApplicationServices,'updateS
   async listSemesters(){return store.list();}, createSemester: input=>store.create(input), selectSemester:({id})=>store.select(id),
   saveCourse: input=>store.mutate(s=>{
     let course=input.id ? requireRecord(s.courses.find(c=>c.id===input.id),'Course') : undefined;
-    if(course) Object.assign(course,input); else {course={...input,id:randomUUID(),currentGrade:0};s.courses.push(course);s.goals.push({id:randomUUID(),courseId:course.id,targetGrade:course.targetGrade,weeklyMinutes:240});}
+    if(course) Object.assign(course,input); else {course={...input,id:randomUUID(),currentGrade:input.currentGrade??0};s.courses.push(course);s.goals.push({id:randomUUID(),courseId:course.id,targetGrade:course.targetGrade,weeklyMinutes:240});}
     const goal=s.goals.find(g=>g.courseId===course.id);if(goal)goal.targetGrade=course.targetGrade;
+    previewAfterEdit(s,'Course profile updated: reconsider difficulty, confidence and grade targets');
     return course;
   }),
   saveAssessment: input=>store.mutate(s=>{
     requireRecord(s.courses.find(c=>c.id===input.courseId),'Course');
     if(input.dueDate<s.semester.start||input.dueDate>s.semester.end)throw new ServiceError('INVALID_DATE','Deadline must be within the semester.');
     let assessment=input.id?requireRecord(s.assessments.find(a=>a.id===input.id),'Assessment'):undefined;
-    if(assessment)Object.assign(assessment,input);else{assessment={...input,id:randomUUID(),gradePercent:null};s.assessments.push(assessment);}return assessment;
+    if(assessment)Object.assign(assessment,input);else{assessment={...input,id:randomUUID(),gradePercent:null};s.assessments.push(assessment);}previewAfterEdit(s,'Assessment updated: reconsider upcoming deadline priorities');return assessment;
   }),
   async saveDocument(input){
     const state=store.read();requireRecord(state.courses.find(c=>c.id===input.courseId),'Course');

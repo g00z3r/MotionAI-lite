@@ -156,9 +156,12 @@ test('voice tools read context, mutate shared state, trigger rescheduling and ha
     assert.deepEqual(store.read().sessions.filter(s => s.status === 'completed'), before.sessions.filter(s => s.status === 'completed'));
     assert.deepEqual(store.read().logs.slice(0, 4), before.logs);
 
-    // Completed study session with full minutes does not force an unnecessary replan
+    // Full study is reconciled too; a stable plan yields an applied no-change proposal.
+    const proposalCount=store.read().proposals.length;
     const doneRes = await call('log_study', { course: 'cs', status: 'completed', actualMinutes: 45 });
-    assert.equal(doneRes.schedule, undefined);
+    assert.equal(store.read().proposals.length,proposalCount+1);
+    assert.equal((doneRes.schedule as {status:string}).status,'applied');
+    assert.deepEqual((doneRes.schedule as {changes:unknown[]}).changes,[]);
     const logged=store.read().logs.at(-1)!;assert.equal(logged.actualMinutes,45);assert.equal(store.read().sessions.find(s=>s.id===logged.sessionId)?.status,'completed');
 
     // Duplicate log is rejected
@@ -167,7 +170,7 @@ test('voice tools read context, mutate shared state, trigger rescheduling and ha
 });
 
 test('minor proposals auto-apply when B classifies a proposal as minor', async () => {
-  const { dir, services, cleanup } = await makeTools();
+    const { dir, services, cleanup } = await makeTools();
   try {
     let appliedWithApproved: boolean | undefined;
     const minorServices: ApplicationServices = {
@@ -190,7 +193,9 @@ test('minor proposals auto-apply when B classifies a proposal as minor', async (
     appliedWithApproved = undefined;
     const addCommit = createTools(minorServices).find(t => t.name === 'add_commitment')!;
     const commitMinor = await addCommit.run({ title: 'Quick call', date: 'tomorrow', startTime: '11am', durationMinutes: 30 });
-    assert.equal(appliedWithApproved, false);
+    // The real edit has already auto-applied its no-change proposal atomically.
+    // The adapter must reuse it without another preview or apply call.
+    assert.equal(appliedWithApproved, undefined);
     assert.equal((commitMinor.schedule as { status: string }).status, 'applied');
   } finally { await cleanup(); }
 });
@@ -213,7 +218,7 @@ test('MCP server exposes all tools over MCP protocol and updates shared state en
   try {
     await Promise.all([mcpServer.connect(serverTransport), client.connect(clientTransport)]);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 13);
+    assert.equal(tools.length, 15);
 
     const overview = await client.callTool({ name: 'planner_overview', arguments: {} });
     const overviewJson = JSON.parse(((overview.content as { text: string }[])[0]).text);
@@ -536,6 +541,58 @@ test('browser spoken phrases perform structured updates with real engine, includ
  }finally{await cleanup();}
 });
 import {bindRecognition,type Recognition} from '../src/features/academic-ui/VoiceExperience';
+
+test('manual onboarding and voice adaptation work without OpenAI and create one proposal per update',async()=>{
+ const {dir,store,services,cleanup}=await makeTools();const key=process.env.OPENAI_API_KEY;
+ delete process.env.OPENAI_API_KEY;
+ try{
+  await assert.rejects(services.importSyllabus({filename:'syllabus.pdf',pdfBase64:'JVBERi0='}),/OPENAI_API_KEY/);
+  const original=store.read();
+  const term=await services.createSemester({label:'Manual integration',start:'2026-10-19',end:'2026-11-01'});
+  await services.selectSemester({id:term.id});
+  await services.updateStudentProfile({patch:{name:'Manual Student',preferredSessionMinutes:45,studyPreference:'afternoon'}});
+  const course=await services.saveCourse({code:'TEST101',name:'Integration Course',color:'#123456',difficulty:3,confidence:3,targetGrade:85});
+  const assessment=await services.saveAssessment({courseId:course.id,title:'Final',dueDate:'2026-11-01',weightPercent:100});
+  await services.updateAvailability({availability:Array.from({length:7},(_,i)=>({id:`day-${i}`,weekday:i+1,startTime:'09:00',endTime:'20:00'}))});
+  assert.equal(store.read().goals[0].weeklyMinutes,240);
+  assert.equal(store.read().proposals.length,0,'onboarding does not publish intermediate plans');
+  const plan=await services.generateSemesterPlan({start:term.start,end:term.end});
+  await assert.rejects(services.applyScheduleChanges({proposalId:plan.id,approved:false}),/Approve/);
+  await services.applyScheduleChanges({proposalId:plan.id,approved:true});
+  const baseline=store.read();assert.ok(baseline.sessions.length>0);
+  let previews=0;
+  const wrapped:ApplicationServices={...services,async previewScheduleChanges(input){previews++;return services.previewScheduleChanges(input);}};
+  const tools=new Map(createTools(wrapped).map(t=>[t.name,t]));
+  const once=async(name:string,args:Record<string,unknown>)=>{
+   const before=store.read();const result=await tools.get(name)!.run(args);
+   const after=store.read();assert.equal(after.proposals.length,before.proposals.length+1,`${name}: exactly one proposal`);
+   assert.equal((result.schedule as {proposalId:string}).proposalId,after.proposals.at(-1)!.id);
+   return after.proposals.at(-1)!;
+  };
+  const ahead=baseline.sessions.filter(s=>s.date===baseline.today).sort((a,b)=>(a.mode==='timed'?a.start:'~').localeCompare(b.mode==='timed'?b.start:'~'))[0];assert.ok(ahead);
+  const proposal=await once('log_study',{course:course.name,status:'completed',actualMinutes:ahead.durationMinutes+60,date:'today'});
+  assert.equal(previews,1,'study logs need one explicit preview');
+  const beforeApproval=store.read().sessions;
+  assert.deepEqual(beforeApproval.find(s=>s.id===ahead.id),{...ahead,status:'completed'});
+  await services.applyScheduleChanges({proposalId:proposal.id,approved:true});
+  const remaining=(await services.getSchedule({start:term.start,end:term.end})).sessions.filter(s=>s.status==='planned').reduce((n,s)=>n+s.durationMinutes,0);
+  assert.equal(remaining,baseline.sessions.reduce((n,s)=>n+s.durationMinutes,0)-ahead.durationMinutes-60,'working ahead removes actual remaining allocations');
+  await once('record_grade',{course:course.name,assessment:'Final',gradePercent:40});
+  await once('update_goal',{course:course.name,weeklyMinutes:300});
+  await once('set_availability',{days:'Sunday',action:'clear'});
+  await once('add_commitment',{title:'Intentional break',date:'tomorrow',startTime:'14:00',endTime:'16:00'});
+  await once('update_confidence',{course:course.name,confidence:1});
+  await once('evening_check_in',{reports:[],note:'No additional work reported'});
+  assert.equal(previews,1,'editing/check-in proposals are reused without extra previews');
+  const latest=store.read().proposals.at(-1)!;
+  if(latest.severity==='major')await assert.rejects(services.applyScheduleChanges({proposalId:latest.id,approved:false}),/Approve/);
+  await services.applyScheduleChanges({proposalId:latest.id,approved:true});
+  assert.equal(store.read().assessments.find(a=>a.id===assessment.id)!.dueDate,assessment.dueDate);
+  const persisted=await openStore(join(dir,'db.json'));assert.deepEqual(persisted.read(),JSON.parse(JSON.stringify(store.read())));
+  await services.selectSemester({id:original.semester.id});
+  assert.deepEqual(store.read().sessions,original.sessions,'original semester history survives');
+ }finally{if(key===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=key;await cleanup();}
+});
 
 test('consecutive recordings reset final/interim text and detach every old listener',()=>{
  const recording=()=>({continuous:true,interimResults:true,lang:'en-CA',onresult:null,onerror:null,onend:null,start(){},stop(){},abort(){}} as Recognition);

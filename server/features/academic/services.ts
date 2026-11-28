@@ -6,6 +6,7 @@ import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 
 import { allocate, validateSchedule } from './engine';
+import { importSyllabus } from './syllabus';
 
 function minor(changes: ScheduleChange[], today: string): boolean {
   if (!changes.length) return true;
@@ -32,6 +33,27 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
 }
 export function preview(state: StudentContext, reason: string): ScheduleChangeProposal {
   return propose(state,reason,state.today,state.profile.semesterEnd);
+}
+// Editing keeps its existing response; consumers discover the preview in context.
+// Empty onboarding workspaces still use explicit initial generation.
+export function previewAfterEdit(state: StudentContext, reason: string): void {
+  if(state.sessions.length||state.proposals.some(p=>p.status==='applied')) settleDraftMinor(state,preview(state,reason));
+}
+function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposal): ScheduleChangeProposal {
+  if(proposal.severity==='minor') {
+    // Preview and application share one Store transaction here.
+    proposal.sourceRevision=state.revision;
+    apply(state,proposal.id,false);
+    proposal.sourceRevision=state.revision+1;
+  }
+  return proposal;
+}
+// Atomic helper for C: preview and apply only the existing minor/no-change policy.
+export function adaptAfterCheckIn(state: StudentContext): ScheduleChangeProposal {
+  const latest=state.checkIns.at(-1);
+  const reports=state.logs.filter(l=>l.date===state.today);
+  const reason=`Evening check-in: ${reports.reduce((n,l)=>n+l.actualMinutes,0)} minutes logged, ${reports.filter(l=>l.status==='missed').length} missed reports, ${Object.keys(latest?.confidence||{}).length} confidence updates; reconcile catch-up, goals and available time`;
+  return settleDraftMinor(state,preview(state,reason));
 }
 export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
   const proposal=requireRecord(state.proposals.find(p=>p.id===proposalId),'Proposal');
@@ -60,9 +82,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
 }export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
   return {
     async importSyllabus(input) {
-      const state = store.read();
-      if(!state.courses.length)throw new ServiceError('NOT_FOUND','Add a course before using the syllabus extraction fixture.');
-      return { course: state.courses[0], assessments: state.assessments.filter(a => a.courseId === state.courses[0].id), source: 'mock', warnings: [`Fixture preview only. ${input.filename} has not been extracted or saved.`] };
+      return importSyllabus(input, store.read());
     },
     generateSemesterPlan: ({ start, end }) => store.mutate(state => {
       const proposal = propose(state, `Semester plan ${start} to ${end}`, start, end);
@@ -79,12 +99,14 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       const graded = state.assessments.filter(a => a.courseId === assessment.courseId && a.gradePercent !== null);
       const weight = graded.reduce((n,a) => n+a.weightPercent,0);
       requireRecord(state.courses.find(c => c.id === assessment.courseId), 'Course').currentGrade = weight ? Math.round(graded.reduce((n,a) => n+a.gradePercent!*a.weightPercent,0)/weight) : 0;
+      previewAfterEdit(state,'Grade updated: reconsider course priority and future study demand');
       return assessment;
     }),
     updateAcademicGoal: ({ goalId, targetGrade, weeklyMinutes }) => store.mutate(state => {
       const goal = requireRecord(state.goals.find(g => g.id === goalId), 'Goal');
       Object.assign(goal, { targetGrade, weeklyMinutes });
       requireRecord(state.courses.find(c => c.id === goal.courseId), 'Course').targetGrade = targetGrade;
+      previewAfterEdit(state,'Academic goal updated: reconcile future study allocations');
       return goal;
     }),
     previewScheduleChanges: ({ reason }) => store.mutate(state => preview(state, reason)),

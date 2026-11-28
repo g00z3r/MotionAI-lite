@@ -1,11 +1,12 @@
-﻿// Developer C owns this file. Scheduling stays in B's academic services.
+// Developer C owns this file. Scheduling stays in B's academic services.
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
 import type { DailyBriefing, StudentContext, StudyLog, StudyReport } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 import { priority } from '../academic/engine';
-import { preview } from '../academic/services';
+import { adaptAfterCheckIn } from '../academic/services';
+import { academicBriefing } from '../academic/planning';
 
 export function recordStudy(state: StudentContext, input: StudyReport): StudyLog {
   const session = requireRecord(state.sessions.find(s => s.id === input.sessionId), 'Session');
@@ -130,7 +131,7 @@ export function buildMorningBriefing(state: StudentContext, date: string): Brief
   }
 
   return {
-    briefing: { id: `briefing-${date}`, date, plannedMinutes, completedMinutes, text: parts.join(' ') },
+    briefing: { id: `briefing-${date}`, date, plannedMinutes, completedMinutes, text: parts.join(' ') + ' ' + academicBriefing(state, date).text },
     todaySessions,
     upcomingAssessments,
     priorities,
@@ -150,7 +151,7 @@ export function accountabilityServices(store: Store): Pick<ApplicationServices, 
       for (const [id, value] of Object.entries(input.confidence)) requireRecord(state.courses.find(c => c.id === id), 'Course').confidence = value;
       const checkIn = { id: randomUUID(), date: input.date, confidence: input.confidence, note: input.note };
       state.checkIns.push(checkIn);
-      return { checkIn, proposal: preview(state, 'Study adherence and confidence from evening check-in') };
+      return { checkIn, proposal: adaptAfterCheckIn(state) };
     }),
     async getDailyBriefing({ date }) {
       return buildMorningBriefing(store.read(), date).briefing;
