@@ -9,6 +9,7 @@ export async function callService<K extends ServiceName>(name: K, input: Service
 }
 // Typed service object shared by frontend and voice adapter. Implementations stay server-side.
 export const services: ApplicationServices = {
+  addCommitment: input=>callService("addCommitment",input),
   updateSemester: i=>callService("updateSemester",i), listSemesters: i=>callService("listSemesters",i), createSemester: i=>callService("createSemester",i),selectSemester: i=>callService("selectSemester",i),saveCourse:i=>callService("saveCourse",i),saveAssessment:i=>callService("saveAssessment",i),saveDocument:i=>callService("saveDocument",i),removeDocument:i=>callService("removeDocument",i),
   getStudentContext: input => callService('getStudentContext',input),
   updateStudentProfile: input => callService('updateStudentProfile',input),

@@ -37,22 +37,23 @@ export function preview(state: StudentContext, reason: string): ScheduleChangePr
 // Editing keeps its existing response; consumers discover the preview in context.
 // Empty onboarding workspaces still use explicit initial generation.
 export function previewAfterEdit(state: StudentContext, reason: string): void {
-  if(state.sessions.length||state.proposals.some(p=>p.status==='applied')) preview(state,reason);
+  if(state.sessions.length||state.proposals.some(p=>p.status==='applied')) settleDraftMinor(state,preview(state,reason));
+}
+function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposal): ScheduleChangeProposal {
+  if(proposal.severity==='minor') {
+    // Preview and application share one Store transaction here.
+    proposal.sourceRevision=state.revision;
+    apply(state,proposal.id,false);
+    proposal.sourceRevision=state.revision+1;
+  }
+  return proposal;
 }
 // Atomic helper for C: preview and apply only the existing minor/no-change policy.
 export function adaptAfterCheckIn(state: StudentContext): ScheduleChangeProposal {
   const latest=state.checkIns.at(-1);
   const reports=state.logs.filter(l=>l.date===state.today);
   const reason=`Evening check-in: ${reports.reduce((n,l)=>n+l.actualMinutes,0)} minutes logged, ${reports.filter(l=>l.status==='missed').length} missed reports, ${Object.keys(latest?.confidence||{}).length} confidence updates; reconcile catch-up, goals and available time`;
-  const proposal=preview(state,reason);
-  if(proposal.severity==='minor') {
-    // apply normally checks a committed revision. This helper shares the preview's
-    // enclosing transaction, so use its draft revision until that transaction commits.
-    proposal.sourceRevision=state.revision;
-    apply(state,proposal.id,false);
-    proposal.sourceRevision=state.revision+1;
-  }
-  return proposal;
+  return settleDraftMinor(state,preview(state,reason));
 }
 export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
   const proposal=requireRecord(state.proposals.find(p=>p.id===proposalId),'Proposal');

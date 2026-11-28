@@ -38,8 +38,8 @@ test('all fourteen contracts are wired and callable; inputs reject invalid value
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
-    assert.equal(Object.keys(services).length,22);
-    assert.equal(Object.keys(schemas).length,22);
+    assert.equal(Object.keys(services).length,23);
+    assert.equal(Object.keys(schemas).length,23);
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);
     assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);
@@ -90,6 +90,24 @@ test('hourly layout uses local time, separates flexible tasks and lays out overl
  const overlap=timedBlocks(s,'2026-10-19');assert.equal(overlap.find(b=>b.id==='today-calculus')?.lanes,2);assert.equal(overlap.find(b=>b.id==='overlap')?.lane,1);
  s.commitments.push({id:'overnight',title:'Travel',start:'2026-10-19T23:00:00-04:00',end:'2026-10-20T01:00:00-04:00'});
  assert.equal(timedBlocks(s,'2026-10-19').find(b=>b.id==='overnight')?.end,1440);assert.equal(timedBlocks(s,'2026-10-20').find(b=>b.id==='overnight')?.start,0);
+});
+
+
+test('commitments validate timestamps, persist in the active semester and preserve schedules',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'motion-commitment-'));
+ try{
+  const path=join(directory,'db.json');const store=await openStore(path);const services=createServices(store);const before=store.read();
+  const input={title:'  Campus shift  ',start:'2026-10-22T14:00:00-04:00',end:'2026-10-22T16:00:00-04:00'};
+  const saved=await services.addCommitment(input);assert.ok(saved.id);assert.equal(saved.title,'Campus shift');
+  assert.ok((await services.getSchedule({start:'2026-10-22',end:'2026-10-22'})).commitments.some(c=>c.id===saved.id));
+  assert.deepEqual(store.read().sessions,before.sessions);assert.deepEqual(store.read().logs,before.logs);
+  const snapshot=store.read();
+  for(const invalid of [{...input,title:' '},{...input,start:'2026-10-22T14:00:00'},{...input,end:'2026-10-22T17:00:00Z'}])await assert.rejects(services.addCommitment(invalid));
+  assert.deepEqual(store.read(),snapshot);
+  const other=await services.createSemester({label:'Winter 2027',start:'2027-01-01',end:'2027-04-30'});await services.selectSemester({id:other.id});assert.equal(store.read().commitments.length,0);
+  await assert.rejects(createServices(store.scope(before.semester.id)).addCommitment(input),/Semester changed/);
+  await services.selectSemester({id:before.semester.id});const reopened=await openStore(path);assert.ok(reopened.read().commitments.some(c=>c.id===saved.id));
+ }finally{await rm(directory,{recursive:true,force:true});}
 });
 
 
@@ -197,4 +215,5 @@ test('fragmented capacity yields flexible allocations and local timezone survive
   const baseline=full.sessions.reduce((n,x)=>n+x.durationMinutes,0);
   s.goals[0].weeklyMinutes=30;
   assert.ok(allocate(s,s.today,s.today).sessions.reduce((n,x)=>n+x.durationMinutes,0)<baseline);
+
 });

@@ -26,7 +26,7 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
   const plannedMinutes=today.reduce((n,s)=>n+s.durationMinutes,0);
   const completedMinutes=state.logs.filter(l=>l.date===date).reduce((n,l)=>n+l.actualMinutes,0);
   const courses=[...state.courses].sort((a,b)=>priority(state,b,date)-priority(state,a,date));
-  const priorities=courses.slice(0,3).map(c=>`${c.name} (confidence ${c.confidence}/5, difficulty ${c.difficulty}/5, grade ${c.currentGrade}% toward ${c.targetGrade}%)`).join('; ');
+  const priorities=courses.slice(0,3).map(c=>`${c.name} (confidence ${c.confidence}/5, difficulty ${c.difficulty}/5, grade ${c.currentGrade}% toward a ${c.targetGrade}% goal)`).join('; ');
   const plan=today.map(s=>`${state.courses.find(c=>c.id===s.courseId)?.name}: ${s.durationMinutes} min${s.mode==='timed'?` at ${new Intl.DateTimeFormat('en-CA',{timeZone:state.profile.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(s.start))}`:' flexible'}`).join('; ');
   const deadlines=state.assessments.filter(a=>a.gradePercent===null&&a.dueDate>=date&&a.dueDate<=addDays(date,7)).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).map(a=>`${a.title} (${state.courses.find(c=>c.id===a.courseId)?.code}) due ${a.dueDate}`).join('; ');
   const catchUp=state.sessions.filter(s=>s.status==='planned'&&s.date>=date&&s.title==='Catch-up study').reduce((n,s)=>n+s.durationMinutes,0);

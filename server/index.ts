@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { createBrowserConversation } from './features/accountability/voiceos/browserConversation';
+import { ToolError } from './features/accountability/voiceos/tools';
 import express from 'express';
 import { resolve } from 'node:path';
 import { ZodError } from 'zod';
@@ -12,7 +15,16 @@ const store = await openStore();
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
-app.get('/api/health', (_req,res) => res.json({ ok: true, mode: 'mock' }));
+app.get('/api/health', (_req,res) => res.json({ ok: true, mode: 'engine', voice:'mcp' }));
+const conversations=new Map<string,{semester:string;send:ReturnType<typeof createBrowserConversation>}>();
+app.post('/api/voice/command',async(req,res,next)=>{
+ try{
+  const input=z.object({text:z.string().trim().min(1).max(2000),conversationId:z.string().min(1).max(100),semesterId:z.string().min(1)}).parse(req.body);
+  const scoped=store.scope(input.semesterId);scoped.read();let conversation=conversations.get(input.conversationId);
+  if(!conversation||conversation.semester!==input.semesterId){if(conversations.size>=100)conversations.delete(conversations.keys().next().value!);conversation={semester:input.semesterId,send:createBrowserConversation(createServices(scoped))};conversations.set(input.conversationId,conversation);}
+  res.json({data:await conversation.send(input.text)});
+ }catch(e){next(e);}
+});
 app.post('/api/services/:name', async (req,res,next) => {
   try {
     const name = req.params.name as ServiceName;
@@ -38,9 +50,9 @@ app.get('/api/documents/:id', (req,res,next)=>{
 });
 app.use(express.static(resolve('dist')));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const code = error instanceof ServiceError ? error.code : error instanceof ZodError ? 'INVALID_INPUT' : 'INTERNAL_ERROR';
+  const code = error instanceof ServiceError || error instanceof ToolError ? error.code : error instanceof ZodError ? 'INVALID_INPUT' : 'INTERNAL_ERROR';
   const message = error instanceof Error ? error.message : 'Request failed.';
   res.status(code === 'INTERNAL_ERROR' ? 500 : code === 'NOT_FOUND' ? 404 : 400).json({ error: { code, message } });
 });
 const port = Number(process.env.PORT || 3001);
-app.listen(port,'127.0.0.1',() => console.log(`Motion API http://127.0.0.1:${port} (mock services)`));
+app.listen(port,'127.0.0.1',() => console.log(`Motion API http://127.0.0.1:${port} (real scheduling engine)`));

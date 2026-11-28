@@ -29,3 +29,6 @@ export interface ApplicationServices {
   removeDocument(input: {id:string}): Promise<{removed:boolean}>;
 }
 export interface ApplicationServices { updateSemester(input:{label:string;start:string;end:string}):Promise<import('./types').Semester>; }
+export interface ApplicationServices {
+  addCommitment(input: {title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;
+}
