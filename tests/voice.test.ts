@@ -11,6 +11,7 @@ import { createServices } from '../server/core/services';
 import type { ApplicationServices } from '../shared/services';
 import { createTools, editAvailability, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate } from '../server/features/accountability/voiceos/tools';
 import { clearVoiceSession, handleVoiceCommand } from '../server/features/accountability/assistant';
+import { timedBlocks } from '../src/features/academic-ui/calendarLayout';
 
 const VOICEOS_DIR = resolve('server/features/accountability/voiceos');
 
@@ -801,5 +802,176 @@ test('action-first intent recognition: cancelling, moving, resizing commitments 
   } finally {
     clearVoiceSession(sid);
     await cleanup();
+  }
+});
+
+test('P0 regression: commitment modification time parsing distinguishes source vs destination times, persists accurately, renders on calendar, and guards no-ops', async () => {
+  const sid = 'p0-commit-mod-time';
+  const durMin = (s: string, e: string) => Math.round((Date.parse(e) - Date.parse(s)) / 60000);
+
+  // 1. "The 2pm–4pm shift on Wednesday got moved to 6pm–10pm."
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const shift = await services.addCommitment({
+        title: 'Campus café shift',
+        start: '2026-10-21T14:00:00-04:00',
+        end: '2026-10-21T16:00:00-04:00'
+      });
+      const prop = await handleVoiceCommand(services, {
+        text: 'The 2pm–4pm shift on Wednesday got moved to 6pm–10pm.',
+        sessionId: sid
+      });
+      assert.equal(prop.status, 'needs_confirmation');
+      assert.equal(prop.pendingAction?.tool, 'edit_commitment');
+      assert.equal(prop.pendingAction?.args.commitmentId, shift.id);
+      assert.match(prop.reply, /14:00–16:00/, 'confirmation card must show original time');
+      assert.match(prop.reply, /18:00–22:00/, 'confirmation card must show destination time');
+
+      const done = await handleVoiceCommand(services, {
+        confirm: { tool: prop.pendingAction!.tool, args: prop.pendingAction!.args },
+        sessionId: sid
+      });
+      assert.equal(done.mutated, true);
+      if (done.schedule?.status === 'pending' && done.schedule.proposalId) {
+        await handleVoiceCommand(services, {
+          confirm: { tool: 'approve_schedule_change', args: { proposalId: done.schedule.proposalId } },
+          sessionId: sid
+        });
+      }
+
+      const updated = store.read().commitments.find(c => c.id === shift.id);
+      assert.ok(updated);
+      assert.ok(updated.start.startsWith('2026-10-21T18:00'), `expected 2026-10-21T18:00, got ${updated.start}`);
+      assert.ok(updated.end.startsWith('2026-10-21T22:00'), `expected 2026-10-21T22:00, got ${updated.end}`);
+      assert.equal(durMin(updated.start, updated.end), 240);
+
+      // Verify calendar layout renders the updated commitment (18:00–22:00 = 1080..1320) and no study session overlaps it
+      const ctx = await services.getStudentContext({});
+      const blocks = timedBlocks(ctx, '2026-10-21');
+      const shiftBlock = blocks.find(b => b.id === shift.id && b.kind === 'Commitment');
+      assert.ok(shiftBlock, 'updated commitment must appear in calendar timedBlocks');
+      assert.equal(shiftBlock.start, 18 * 60);
+      assert.equal(shiftBlock.end, 22 * 60);
+      const overlappingStudy = blocks.filter(b => b.kind === 'Study' && b.start < shiftBlock.end && b.end > shiftBlock.start);
+      assert.equal(overlappingStudy.length, 0, 'conflicting study sessions must be rescheduled out of 18:00–22:00');
+
+      // No-op guard: requesting the exact same time must NOT mutate or trigger rescheduling
+      const propCountBefore = store.read().proposals.length;
+      const noop = await handleVoiceCommand(services, {
+        text: 'The 6pm–10pm shift on Wednesday got moved to 6pm–10pm.',
+        sessionId: sid
+      });
+      assert.equal(noop.status, 'done');
+      assert.equal(noop.mutated, false);
+      assert.match(noop.reply, /already scheduled/i);
+      assert.equal(store.read().proposals.length, propCountBefore, 'no-op must not trigger unnecessary rescheduling');
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 2. "My party from 6 PM to 10 PM is now from 8 PM to midnight."
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const party = await services.addCommitment({
+        title: 'Party',
+        start: '2026-10-20T18:00:00-04:00',
+        end: '2026-10-20T22:00:00-04:00'
+      });
+      const prop = await handleVoiceCommand(services, {
+        text: 'My party from 6 PM to 10 PM is now from 8 PM to midnight.',
+        sessionId: sid
+      });
+      assert.equal(prop.status, 'needs_confirmation');
+      assert.equal(prop.pendingAction?.tool, 'edit_commitment');
+      await handleVoiceCommand(services, {
+        confirm: { tool: prop.pendingAction!.tool, args: prop.pendingAction!.args },
+        sessionId: sid
+      });
+      const updated = store.read().commitments.find(c => c.id === party.id);
+      assert.ok(updated);
+      assert.ok(updated.start.startsWith('2026-10-20T20:00'), `expected 2026-10-20T20:00, got ${updated.start}`);
+      assert.ok(updated.end.startsWith('2026-10-21T00:00'), `expected 2026-10-21T00:00, got ${updated.end}`);
+      assert.equal(durMin(updated.start, updated.end), 240);
+
+      // Calendar displays 20:00–24:00 on 2026-10-20 with zero bleed into 2026-10-21
+      const ctx = await services.getStudentContext({});
+      const dayBlock = timedBlocks(ctx, '2026-10-20').find(b => b.id === party.id);
+      assert.ok(dayBlock);
+      assert.equal(dayBlock.start, 20 * 60);
+      assert.equal(dayBlock.end, 24 * 60);
+      assert.equal(timedBlocks(ctx, '2026-10-21').some(b => b.id === party.id), false);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 3. "Move my work shift from Wednesday to Friday." (uses seeded Wednesday Campus café shift 17:00–20:00)
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const prop = await handleVoiceCommand(services, {
+        text: 'Move my work shift from Wednesday to Friday.',
+        sessionId: sid
+      });
+      assert.equal(prop.status, 'needs_confirmation');
+      assert.equal(prop.pendingAction?.tool, 'edit_commitment');
+      await handleVoiceCommand(services, {
+        confirm: { tool: prop.pendingAction!.tool, args: prop.pendingAction!.args },
+        sessionId: sid
+      });
+      const updated = store.read().commitments.find(c => c.id === 'work');
+      assert.ok(updated);
+      assert.ok(updated.start.startsWith('2026-10-23T17:00'), `expected Friday 2026-10-23T17:00, got ${updated.start}`);
+      assert.ok(updated.end.startsWith('2026-10-23T20:00'), `expected Friday 2026-10-23T20:00, got ${updated.end}`);
+      assert.equal(durMin(updated.start, updated.end), 180);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 4. "My 2 PM appointment got pushed to 5 PM."
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const appt = await services.addCommitment({
+        title: 'Dentist appointment',
+        start: '2026-10-20T14:00:00-04:00',
+        end: '2026-10-20T15:00:00-04:00'
+      });
+      const prop = await handleVoiceCommand(services, {
+        text: 'My 2 PM appointment got pushed to 5 PM.',
+        sessionId: sid
+      });
+      assert.equal(prop.status, 'needs_confirmation');
+      assert.equal(prop.pendingAction?.tool, 'edit_commitment');
+      await handleVoiceCommand(services, {
+        confirm: { tool: prop.pendingAction!.tool, args: prop.pendingAction!.args },
+        sessionId: sid
+      });
+      const updated = store.read().commitments.find(c => c.id === appt.id);
+      assert.ok(updated);
+      assert.ok(updated.start.startsWith('2026-10-20T17:00'), `expected 2026-10-20T17:00, got ${updated.start}`);
+      assert.ok(updated.end.startsWith('2026-10-20T18:00'), `expected 2026-10-20T18:00, got ${updated.end}`);
+      assert.equal(durMin(updated.start, updated.end), 60);
+    } finally { clearVoiceSession(sid); await cleanup(); }
+  }
+
+  // 5. "My shift got extended by two hours." (uses seeded Wednesday Campus café shift 17:00–20:00 -> 17:00–22:00)
+  {
+    const { store, services, cleanup } = await makeTools();
+    try {
+      const prop = await handleVoiceCommand(services, {
+        text: 'My shift got extended by two hours.',
+        sessionId: sid
+      });
+      assert.equal(prop.status, 'needs_confirmation');
+      assert.equal(prop.pendingAction?.tool, 'edit_commitment');
+      await handleVoiceCommand(services, {
+        confirm: { tool: prop.pendingAction!.tool, args: prop.pendingAction!.args },
+        sessionId: sid
+      });
+      const updated = store.read().commitments.find(c => c.id === 'work');
+      assert.ok(updated);
+      assert.ok(updated.start.startsWith('2026-10-21T17:00'), `expected 2026-10-21T17:00, got ${updated.start}`);
+      assert.ok(updated.end.startsWith('2026-10-21T22:00'), `expected 2026-10-21T22:00, got ${updated.end}`);
+      assert.equal(durMin(updated.start, updated.end), 300);
+    } finally { clearVoiceSession(sid); await cleanup(); }
   }
 });

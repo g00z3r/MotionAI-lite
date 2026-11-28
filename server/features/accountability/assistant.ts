@@ -10,7 +10,7 @@ import type { ApplicationServices } from '../../../shared/services';
 import type { StudentContext, StudyReport } from '../../../shared/types';
 import { ServiceError } from '../../core/errors';
 import { buildMorningBriefing } from './services';
-import { createTools, describeProposal, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate, ToolError, type ScheduleSummary, type ToolDefinition } from './voiceos/tools';
+import { addDays, createTools, describeProposal, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate, ToolError, type ScheduleSummary, type ToolDefinition } from './voiceos/tools';
 
 export const voiceCommandInput = z.union([
   z.object({ text: z.string().trim().min(1).max(2000), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() }),
@@ -409,25 +409,89 @@ function normalizeSpeechTimes(text: string): string {
     .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, w => words[w.toLowerCase()] ?? w);
 }
 
-function extractTimeRange(raw: string): { startTime: string; endTime: string } | null {
-  const text = normalizeSpeechTimes(raw);
-  const m = text.match(/\b(?:from|between)?\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|and|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
-  if (!m) return null;
-  let s = m[1].trim();
-  let e = m[2].trim();
-  // Inherit pm/am when student says "between 6 and 10 tonight" or "from 4 to 6 pm"
-  const eMer = e.match(/(am|pm)$/i)?.[1];
-  const sMer = s.match(/(am|pm)$/i)?.[1];
-  if (!sMer && eMer) s = `${s} ${eMer}`;
-  if (!sMer && !eMer && /\b(tonight|evening|afternoon|night)\b/i.test(text)) {
-    s = `${s} pm`;
-    e = `${e} pm`;
-  }
+interface ParsedTimeRange {
+  startTime: string;
+  endTime: string;
+  endNextDay?: boolean;
+  index: number;
+  raw: string;
+}
+
+function parseClockToken(token: string, isEnd = false): { time: string; nextDay: boolean } | null {
+  const clean = token.trim().toLowerCase();
+  if (clean === 'midnight') return { time: '00:00', nextDay: isEnd };
+  if (clean === 'noon') return { time: '12:00', nextDay: false };
   try {
-    return { startTime: parseTime(s), endTime: parseTime(e) };
+    const parsed = parseTime(clean);
+    return { time: parsed, nextDay: isEnd && parsed === '00:00' };
   } catch {
     return null;
   }
+}
+
+function extractAllTimeRanges(raw: string): ParsedTimeRange[] {
+  const text = normalizeSpeechTimes(raw);
+  const re = /(?:^|\b)(?:from|between)?\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)\s*(?:to|and|-|–|—|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)\b/gi;
+  const out: ParsedTimeRange[] = [];
+  for (const m of text.matchAll(re)) {
+    let s = m[1].trim();
+    let e = m[2].trim();
+    const sLow = s.toLowerCase();
+    const eLow = e.toLowerCase();
+    const sHasExplicit = /(?:am|pm|:|noon|midnight)/i.test(sLow);
+    const eHasExplicit = /(?:am|pm|:|noon|midnight)/i.test(eLow);
+    const hasEveningHint = /\b(tonight|evening|afternoon|night)\b/i.test(text);
+    const hasPrefix = /^\s*(?:from|between)\b/i.test(m[0]);
+    if (!sHasExplicit && !eHasExplicit && !hasEveningHint && !hasPrefix) continue;
+
+    const eMer = eLow.match(/(am|pm)$/)?.[1];
+    const sMer = sLow.match(/(am|pm)$/)?.[1];
+    if (!sMer && eMer && sLow !== 'noon' && sLow !== 'midnight') s = `${s} ${eMer}`;
+    if (!sMer && !eMer && hasEveningHint) {
+      if (sLow !== 'noon' && sLow !== 'midnight') s = `${s} pm`;
+      if (eLow !== 'noon' && eLow !== 'midnight') e = `${e} pm`;
+    }
+    const ps = parseClockToken(s, false);
+    const pe = parseClockToken(e, true);
+    if (!ps || !pe) continue;
+    const sMin = Number(ps.time.slice(0, 2)) * 60 + Number(ps.time.slice(3, 5));
+    const eMin = Number(pe.time.slice(0, 2)) * 60 + Number(pe.time.slice(3, 5));
+    const endNextDay = pe.nextDay || eMin <= sMin;
+    out.push({ startTime: ps.time, endTime: pe.time, ...(endNextDay ? { endNextDay: true } : {}), index: m.index ?? 0, raw: m[0] });
+  }
+  return out;
+}
+
+function extractTimeRange(raw: string): { startTime: string; endTime: string; endNextDay?: boolean } | null {
+  const first = extractAllTimeRanges(raw)[0];
+  return first ? { startTime: first.startTime, endTime: first.endTime, ...(first.endNextDay ? { endNextDay: true } : {}) } : null;
+}
+
+function extractSingleTime(raw: string): string | null {
+  const text = normalizeSpeechTimes(raw);
+  const m = text.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2}|noon|midnight)\b/i);
+  if (!m) return null;
+  return parseClockToken(m[1], false)?.time ?? null;
+}
+
+function formatClockRange(startIso: string, endIso: string): string {
+  const sDate = startIso.slice(0, 10);
+  const eDate = endIso.slice(0, 10);
+  const sClock = startIso.slice(11, 16);
+  const eClock = eDate > sDate && endIso.slice(11, 16) === '00:00' ? '24:00' : endIso.slice(11, 16);
+  return `${sDate} ${sClock}–${eClock}`;
+}
+
+function durationMinutesBetween(startIso: string, endIso: string): number {
+  return Math.max(0, Math.round((Date.parse(endIso) - Date.parse(startIso)) / 60000));
+}
+
+function addMinutesToLocal(startIso: string, minutes: number, tz: string): string {
+  const endMs = Date.parse(startIso) + minutes * 60000;
+  const endDate = new Date(endMs);
+  const endClock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(endDate);
+  const endDay = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(endDate);
+  return localTimestamp(endDay, endClock, tz);
 }
 
 function wantsDayPostponed(text: string): boolean {
@@ -654,6 +718,23 @@ function normalizeTypos(raw: string): string {
     .replace(/\bcalander\b/gi, 'calendar');
 }
 
+function filterBySourceTime(list: StudentContext['commitments'], sourceText: string) {
+  if (list.length <= 1) return list;
+  const sourceRange = extractTimeRange(sourceText);
+  if (sourceRange) {
+    const exactBoth = list.filter(c => c.start.slice(11, 16) === sourceRange.startTime && c.end.slice(11, 16) === sourceRange.endTime);
+    if (exactBoth.length) return exactBoth;
+    const exactStart = list.filter(c => c.start.slice(11, 16) === sourceRange.startTime);
+    if (exactStart.length) return exactStart;
+  }
+  const single = extractSingleTime(sourceText);
+  if (single) {
+    const exactStart = list.filter(c => c.start.slice(11, 16) === single);
+    if (exactStart.length) return exactStart;
+  }
+  return list;
+}
+
 function findMatchingCommitments(ctx: StudentContext, text: string, session: SessionState) {
   const lower = text.toLowerCase();
   const dateToken = findDateToken(text);
@@ -673,24 +754,55 @@ function findMatchingCommitments(ctx: StudentContext, text: string, session: Ses
   for (const [queryRe, titleRe] of keywordAliases) {
     if (queryRe.test(lower)) {
       const hits = byDate.filter(c => titleRe.test(c.title));
-      if (hits.length) return hits;
+      if (hits.length) return filterBySourceTime(hits, text);
       const anyDateHits = upcoming.filter(c => titleRe.test(c.title));
-      if (anyDateHits.length && !targetDate) return anyDateHits;
+      if (anyDateHits.length && !targetDate) return filterBySourceTime(anyDateHits, text);
       return []; // User named a specific event type on a specific date and none matched
     }
   }
   // Direct title word match
   const direct = byDate.filter(c => c.title.toLowerCase().split(/\s+/).some(w => w.length >= 4 && lower.includes(w)));
-  if (direct.length) return direct;
+  if (direct.length) return filterBySourceTime(direct, text);
 
   // Contextual pronoun ("that", "it") -> last commitment touched in this session
   if (/\b(that|it)\b/i.test(lower) && session.lastCommitmentId) {
     const last = upcoming.find(c => c.id === session.lastCommitmentId);
     if (last) return [last];
   }
+  // If user specified a time (e.g. "My 2pm-4pm event") -> match by time
+  const sourceRange = extractTimeRange(text);
+  const sourceSingle = !sourceRange ? extractSingleTime(text) : null;
+  if (sourceRange || sourceSingle) {
+    const timeHits = byDate.filter(c => sourceRange
+      ? c.start.slice(11, 16) === sourceRange.startTime && c.end.slice(11, 16) === sourceRange.endTime
+      : c.start.slice(11, 16) === sourceSingle);
+    if (timeHits.length) return timeHits;
+  }
   // If user only specified a date (e.g. "I'm free tomorrow after all") -> return commitments on that date
   if (targetDate) return byDate;
   return [];
+}
+
+function splitModificationClauses(text: string): { source: string; dest: string } | null {
+  // 1. Explicit directional transition phrases (highest priority: cleanly separates original event from new destination)
+  const explicitDir = /\b(?:(?:got|was|is|has been)\s+(?:moved|pushed(?:\s+back)?|changed|shifted|rescheduled)\s+to|(?:moved|pushed(?:\s+back)?|changed|shifted|rescheduled)\s+to|is\s+now(?:\s+(?:at|on))?|now\s+(?:at|on))\b/i;
+  const m1 = explicitDir.exec(text);
+  if (m1 && m1.index !== undefined) {
+    return { source: text.slice(0, m1.index).trim(), dest: text.slice(m1.index + m1[0].length).trim() };
+  }
+  // 2. "Move/reschedule/change <event> [from <origDateOrTime>] to <destDateOrTime>"
+  const toDest = /\bto\s+((?:(?:this|next)\s+\w+day|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2}|(?:from\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight).*)$/i;
+  // Find the LAST " to <dest>" when there is a "from X to Y" or single "to <dest>"
+  const fromDateToDate = /\bfrom\s+((?:this|next)\s+\w+day|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\s+to\s+(.+)$/i.exec(text);
+  if (fromDateToDate && fromDateToDate.index !== undefined) {
+    const source = text.slice(0, fromDateToDate.index + `from ${fromDateToDate[1]}`.length).trim();
+    return { source, dest: fromDateToDate[2].trim() };
+  }
+  const m2 = toDest.exec(text);
+  if (m2 && m2.index !== undefined) {
+    return { source: text.slice(0, m2.index).trim(), dest: m2[1].trim() };
+  }
+  return null;
 }
 
 // ---------- Deterministic standalone intent router (fallback when no LLM key is set) ----------
@@ -751,52 +863,126 @@ function routeLocally(ctx: StudentContext, raw: string, session: SessionState):
     return { conversational: `I couldn't find a matching commitment to cancel.${ctx.commitments.length ? ` Your current commitments are: ${ctx.commitments.map(c => `${c.title} (${c.start.slice(0, 10)})`).join(', ')}.` : ''}` };
   }
 
-  // A4. Move / resize / rename an existing commitment ("Move my party to Saturday", "Move it to Friday", "Make it two hours instead", "Rename my party to ...")
-  const isMoveCommitment = /\b(move|reschedule|shift)\b/i.test(lower) && !/\b(all|reviews?|tasks?|sessions?|studying)\b/i.test(lower);
-  const isResizeCommitment = /\bmake (?:it|that|my \w+)\b.*\b(\d+|one|two|three|four)\s*(hours?|hrs?|minutes?|mins?)\b/i.test(normalizeSpeechTimes(lower));
+  // A4. Move / resize / extend / rename an existing commitment
+  const normLower = normalizeSpeechTimes(lower);
   const isRenameCommitment = /\brename\b.*\bto\b/i.test(lower);
-  if (isMoveCommitment || isResizeCommitment || isRenameCommitment) {
-    const matches = findMatchingCommitments(ctx, text.replace(/\bto\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/i, ''), session);
+  const relResizeMatch = normLower.match(/\b(?:got\s+)?(extended|lengthened|shortened|cut)\s+by\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i)
+    ?? normLower.match(/\b(extend|lengthen|shorten)\b.*\bby\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i);
+  const isAbsResizeCommitment = !relResizeMatch && /\bmake (?:it|that|my \w+)\b.*\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i.test(normLower);
+  const isMoveCommitment = !/\b(all|reviews?|tasks?|sessions?|studying)\b/i.test(lower) && (
+    /\b(move|moved|reschedule|rescheduled|changed to|pushed(?: back)? to|shifted to|is now|instead)\b/i.test(lower)
+  );
+
+  if (isMoveCommitment || Boolean(relResizeMatch) || isAbsResizeCommitment || isRenameCommitment) {
+    const split = isMoveCommitment ? splitModificationClauses(text) : null;
+    const lookupText = relResizeMatch
+      ? text.slice(0, text.toLowerCase().indexOf(relResizeMatch[1].toLowerCase())).trim() || text
+      : split
+        ? split.source
+        : text.replace(/\bto\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/i, '');
+    const matches = findMatchingCommitments(ctx, lookupText, session);
     if (matches.length === 1) {
       const target = matches[0];
       const tz = ctx.profile.timezone || 'America/Toronto';
-      const origDurMin = Math.max(15, Math.round((Date.parse(target.end) - Date.parse(target.start)) / 60000));
+      const origDurMin = Math.max(15, durationMinutesBetween(target.start, target.end));
       const origStartClock = target.start.slice(11, 16);
+      const beforeLabel = `${formatClockRange(target.start, target.end)} (${origDurMin} min)`;
+
       if (isRenameCommitment) {
         const newTitle = text.match(/\bto\s+(.+)$/i)?.[1]?.replace(/[.!?]+$/, '').trim();
         if (newTitle) {
+          if (newTitle === target.title) {
+            return { conversational: `"${target.title}" already has that name — no changes needed.` };
+          }
           return { customAction: { tool: 'edit_commitment', title: `Rename ${target.title}`, args: { commitmentId: target.id, title: newTitle, start: target.start, end: target.end, description: `Rename "${target.title}" to "${newTitle}"` } } };
         }
       }
-      if (isResizeCommitment) {
+
+      if (relResizeMatch) {
+        const verb = relResizeMatch[1].toLowerCase();
+        const amount = Number(relResizeMatch[2]);
+        const unit = relResizeMatch[3].toLowerCase();
+        const deltaMin = (unit.startsWith('h') ? Math.round(amount * 60) : Math.round(amount)) * (/short|cut/.test(verb) ? -1 : 1);
+        const newDurMin = Math.max(15, origDurMin + deltaMin);
+        const newEnd = addMinutesToLocal(target.start, newDurMin, tz);
+        if (newEnd === target.end) {
+          return { conversational: `"${target.title}" is already ${beforeLabel} — no changes needed.` };
+        }
+        const afterLabel = `${formatClockRange(target.start, newEnd)} (${newDurMin} min)`;
+        return {
+          customAction: {
+            tool: 'edit_commitment',
+            title: `Update ${target.title}`,
+            args: {
+              commitmentId: target.id,
+              title: target.title,
+              start: target.start,
+              end: newEnd,
+              description: `Update "${target.title}" from ${beforeLabel} to ${afterLabel}`
+            }
+          }
+        };
+      }
+
+      if (isAbsResizeCommitment) {
         const mins = parseMinutesMention(normalizeSpeechTimes(text));
         if (mins && mins >= 15) {
-          const endMs = Date.parse(target.start) + mins * 60000;
-          const endDate = new Date(endMs);
-          const offset = target.start.slice(19) || 'Z';
-          const endClock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(endDate);
-          const endDay = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(endDate);
-          const newEnd = `${endDay}T${endClock}:00${offset}`;
-          return { customAction: { tool: 'edit_commitment', title: `Update ${target.title}`, args: { commitmentId: target.id, title: target.title, start: target.start, end: newEnd, description: `Change "${target.title}" duration to ${mins} minutes` } } };
+          const newEnd = addMinutesToLocal(target.start, mins, tz);
+          if (newEnd === target.end) {
+            return { conversational: `"${target.title}" is already ${beforeLabel} — no changes needed.` };
+          }
+          const afterLabel = `${formatClockRange(target.start, newEnd)} (${mins} min)`;
+          return {
+            customAction: {
+              tool: 'edit_commitment',
+              title: `Update ${target.title}`,
+              args: {
+                commitmentId: target.id,
+                title: target.title,
+                start: target.start,
+                end: newEnd,
+                description: `Update "${target.title}" from ${beforeLabel} to ${afterLabel}`
+              }
+            }
+          };
         }
       }
-      if (isMoveCommitment) {
-        const destMatch = text.match(/\bto\s+((?:this|next)\s+\w+day|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/i);
-        const tr = extractTimeRange(text);
-        if (destMatch || tr) {
-          const newDate = destMatch ? resolveDate(ctx, destMatch[1]) : target.start.slice(0, 10);
-          const newStartClock = tr?.startTime ?? origStartClock;
+
+      if (isMoveCommitment && split) {
+        const destDateToken = findDateToken(split.dest);
+        const destRanges = extractAllTimeRanges(split.dest);
+        const destRange = destRanges.at(-1) ?? null;
+        const destSingle = !destRange ? extractSingleTime(split.dest) : null;
+
+        if (destDateToken || destRange || destSingle) {
+          const newDate = destDateToken ? resolveDate(ctx, destDateToken) : target.start.slice(0, 10);
+          const newStartClock = destRange?.startTime ?? destSingle ?? origStartClock;
           const newStart = localTimestamp(newDate, newStartClock, tz);
           let newEnd: string;
-          if (tr?.endTime) {
-            newEnd = localTimestamp(newDate, tr.endTime, tz);
+          if (destRange) {
+            const endDate = destRange.endNextDay ? addDays(newDate, 1) : newDate;
+            newEnd = localTimestamp(endDate, destRange.endTime, tz);
           } else {
-            const endMs = Date.parse(newStart) + origDurMin * 60000;
-            const endClock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(endMs));
-            const endDay = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(endMs));
-            newEnd = localTimestamp(endDay, endClock, tz);
+            newEnd = addMinutesToLocal(newStart, origDurMin, tz);
           }
-          return { customAction: { tool: 'edit_commitment', title: `Move ${target.title}`, args: { commitmentId: target.id, title: target.title, start: newStart, end: newEnd, description: `Move "${target.title}" to ${newDate} (${newStart.slice(11, 16)}–${newEnd.slice(11, 16)})` } } };
+          if (newStart === target.start && newEnd === target.end) {
+            return { conversational: `"${target.title}" is already scheduled for ${beforeLabel} — no changes needed.` };
+          }
+          const newDurMin = durationMinutesBetween(newStart, newEnd);
+          const afterLabel = `${formatClockRange(newStart, newEnd)} (${newDurMin} min)`;
+          return {
+            customAction: {
+              tool: 'edit_commitment',
+              title: `Move ${target.title}`,
+              args: {
+                commitmentId: target.id,
+                title: target.title,
+                start: newStart,
+                end: newEnd,
+                description: `Move "${target.title}" from ${beforeLabel} to ${afterLabel}`
+              }
+            }
+          };
         }
       }
     }
@@ -1058,12 +1244,37 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
       const id = String(input.confirm.args.commitmentId ?? '');
       const existing = ctx.commitments.find(c => c.id === id);
       if (!existing) throw new ServiceError('NOT_FOUND', 'That commitment was not found.');
+
+      if (input.confirm.tool === 'edit_commitment') {
+        const nextTitle = String(input.confirm.args.title ?? existing.title);
+        const nextStart = String(input.confirm.args.start ?? existing.start);
+        const nextEnd = String(input.confirm.args.end ?? existing.end);
+        // No-op guard: never report success or trigger unnecessary rescheduling if nothing actually changed.
+        if (nextTitle === existing.title && nextStart === existing.start && nextEnd === existing.end) {
+          const reply = `No change was made because "${existing.title}" is already scheduled for ${formatClockRange(existing.start, existing.end)}.`;
+          recordTurn(session, 'assistant', reply);
+          return { status: 'done', mode, reply, tool: 'edit_commitment', mutated: false };
+        }
+      }
+
       const nextCommitments = input.confirm.tool === 'remove_commitment'
         ? ctx.commitments.filter(c => c.id !== id)
         : ctx.commitments.map(c => c.id === id ? { ...c, title: String(input.confirm.args.title ?? c.title), start: String(input.confirm.args.start ?? c.start), end: String(input.confirm.args.end ?? c.end) } : c);
       await services.updateAvailability({ availability: ctx.availability, commitments: nextCommitments });
-      if (input.confirm.tool === 'remove_commitment' && session.lastCommitmentId === id) session.lastCommitmentId = undefined;
+      if (input.confirm.tool === 'remove_commitment') {
+        if (session.lastCommitmentId === id) session.lastCommitmentId = undefined;
+      } else {
+        session.lastCommitmentId = id;
+      }
       const updatedCtx = await services.getStudentContext({});
+      const persisted = updatedCtx.commitments.find(c => c.id === id);
+      if (input.confirm.tool === 'edit_commitment') {
+        const expectedStart = String(input.confirm.args.start ?? existing.start);
+        const expectedEnd = String(input.confirm.args.end ?? existing.end);
+        if (!persisted || persisted.start !== expectedStart || persisted.end !== expectedEnd) {
+          throw new ServiceError('CONFLICT', `Could not verify the updated time for "${existing.title}".`);
+        }
+      }
       const latestProp = updatedCtx.proposals.at(-1);
       const proposal = latestProp && latestProp.sourceRevision === updatedCtx.revision
         ? latestProp
@@ -1072,7 +1283,7 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
       const schedule = describeProposal(finalCtx, proposal);
       const actionMsg = input.confirm.tool === 'remove_commitment'
         ? `Cancelled "${existing.title}" and freed up that time.`
-        : `Updated "${existing.title}".`;
+        : `Updated "${persisted!.title}" from ${formatClockRange(existing.start, existing.end)} (${durationMinutesBetween(existing.start, existing.end)} min) to ${formatClockRange(persisted!.start, persisted!.end)} (${durationMinutesBetween(persisted!.start, persisted!.end)} min).`;
       const reply = `${actionMsg} ${schedule.message}`;
       const card = buildProposalCard(schedule);
       recordTurn(session, 'assistant', reply);

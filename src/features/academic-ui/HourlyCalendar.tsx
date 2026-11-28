@@ -6,7 +6,7 @@ const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 const fmtMin = (m: number) => {
   const h = Math.floor(m / 60);
   const mm = String(m % 60).padStart(2, '0');
-  return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${h % 12 || 12}:${mm} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
 };
 function shortTz(tz: string): string {
   if (/Toronto|New_York|Detroit|Montreal/i.test(tz)) return 'ET';
