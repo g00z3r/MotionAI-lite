@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sendVoiceCommand, type VoiceAssistantCard, type VoiceCommandResult } from '../../api';
-import { Companion, type CompanionState } from './Companion';
+import { CompanionDock, type CompanionState } from './Companion';
 import type { SessionRequest } from './StudySession';
 import type { ApplicationServices } from '../../../shared/services';
 import type { StudentContext } from '../../../shared/types';
@@ -474,12 +474,16 @@ export function VoiceExperience({
         </div>
       </section>
 
-      <div className="companion-dock">
-        <section hidden={!responseOpen} className="companion-bubble" role="region" aria-label="AI response" aria-busy={processing}>
-          <div className="voice-window-heading">
-            <strong>Motion</strong>
-            <button className="voice-close" aria-label="Close AI response" onClick={() => setResponseOpen(false)}>×</button>
-          </div>
+      <CompanionDock
+        state={companionState}
+        open={responseOpen}
+        onToggle={() => setResponseOpen(prev => !prev)}
+        bubble={
+          <section hidden={!responseOpen} className="companion-bubble" role="region" aria-label="Mr. Motion response" aria-busy={processing}>
+            <div className="voice-window-heading">
+              <strong>Mr. Motion</strong>
+              <button className="voice-close" aria-label="Close AI response" onClick={() => setResponseOpen(false)}>×</button>
+            </div>
 
           {reminder && (
             <div className="ai-reminder-card" style={{ borderLeftColor: reminder.color }}>
@@ -572,9 +576,9 @@ export function VoiceExperience({
             <button className="text-button" disabled={pending} onClick={() => void submit('Morning briefing')}>Briefing</button>
             <button className="text-button" disabled={pending} onClick={() => void submit("I'm done studying for today.")}>Check-in</button>
           </div>
-        </section>
-        <Companion state={companionState} open={responseOpen} onClick={() => setResponseOpen(!responseOpen)} />
-      </div>
+          </section>
+        }
+      />
 
       <section hidden={!active} className="voice-window voice-recording" aria-label="Recording controls">
         <button className="voice-close recording-close" aria-label="Close recording controls" onClick={() => { endRecording(); onClose(); }}>×</button>

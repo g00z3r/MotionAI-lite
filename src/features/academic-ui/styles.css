@@ -127,3 +127,21 @@ body{background:#faf9fd}.workspace-shell{min-height:100vh;color:#302d3c}.topbar{
 .workspace-body{padding-bottom:108px}
 .hour-scroll{max-height:calc(100vh - 280px);min-height:420px}
 .floating-mic{bottom:16px;height:56px;width:56px;padding:0;border-width:4px;display:flex;align-items:center;justify-content:center}.floating-mic svg{display:block;flex-shrink:0}
+
+/* Mr. Motion draggable companion & viewport-clamped following bubble */
+.companion-dock{right:auto;bottom:auto;touch-action:none;user-select:none}
+.companion-dock.is-dragging{z-index:52}
+.companion-bubble-anchor{position:fixed;z-index:48;pointer-events:none}
+.companion-bubble-anchor .companion-bubble{position:static;right:auto;bottom:auto;pointer-events:auto;max-height:min(460px,calc(100dvh - 32px))}
+.companion-bubble-anchor.placement-above .companion-bubble{border-radius:20px 20px 8px 20px}
+.companion-bubble-anchor.placement-below .companion-bubble{border-radius:8px 20px 20px 20px}
+.companion-bubble-anchor.placement-left .companion-bubble{border-radius:20px 8px 20px 20px}
+.companion-bubble-anchor.placement-right .companion-bubble{border-radius:8px 20px 20px 20px}
+.motion-companion{cursor:grab;touch-action:none;user-select:none}
+.motion-companion.dragging{cursor:grabbing}
+.motion-companion.dragging .robot-body{animation:none;transform:translateY(-6px) rotate(-6deg) scale(1.04);transition:transform .12s ease-out}
+.motion-companion.dragging .robot-shadow{animation:none;opacity:.08;transform:scaleX(.7)}
+.motion-companion.dragging .robot-sparkles{opacity:1}
+.motion-companion.bouncing .robot-body{animation:robot-drop-bounce .44s cubic-bezier(.22,1.25,.36,1)}
+@keyframes robot-drop-bounce{0%{transform:translateY(-8px) scale(1.04,.96)}40%{transform:translateY(4px) scale(.95,1.06)}70%{transform:translateY(-3px) scale(1.02,.98)}100%{transform:translateY(0) scale(1,1)}}
+@media(prefers-reduced-motion:reduce){.motion-companion.dragging .robot-body,.motion-companion.bouncing .robot-body{animation:none!important;transform:none!important;transition:none!important}}
