@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "description": "Safe read-only sample inputs used by verify.ts to test the VoiceOS MCP server against a running Motion API.",
+  "tools": {
+    "planner_overview": { "args": {}, "expectedGlanceBlocks": 3 },
+    "get_schedule": { "args": { "start": "today" }, "expectedGlanceBlocks": 2 },
+    "get_daily_briefing": { "args": {}, "expectedGlanceBlocks": 3 },
+    "get_progress": { "args": {}, "expectedGlanceBlocks": 3 }
+  }
+}

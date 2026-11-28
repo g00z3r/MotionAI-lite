@@ -8,9 +8,13 @@
     "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
-    "test": "tsx --test tests/core.test.ts"
+    "voice:mcp": "tsx server/features/accountability/voiceos/server.ts",
+    "voice:mcp:http": "tsx server/features/accountability/voiceos/httpServer.ts",
+    "voice:verify": "tsx server/features/accountability/voiceos/verify.ts",
+    "test": "tsx --test tests/core.test.ts tests/voice.test.ts tests/voice.transport.test.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tanstack/react-query": "5.90.11",
     "express": "5.1.0",
     "lowdb": "7.0.1",
