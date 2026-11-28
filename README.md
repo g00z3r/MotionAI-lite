@@ -1,6 +1,6 @@
 # Motion · Adaptive Academic Planner
 
-A local hackathon foundation for three independent developers. React + Vite + TypeScript, one Express API, lowdb JSON persistence, and TanStack Query. All academic and voice features currently use labeled mocks.
+A local hackathon foundation for three independent developers. React + Vite + TypeScript, one Express API, lowdb JSON persistence, and TanStack Query. Academic scheduling and syllabus extraction are implemented; voice integration is owned by Developer C.
 
 ## Run locally
 
@@ -78,3 +78,15 @@ Weekly view has a 24-hour grid (64 px per hour) with timed sessions and commitme
 The floating microphone expands upward into a waveform panel and a transcript region slides from the top. Choose Start listening to request microphone access. Where browser SpeechRecognition is available, interim/final words appear live; Web Audio amplitude drives waveform height. Browser transcription may use the browser vendor's speech service. Unsupported/denied/error states retain a typed report fallback. Stop or close releases the microphone and audio resources. Transcript text is not automatically interpreted as an engine command; Submit report calls the existing shared submitCheckIn service. Developer C can replace the browser speech adapter with the verified VoiceOS transport. This UI does not claim a live VoiceOS connection.
 
 Browser API references: https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition and https://developer.mozilla.org/en-US/docs/Web/API/AnalyserNode/getByteTimeDomainData
+
+## AI syllabus import (Developer B)
+
+Run `npm ci` after pulling. Set `OPENAI_API_KEY` in the **API process environment** before `npm run dev` (PowerShell: `$env:OPENAI_API_KEY='your-key'`). Optional `OPENAI_SYLLABUS_MODEL` defaults to `gpt-4o-mini`. The existing dev command does not automatically load `.env`; alternatively start the API with `node --env-file=.env --import tsx server/index.ts` and run Vite separately. Never prefix this key with `VITE_`.
+
+Open **Import syllabus**, choose a text-based university PDF, and select **Extract with AI**. Server-side `pdf-parse` extracts text; OpenAI returns strict structured JSON validated again with Zod. Extracted text is sent to OpenAI; the PDF is stored locally only after confirmation. Missing provider configuration, failed calls, invalid PDFs and scanned PDFs return actionable errors; there is no silent mock fallback.
+
+Review the course and every assessment. Missing dates/weights stay blank; correct them or explicitly exclude the row. Dates outside the active semester must be resolved by selecting the appropriate semester, never silently shifted. **Confirm & save course** uses existing course, assessment and document services. Each new course receives the existing 240 min/week goal, target 85%, and difficulty/confidence 3/5. Set availability in Settings for a new semester, then **Generate & approve semester plan**. Later corrections use Courses & assignments and existing goal services. Confirmation saves sequentially; a partial failure preserves saved IDs for retry in the open review. Do not close the draft after a partial save without checking existing courses.
+
+Verification: `npm run build`, `npm test`, and `node --import tsx tests/syllabus-smoke.ts <pdf-path>`. The smoke script expects the [University of Toronto CSC300 Winter 2025 syllabus](https://www.cs.toronto.edu/dcs/ugdocs/course-outlines/2025/Winter/CSC300H1S-Winter2025.pdf). It parses the real PDF, then uses a labeled provider stub by default; add `--live` with `OPENAI_API_KEY` for a real provider call. It uses an isolated temporary database, confirms a section date, stores the document, generates/applies sessions and verifies restart persistence. The sample requires a Winter 2025 semester; its final exam is TBA.
+
+Provider implementation follows [OpenAI structured output documentation](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat); the PDF extraction API follows [pdf-parse documentation](https://www.npmjs.com/package/pdf-parse).

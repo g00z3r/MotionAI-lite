@@ -45,7 +45,10 @@ test('all fourteen contracts are wired and callable; inputs reject invalid value
     assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);
     assert.equal((await services.getAcademicProgress({})).completedMinutes,180);
     assert.equal((await services.getDailyBriefing({date:context.today})).plannedMinutes,180);
-    assert.equal((await services.importSyllabus({filename:'sample.pdf',pdfBase64:'JVBERi0='})).source,'mock');
+    const previousKey=process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try { await assert.rejects(services.importSyllabus({filename:'sample.pdf',pdfBase64:'JVBERi0='}), /OPENAI_API_KEY/); }
+    finally { if(previousKey!==undefined)process.env.OPENAI_API_KEY=previousKey; }
     await services.updateStudentProfile({patch:{preferredSessionMinutes:30}});
     await services.updateAvailability({availability:context.availability});
     assert.equal((await services.recordGrade({assessmentId:'quiz-calculus',gradePercent:88})).gradePercent,88);

@@ -39,3 +39,9 @@ Run `npm run build`, `npm test`, and `npm run dev`. Visit each navigation item, 
 ## Current frontend handoff (Developer A)
 
 User-specified branches are feature/frontend (A), feature/engine (B), and feature/voiceos (C). The interface is now calendar-first: no sidebar or dedicated dashboard, onboarding, syllabus, progress, check-in, approvals or semester-view routes. Setup and workspace drawers handle academic configuration; upcoming tasks and inline proposal review share the calendar. Floating voice UI consumes the existing VoicePanel. All services remain intact for engine and VoiceOS work.
+
+## AI syllabus handoff (Developer B)
+
+Implemented on feature/engine after scheduler commit 9453741, with scheduler algorithms untouched. User approved the optional shared SyllabusResult draft, pdf-parse dependency and narrow upload-component integration after GitHub coordination was unavailable (404). A: integrate shared/types.ts, package files, Editors.tsx and App.tsx together; extraction and confirmation are already connected. C: service names, preview/apply exports and approval behavior are unchanged; syllabus import is an unsaved preview and incomplete rows must be clarified before existing save services are called. Both adapters read confirmed courses/goals through shared context.
+
+Verification: build and nine existing tests pass; real Toronto CSC300 PDF text parses; isolated provider-stub smoke confirms course/assessment/document, creates 240-minute goal, generates 139 sessions, enforces major approval and reloads persisted data. Remaining demo blocker: server OPENAI_API_KEY/billing and one live-provider verification. Run tests/syllabus-smoke.ts with --live once configured. New semesters also require user availability before generation.

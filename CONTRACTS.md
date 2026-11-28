@@ -40,7 +40,7 @@ Each call takes one input object and returns a Promise of the output. One demo s
 |---|---|---|
 | getStudentContext | `{}` | `StudentContext` snapshot |
 | updateStudentProfile | `{patch: {name?, preferredSessionMinutes?, studyPreference?}}` | Saved `StudentProfile`; identity, dates and timezone stay fixed |
-| importSyllabus | `{filename: string, pdfBase64: string}` | `{course: Course, assessments: Assessment[], source: 'mock'|'ai', warnings: string[]}`; mock returns Calculus preview and explicit fixture warning; does not persist an import |
+| importSyllabus | `{filename: string, pdfBase64: string}` | `{course: Course, assessments: Assessment[], source: 'mock'|'ai', warnings: string[], draft?: SyllabusDraft}`; real PDF + AI preview, never persists; incomplete values retained in draft (see extension below) |
 | generateSemesterPlan | `{start: LocalDate, end: LocalDate}` | Persisted `ScheduleChangeProposal`; mock illustrates a future allocation move, not full semester generation |
 | getSchedule | `{start: LocalDate, end: LocalDate}` | `{sessions: StudySession[], commitments: Commitment[], assessments: Assessment[]}` within inclusive date range; commitments overlap the range |
 | logStudySession | `{sessionId: string, actualMinutes: number, status: 'completed'|'missed', confidence?: number}` | Persisted `StudyLog`; updates session result and optional course confidence |
@@ -55,7 +55,7 @@ Each call takes one input object and returns a Promise of the output. One demo s
 
 `StudyReport` has the same fields as logStudySession input. Session reports accept only past/current planned sessions and can be submitted once per session. Missed sessions must have zero actual minutes. Check-in dates must equal the simulated date. Unknown references fail. Profile names are 1–100 characters; session preference is 5–240 minutes; general minute inputs are 0–10080; notes are at most 2000 characters. Availability end must be later than start. Range start must be no later than end.
 
-Syllabus input is JSON base64 (not multipart), filename ending `.pdf`, maximum 10 MB in UI and approximately 14 million base64 characters at API. The mock validates the PDF header shape only. Developer B must validate and parse actual contents before claiming extraction.
+Syllabus input is JSON base64 (not multipart), filename ending `.pdf`, maximum 10 MB in UI and approximately 14 million base64 characters at API. The server validates and parses the actual PDF with pdf-parse before calling OpenAI; scanned/image-only PDFs require manual entry or an externally OCR-processed document.
 
 ## State, approval and history
 
@@ -102,4 +102,12 @@ StudentContext now includes `semester:{id,label,start,end}` and `documents:Cours
 
 Database v2 wraps independent contexts in `{version:2,activeId,revision,terms}`. Legacy data is migrated once and preserved. Study preferences and availability belong to the term; student name is shared across terms. Every mutation increments the global revision, so selection and edits make earlier proposals stale. `Store.scope(id)` checks the expected active semester inside the serialized transaction. The typed client sends `X-Semester-Id` for calls; mismatches reject with `SEMESTER_CHANGED` instead of saving into another term. Context reads discover the active term. Other clients should bind writes to the context's semester ID. The active term is local-server-wide for this single-student demo.
 
-New terms start with empty records and use their start date as the simulated date. Blank-term briefing and progress return valid empty results. Availability rejects duplicate IDs, overlapping ranges, and reversed ranges. Deadline changes require a new schedule preview. Manual course and assignment creation works independently of extraction mocks.
+New terms start with empty records and use their start date as the simulated date. Blank-term briefing and progress return valid empty results. Availability rejects duplicate IDs, overlapping ranges, and reversed ranges. Deadline changes require a new schedule preview. Manual course and assignment creation works independently of extraction.
+
+## AI syllabus preview extension (approved integration change)
+
+`importSyllabus({filename:string,pdfBase64:string}): Promise<SyllabusResult>` now parses a real PDF and uses server-side OpenAI structured output. It never persists or changes revision. The response keeps `course`, `assessments`, `source:'ai'`, and `warnings`, adding optional `draft: {courseName:string|null,courseCode:string|null,assessments:{title:string,dueDate:LocalDate|null,weightPercent:number|null}[],warnings:string[]}`. Draft retains all incomplete rows. Legacy `assessments` includes only complete rows. Preview IDs are temporary; on confirmation use the IDs returned by `saveCourse` and `saveAssessment`, not preview IDs. Missing course name/code are empty strings in the legacy preview course and must be corrected before saving.
+
+No service names or request signatures change. Student corrects/excludes incomplete rows, then the UI calls existing `saveCourse`, `saveAssessment`, `saveDocument`. New courses already get a 240-minute weekly AcademicGoal with the selected targetGrade; extraction defaults are target 85, difficulty/confidence 3, currentGrade 0. No dates or weights are filled with defaults. Course creation, assessment writes and document storage are separate Store transactions, with UI retry IDs retained after partial failure. Generation/approval remain unchanged.
+
+Requires `OPENAI_API_KEY` on the server; optional `OPENAI_SYLLABUS_MODEL` defaults to `gpt-4o-mini`. Missing config is `AI_NOT_CONFIGURED`; provider/network/schema failures return `AI_PROVIDER_ERROR`, `AI_UNAVAILABLE`, `AI_INVALID_OUTPUT`. Invalid/unreadable, scanned and oversized text PDFs return `INVALID_INPUT`, `INVALID_PDF`, `NO_PDF_TEXT`, `PDF_TOO_LONG`. Credentials and provider error bodies are never returned. Maximum PDF size stays 10 MB; extracted text limit is 120,000 characters; no OCR support in this demo.

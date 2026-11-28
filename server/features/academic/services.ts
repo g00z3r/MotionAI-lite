@@ -6,6 +6,7 @@ import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 
 import { allocate, validateSchedule } from './engine';
+import { importSyllabus } from './syllabus';
 
 function minor(changes: ScheduleChange[], today: string): boolean {
   if (!changes.length) return true;
@@ -60,9 +61,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
 }export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
   return {
     async importSyllabus(input) {
-      const state = store.read();
-      if(!state.courses.length)throw new ServiceError('NOT_FOUND','Add a course before using the syllabus extraction fixture.');
-      return { course: state.courses[0], assessments: state.assessments.filter(a => a.courseId === state.courses[0].id), source: 'mock', warnings: [`Fixture preview only. ${input.filename} has not been extracted or saved.`] };
+      return importSyllabus(input, store.read());
     },
     generateSemesterPlan: ({ start, end }) => store.mutate(state => {
       const proposal = propose(state, `Semester plan ${start} to ${end}`, start, end);
