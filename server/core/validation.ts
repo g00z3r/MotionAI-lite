@@ -8,7 +8,9 @@ const percent = z.number().min(0).max(100);
 const range = z.object({ start: date, end: date }).refine(v => v.start <= v.end, 'Start must be before end.');
 const report = z.object({ sessionId: id, actualMinutes: minutes, status: z.enum(['completed','missed']), confidence: confidence.optional() }).refine(v => v.status !== 'missed' || v.actualMinutes === 0, 'Missed sessions must have zero minutes.');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const commitmentInput = z.object({title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start), 'End must be later than start.');
 export const schemas: Record<ServiceName, z.ZodType> = {
+  addCommitment: commitmentInput,
   updateSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
   listSemesters: z.object({}),
   createSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
