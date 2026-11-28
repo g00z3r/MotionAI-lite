@@ -35,7 +35,7 @@
     {
       "name": "get_daily_briefing",
       "title": "Daily briefing",
-      "description": "Read today's Motion briefing: minutes planned and logged and what to start with. Use when the user asks what to study today, for their plan or briefing for today, or what is next.",
+      "description": "Read today's Motion morning briefing: what to study today, upcoming deadlines, top course priorities and why, unfinished or missed work from earlier days, upcoming commitments, and recommended study allocations. Use when the user asks for their morning briefing, what to study today, what to prioritize, or their plan for today.",
       "inputSchema": { "type": "object", "properties": {} }
     },
     {

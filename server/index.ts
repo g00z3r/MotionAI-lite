@@ -7,6 +7,7 @@ import { schemas } from './core/validation';
 import { ServiceError } from './core/errors';
 
 import { createSeed } from './core/seed';
+import { handleVoiceCommand, voiceCommandInput } from './features/accountability/assistant';
 import type { ServiceName } from '../shared/services';
 const store = await openStore();
 
@@ -22,6 +23,13 @@ app.post('/api/services/:name', async (req,res,next) => {
     const services = createServices(store.scope(name==='getStudentContext'||name==='listSemesters'?undefined:req.get('X-Semester-Id')));
     const service = services[name] as (input: unknown) => Promise<unknown>;
     res.json({ data: await service(input) });
+  } catch (error) { next(error); }
+});
+app.post('/api/voice/command', async (req,res,next) => {
+  try {
+    const input = voiceCommandInput.parse(req.body);
+    const services = createServices(store.scope(req.get('X-Semester-Id')));
+    res.json({ data: await handleVoiceCommand(services, input) });
   } catch (error) { next(error); }
 });
 if (process.env.NODE_ENV !== 'production') {
