@@ -104,3 +104,26 @@ body{background:#faf9fd}.workspace-shell{min-height:100vh;color:#302d3c}.topbar{
 .ai-quick-replies button{font-size:10px;padding:6px 10px}
 .motion-companion.rescheduling .robot-body{animation:wave-breathe .5s ease-in-out infinite alternate}
 .motion-companion.error .companion-label{color:#a12843}
+
+/* Clean adaptive event cards, zero dashed borders, adaptive height tiers, no strikethrough, dedicated bottom mic area */
+.positioned-event{box-sizing:border-box;overflow:hidden;border:0;border-left:3px solid #7c65d3;border-radius:7px;padding:5px 7px;display:flex;flex-direction:column;justify-content:flex-start;gap:2px;box-shadow:0 1px 2px #261f3d0c}
+.positioned-event.event-adaptive{border:0;border-left:3px solid #7c65d3}
+.positioned-event.event-fixed{border:0;border-left:3px solid #8e95a8;box-shadow:inset 0 0 0 1px #dfe2ea}
+.positioned-event.tier-micro{padding:1px 5px;justify-content:center}
+.positioned-event.tier-short{padding:2px 6px;justify-content:center}
+.positioned-event.tier-medium{padding:4px 7px}
+.positioned-event.tier-long{padding:6px 8px;gap:3px}
+.positioned-event .ev-head{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+.positioned-event .ev-line{font-size:11px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.positioned-event.tier-micro .ev-line,.positioned-event.tier-short .ev-line{font-size:10px;line-height:1.15}
+.positioned-event .ev-sub{font-size:10px;line-height:1.2;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.positioned-event .ev-time{font-size:9px;line-height:1.2;opacity:.68;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.positioned-event .ev-badge{font-size:9px;font-weight:700;flex-shrink:0;padding:1px 4px;border-radius:4px}
+.positioned-event .ev-badge.done{background:#d7f2e5;color:#1e6b4a}
+.positioned-event .ev-badge.unconf{background:#fff0d4;color:#8f580a}
+.positioned-event.state-completed{opacity:.82}
+.positioned-event.state-unconfirmed{opacity:.78;box-shadow:inset 0 0 0 1px #e8c384}
+.positioned-event.state-missed{opacity:.58;text-decoration:none}
+.workspace-body{padding-bottom:108px}
+.hour-scroll{max-height:calc(100vh - 280px);min-height:420px}
+.floating-mic{bottom:16px;height:54px;width:54px;border-width:4px}

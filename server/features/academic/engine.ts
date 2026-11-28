@@ -107,11 +107,12 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   // Stable recovery IDs make a reported deficit a single obligation, independent
   // of how often preview runs or whether a prior recovery is still planned.
   const recovery = new Map<string,{courseId:string; minutes:number; deadline:string}>();
+  const recoveryChunk = Math.max(30, state.profile.preferredSessionMinutes);
   for(const log of state.logs) {
     const s=state.sessions.find(s=>s.id===log.sessionId);
     if(!s) continue;
     const deficit=Math.max(0,s.durationMinutes-log.actualMinutes);
-    for(let n=0,left=deficit;left>0;n++,left-=15) recovery.set(uuid(`recovery:${log.id}:${n}`),{courseId:s.courseId,minutes:Math.min(15,left),deadline:s.assessmentId ? state.assessments.find(a=>a.id===s.assessmentId)?.dueDate || end : end});
+    for(let n=0,left=deficit;left>0;n++,left-=recoveryChunk) recovery.set(uuid(`recovery:${log.id}:${n}`),{courseId:s.courseId,minutes:Math.min(recoveryChunk,left),deadline:s.assessmentId ? state.assessments.find(a=>a.id===s.assessmentId)?.dueDate || end : end});
   }
   // Recovery reports are credited to the original recovery, never new debt.
   for(const [id,r] of recovery) {
@@ -182,20 +183,58 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       slots=next; if(s.mode==='flexible') flexible+=s.durationMinutes;
       generated.push(s); task.remaining-=s.durationMinutes; task.assigned+=s.durationMinutes;
     }
+    const minBlock = Math.min(30, state.profile.preferredSessionMinutes);
+    const snapTime = (t: number, lo: number, hi: number, stepMin: number) => {
+      const step = stepMin * 60000;
+      const snapped = Math.ceil(t / step) * step;
+      return snapped <= hi ? Math.max(lo, snapped) : lo;
+    };
+    const friendlyTitle = (assessment?: { title: string }) => {
+      if (!assessment) return 'Concept review';
+      if (/midterm/i.test(assessment.title)) return 'Midterm review';
+      if (/final/i.test(assessment.title)) return 'Exam preparation';
+      if (/quiz/i.test(assessment.title)) return `${assessment.title} review`;
+      if (/assignment|lab|project/i.test(assessment.title)) return `${assessment.title} work`;
+      return assessment.title;
+    };
     while(total(slots)>flexible) {
       const task=tasks.filter(t=>t.start<=date && t.end>=date && t.remaining>0 && (!t.recoveryId || (t.remaining<=total(slots)-flexible && !generated.some(s=>s.id===t.recoveryId)))).sort((a,b)=>b.score/(1+b.assigned/state.profile.preferredSessionMinutes)-a.score/(1+a.assigned/state.profile.preferredSessionMinutes) || a.courseId.localeCompare(b.courseId) || (a.recoveryId||'').localeCompare(b.recoveryId||''))[0];
       if(!task) break;
-      const desired=task.recoveryId ? task.remaining : Math.min(task.remaining,state.profile.preferredSessionMinutes,total(slots)-flexible);
+      const capLeft = total(slots) - flexible;
+      let desired: number;
+      if (task.recoveryId) {
+        desired = task.remaining;
+      } else {
+        const pref = state.profile.preferredSessionMinutes;
+        // Avoid leaving awkward <30m micro-remainders: split evenly into two balanced blocks when just over pref.
+        if (task.remaining > pref && task.remaining - pref < minBlock && task.remaining <= pref * 2) {
+          desired = Math.min(capLeft, Math.ceil(task.remaining / 10) * 5);
+        } else {
+          desired = Math.min(task.remaining, pref, capLeft);
+        }
+      }
 
       const preferred=state.profile.studyPreference==='morning'?9:state.profile.studyPreference==='afternoon'?14:18;
       const preferredTime=instant(date,preferred*60,state.profile.timezone);
-      const ordered=slots.map(s=>({...s,start:Math.max(s.start,Math.min(preferredTime,s.end-desired*60000))})).sort((a,b)=>Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
-      const slot=ordered.find(s=>(s.end-s.start)/60000>=desired);
+      const dayTimedCount = generated.filter(g => g.date === date && g.mode === 'timed').length;
+      const breakPad = dayTimedCount > 0 && capLeft - desired >= 30 ? 15 * 60000 : 0;
+      const ordered=slots
+        .filter(s => (s.end - s.start) / 60000 >= desired)
+        .map(s => {
+          const lo = s.start + (s.end - s.start >= desired * 60000 + breakPad ? breakPad : 0);
+          const hi = s.end - desired * 60000;
+          const clamped = Math.max(lo, Math.min(preferredTime, hi));
+          const aligned = snapTime(clamped, lo, hi, 15);
+          const startMs = aligned <= hi ? aligned : snapTime(clamped, lo, hi, 5);
+          return { ...s, start: startMs };
+        })
+        .sort((a,b)=>Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
+      const slot=ordered[0];
       const assessment=state.assessments.filter(a=>a.courseId===task.courseId && a.gradePercent===null && a.dueDate>=date).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id))[0];
       const id=task.recoveryId || uuid(`plan:${task.courseId}:${date}:${generated.filter(s=>s.courseId===task.courseId && s.date===date).length}`);
       // Never reuse a protected ID when regenerating an already reported plan.
       let unique=id; for(let i=1;kept.some(s=>s.id===unique)||generated.some(s=>s.id===unique);i++) unique=uuid(`${id}:${i}`);
-      const base={id:unique,courseId:task.courseId,assessmentId:assessment?.id,date,durationMinutes:desired,status:'planned' as const,title:task.recoveryId?'Catch-up study':assessment?`Prepare: ${assessment.title}`:'Weekly study'};
+      const base={id:unique,courseId:task.courseId,assessmentId:assessment?.id,date,durationMinutes:desired,status:'planned' as const,title:task.recoveryId?'Catch-up study':friendlyTitle(assessment)};
       if(slot) { generated.push({...base,mode:'timed',start:new Date(slot.start).toISOString(),end:new Date(slot.start+desired*60000).toISOString()}); slots=subtract(slots,slot.start,slot.start+desired*60000); }
       else { generated.push({...base,mode:'flexible'}); flexible+=desired; }
       task.remaining-=desired; task.assigned+=desired;

@@ -6,7 +6,7 @@ const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 const fmtMin = (m: number) => {
   const h = Math.floor(m / 60);
   const mm = String(m % 60).padStart(2, '0');
-  return `${h % 12 || 12}:${mm}${h < 12 ? 'a' : 'p'}`;
+  return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
 };
 function shortTz(tz: string): string {
   if (/Toronto|New_York|Detroit|Montreal/i.test(tz)) return 'ET';
@@ -31,6 +31,25 @@ function deadlineUrgency(dueDate: string, today: string, graded: boolean): 'over
   if (delta === 0) return 'due-today';
   if (delta <= 3) return 'due-soon';
   return 'upcoming';
+}
+
+// Consistent muted course colour palette with accessible dark ink
+function courseTheme(courseId: string, fallbackColor?: string): { bg: string; accent: string; ink: string } {
+  if (courseId === 'calculus' || fallbackColor === '#7a6cf0') return { bg: '#f1edfd', accent: '#7a6cf0', ink: '#342764' };
+  if (courseId === 'cs' || fallbackColor === '#3e9986') return { bg: '#e8f6f2', accent: '#3e9986', ink: '#1a4a40' };
+  if (courseId === 'physics' || fallbackColor === '#508cce') return { bg: '#eaf3fb', accent: '#508cce', ink: '#1b3f66' };
+  if (courseId === 'psych' || fallbackColor === '#d3944e') return { bg: '#fdf2e7', accent: '#d3944e', ink: '#633e18' };
+  const accent = fallbackColor || '#7c65d3';
+  return { bg: `${accent}18`, accent, ink: '#322b45' };
+}
+
+function cleanTaskTitle(title: string): string {
+  return title
+    .replace(/^Prepare:\s*Midterm$/i, 'Midterm review')
+    .replace(/^Prepare:\s*Final exam$/i, 'Exam preparation')
+    .replace(/^Prepare:\s*/i, '')
+    .replace(/^Catch-up study$/i, 'Lecture catch-up')
+    .replace(/^Weekly study$/i, 'Concept review');
 }
 
 export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] }) {
@@ -76,7 +95,7 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                     data-motion-version={JSON.stringify(first)}
                     className={`deadline-pill ${urgency}`}
                     style={{ borderLeftColor: course?.color || '#d3944e' }}
-                    title={`${course?.name || ''} · ${first.title} (${first.weightPercent}%) · Fixed deadline`}
+                    title={`${course?.name || ''} (${course?.code || ''}) · ${first.title} (${first.weightPercent}%) · Fixed deadline`}
                   >
                     <span className="deadline-title">
                       <span aria-hidden="true">🔒</span> {course?.code} · {first.title}
@@ -126,7 +145,8 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                 <div className="hour-line" style={{ top: h * 64 }} key={h} />
               ))}
               {blocks.map(x => {
-                const session = x.kind === 'Study' ? s.sessions.find(item => item.id === x.id) : undefined;
+                const isCommitment = x.kind === 'Commitment';
+                const session = !isCommitment ? s.sessions.find(item => item.id === x.id) : undefined;
                 const course = s.courses.find(c => c.id === x.courseId);
                 const state = session
                   ? session.status === 'completed'
@@ -137,37 +157,68 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                         ? 'unconfirmed'
                         : 'upcoming'
                   : 'fixed';
-                const heightPx = Math.max(28, ((x.end - x.start) / 60) * 64);
-                const compact = heightPx < 44;
-                const accent = course?.color || '#7c65d3';
-                const bg = x.kind === 'Commitment' ? '#eef0f5' : `${accent}16`;
-                const borderColor = x.kind === 'Commitment' ? '#9aa0b2' : accent;
+                const duration = Math.max(1, x.end - x.start);
+                // Exact proportional height minus 2px breathing gap so neighboring blocks NEVER visually overlap
+                const heightPx = Math.max(14, (duration / 60) * 64 - 2);
+                const tier = duration < 20 ? 'micro' : duration < 30 ? 'short' : duration < 60 ? 'medium' : 'long';
+                const theme = isCommitment ? { bg: '#f2f3f6', accent: '#8e95a8', ink: '#3b404d' } : courseTheme(x.courseId, course?.color);
+                const taskLabel = isCommitment ? x.title : cleanTaskTitle(x.title);
+                const primaryLabel = isCommitment ? x.title : (course?.name || taskLabel);
+                const timeRange = `${fmtMin(x.start)}–${fmtMin(x.end)}`;
+                const tooltip = isCommitment
+                  ? `${x.title} · ${timeRange} (${duration} min) · Protected commitment`
+                  : `${course?.name || 'Study'} (${course?.code || ''}) · ${taskLabel} · ${timeRange} (${duration} min)${state === 'completed' ? ' · Completed' : state === 'unconfirmed' ? ' · Unconfirmed' : state === 'missed' ? ' · Skipped' : ''}`;
 
                 return (
                   <article
                     data-motion-id={`${x.kind}:${x.id}`}
                     data-motion-version={JSON.stringify([x.title, x.start, x.end, session?.status, session?.date])}
-                    className={`positioned-event ${x.kind === 'Commitment' ? 'event-fixed' : 'event-adaptive'} state-${state} ${compact ? 'event-compact' : ''}`}
+                    className={`positioned-event ${isCommitment ? 'event-fixed' : 'event-adaptive'} tier-${tier} state-${state}`}
                     key={x.id}
                     style={{
-                      top: (x.start / 60) * 64,
+                      top: (x.start / 60) * 64 + 1,
                       height: heightPx,
                       left: `calc(${(x.lane / x.lanes) * 100}% + 2px)`,
                       width: `calc(${100 / x.lanes}% - 4px)`,
-                      backgroundColor: bg,
-                      borderColor: x.kind === 'Commitment' ? '#cfd4e0' : `${accent}55`,
-                      borderLeftColor: borderColor
+                      backgroundColor: theme.bg,
+                      borderLeftColor: theme.accent,
+                      color: theme.ink
                     }}
-                    title={`${course ? `${course.name} — ` : ''}${x.title} (${fmtMin(x.start)}–${fmtMin(x.end)})${state === 'unconfirmed' ? ' · Unconfirmed' : ''}`}
+                    title={tooltip}
                   >
-                    <div className="event-top">
-                      <small>
-                        {x.kind === 'Commitment' ? '🔒 Protected' : course?.code || 'Study'}
-                        {state === 'completed' ? ' · ✓' : state === 'unconfirmed' ? ' · Unconfirmed' : state === 'missed' ? ' · Missed' : ''}
-                      </small>
-                      <span className="event-time">{fmtMin(x.start)}–{fmtMin(x.end)}</span>
-                    </div>
-                    <strong>{course && !compact ? `${course.name} — ${x.title}` : x.title}</strong>
+                    {tier === 'micro' && (
+                      <strong className="ev-line">{isCommitment ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                    )}
+                    {tier === 'short' && (
+                      <strong className="ev-line">
+                        {isCommitment ? `🔒 ${primaryLabel}` : `${primaryLabel} · ${duration}m`}
+                      </strong>
+                    )}
+                    {tier === 'medium' && (
+                      <>
+                        <div className="ev-head">
+                          <strong className="ev-line">{isCommitment ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                          {state === 'completed' && <span className="ev-badge done" aria-label="Completed">✓</span>}
+                          {state === 'unconfirmed' && <span className="ev-badge unconf" aria-label="Unconfirmed">•</span>}
+                        </div>
+                        <span className="ev-sub">
+                          {isCommitment ? timeRange : `${taskLabel} · ${duration} min`}
+                        </span>
+                      </>
+                    )}
+                    {tier === 'long' && (
+                      <>
+                        <div className="ev-head">
+                          <strong className="ev-line">{isCommitment ? `🔒 ${primaryLabel}` : primaryLabel}</strong>
+                          {state === 'completed' && <span className="ev-badge done" aria-label="Completed">✓</span>}
+                          {state === 'unconfirmed' && <span className="ev-badge unconf" aria-label="Unconfirmed">Unconfirmed</span>}
+                        </div>
+                        <span className="ev-sub">
+                          {isCommitment ? `${duration} min` : `${taskLabel} · ${duration} min`}
+                        </span>
+                        <small className="ev-time">{timeRange}</small>
+                      </>
+                    )}
                   </article>
                 );
               })}
