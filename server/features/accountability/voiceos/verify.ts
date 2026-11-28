@@ -21,8 +21,8 @@ if (preview.schemaVersion !== 1) fail('preview fixture schemaVersion must be 1')
 ok('preview fixture schema version is v1');
 
 const transport = new StdioClientTransport({
-  command: 'npx',
-  args: ['tsx', join(dir, 'server.ts')],
+  command: process.execPath,
+  args: ['--import', 'tsx', join(dir, 'server.ts')],
   env: { ...process.env, MOTION_API_URL: process.env.MOTION_API_URL || 'http://127.0.0.1:3001' } as Record<string, string>
 });
 const client = new Client({ name: 'motion-verify', version: '0.1.0' });

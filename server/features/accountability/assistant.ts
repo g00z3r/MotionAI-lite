@@ -13,8 +13,8 @@ import { buildMorningBriefing } from './services';
 import { createTools, describeProposal, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate, ToolError, type ScheduleSummary, type ToolDefinition } from './voiceos/tools';
 
 export const voiceCommandInput = z.union([
-  z.object({ text: z.string().trim().min(1).max(2000), sessionId: z.string().min(1).max(100).optional() }),
-  z.object({ confirm: z.object({ tool: z.string().min(1).max(100), args: z.record(z.string(), z.unknown()) }), sessionId: z.string().min(1).max(100).optional() })
+  z.object({ text: z.string().trim().min(1).max(2000), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() }),
+  z.object({ confirm: z.object({ tool: z.string().min(1).max(100), args: z.record(z.string(), z.unknown()) }), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() })
 ]);
 export type VoiceCommandInput = z.infer<typeof voiceCommandInput>;
 
@@ -772,7 +772,7 @@ async function executeCheckInConfirmation(services: ApplicationServices, tools: 
 async function executeVoiceCommand(services: ApplicationServices, input: VoiceCommandInput): Promise<AssistantResponse> {
   const tools = new Map(createTools(services).map(t => [t.name, t]));
   const ctx = await services.getStudentContext({});
-  const session = getSession(input.sessionId, ctx.semester.id);
+  const session = getSession(input.sessionId || input.conversationId, ctx.semester.id);
 
   // Confirmation execution path: user explicitly approved a pending acting tool.
   if ('confirm' in input) {

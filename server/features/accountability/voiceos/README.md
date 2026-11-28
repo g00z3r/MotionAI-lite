@@ -14,9 +14,9 @@ Verified against official VoiceOS documentation ([docs.voiceos.com/integrations]
 
 | File | Purpose |
 |---|---|
-| `voiceos.integration.json` | VoiceOS manifest (`schemaVersion: 1`, `local-mcp` runtime, 11 tools, confirmation cards, `asr.vocabulary`). |
+| `voiceos.integration.json` | VoiceOS manifest (`schemaVersion: 1`, `local-mcp` runtime, 13 tools, confirmation cards, `asr.vocabulary`). |
 | `server.ts` | Standard MCP stdio server (`@modelcontextprotocol/sdk`). Diagnostics go to `stderr` only. |
-| `tools.ts` | 11 tool handlers over `ApplicationServices`: course/assessment/date/time resolution, validation, adaptive rescheduling via `previewScheduleChanges`, minor auto-apply, stale-proposal regeneration, and glance cards. |
+| `tools.ts` | 13 tool handlers over `ApplicationServices`: course/assessment/date/time resolution, validation, adaptive rescheduling via `previewScheduleChanges`, minor auto-apply, stale-proposal regeneration, and glance cards. |
 | `httpServices.ts` | Node `ApplicationServices` client calling `MOTION_API_URL` (all 23 services, `X-Semester-Id` scoping, 8 s timeout). |
 | `verify.ts` | MCP stdio smoke verifier (handshake, manifest/server tool parity, live read-only preview calls). |
 | `voiceos.integration.preview.json` | Safe read-only fixtures used by `verify.ts`. |
@@ -70,3 +70,9 @@ Verified against official VoiceOS documentation ([docs.voiceos.com/integrations]
 - **`npx` not found in VoiceOS logs**: macOS GUI apps sometimes launch with a minimal `PATH` that omits `/usr/local/bin` or Homebrew's `/opt/homebrew/bin`. Replace `"command": "npx"` in `voiceos.integration.json` with the full path from `which npx` (for example `/usr/local/bin/npx`), then click **Reload** in VoiceOS.
 - **`Motion planner API is not reachable`**: ensure `npm run dev` is running on `http://127.0.0.1:3001` (or set `MOTION_API_URL` in the integration's Configure screen).
 - **Simulated date**: MotionAI runs on `StudentContext.today` (seeded to `2026-10-19`). Relative words like *"today"* and *"tomorrow"* resolve against `StudentContext.today`, not the real wall clock.
+
+## Real-engine integration update
+
+There are now 13 MCP tools: the original 11 plus `update_confidence` and `evening_check_in`. Confidence-only reports call submitCheckIn with an empty reports list and reuse its proposal. Evening check-in starts with a read of current unreported sessions; structured reports save actual minutes/status. No second preview is generated after submitCheckIn. Auto-apply is awaited only after the service's Store transaction finishes. Proposal narration is bounded to three examples plus a change count; full structured changes remain available.
+
+Windows desktop setup verified on this machine: Apps → Custom → Create → paste `http://127.0.0.1:3002/mcp` → Generate. VoiceOS reported 13 actions ready and its log confirmed discovery. Edit allows a name and either a URL or Command transport. Use `npm run voice:mcp:http` for URL transport, keeping Motion's API running. Optional stdio continues to work through `npm run --silent voice:mcp`; the verification script uses the current Node executable directly to avoid Windows npx spawning problems. Generic URL integrations use VoiceOS's built-in confirmation for custom actions; the folder manifest's cards remain available to folder-install versions.

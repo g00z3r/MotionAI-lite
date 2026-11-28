@@ -1,35 +1,63 @@
 // Developer B owns this file. Replace fixture algorithms without changing shared signatures.
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
-import type { ScheduleChangeProposal, StudentContext } from '../../../shared/types';
+import type { ScheduleChangeProposal, StudentContext, StudySession, ScheduleChange } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 
-export function preview(state: StudentContext, reason: string): ScheduleChangeProposal {
-  // Deliberate mock: redistribute the first future flexible allocation by one day.
-  const session = state.sessions.find(s => s.status === 'planned' && s.date > state.today && s.mode === 'flexible');
-  const nextDate = session ? new Date(`${session.date}T12:00:00Z`) : null;
-  nextDate?.setUTCDate(nextDate.getUTCDate()+1);
-  const date = nextDate?.toISOString().slice(0,10);
-  const proposal: ScheduleChangeProposal = { id: randomUUID(), sourceRevision: state.revision+1, reason, severity: 'major', status: 'pending', unscheduledMinutes: 0,
-    changes: session && date && date <= state.profile.semesterEnd ? [{ id: randomUUID(), sessionId: session.id, before: structuredClone(session), after: { ...session, date }, reason }] : [] };
+import { allocate, validateSchedule } from './engine';
+
+function minor(changes: ScheduleChange[], today: string): boolean {
+  if (!changes.length) return true;
+  if (changes.length !== 1) return false;
+  const {before:a, after:b}=changes[0];
+  if (!a || !b || a.mode!=='timed' || b.mode!=='timed' || a.date<=today || a.date!==b.date) return false;
+  const shift=Math.abs(Date.parse(a.start)-Date.parse(b.start));
+  const {start:as,end:ae,...restA}=a, {start:bs,end:be,...restB}=b;
+  return shift<=30*60000 && Date.parse(a.end)-Date.parse(a.start)===Date.parse(b.end)-Date.parse(b.start) && JSON.stringify(restA)===JSON.stringify(restB);
+}
+function propose(state: StudentContext, reason: string, start: string, end: string): ScheduleChangeProposal {
+  const result=allocate(state,start,end);
+  const changes: ScheduleChange[]=[];
+  const next=new Map(result.sessions.map(s=>[s.id,s]));
+  for(const before of state.sessions) {
+    const after=next.get(before.id) || null;
+    if(JSON.stringify(before)!==JSON.stringify(after)) changes.push({id:randomUUID(),sessionId:before.id,before:structuredClone(before),after:after?structuredClone(after):null,reason});
+    next.delete(before.id);
+  }
+  for(const after of next.values()) changes.push({id:randomUUID(),sessionId:after.id,before:null,after:structuredClone(after),reason});
+  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,changes,severity:minor(changes,state.today)?'minor':'major',status:'pending',unscheduledMinutes:result.unscheduledMinutes};
   state.proposals.push(proposal);
   return proposal;
 }
-export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
-  const proposal = requireRecord(state.proposals.find(p => p.id === proposalId), 'Proposal');
-  if (proposal.status === 'applied') return proposal;
-  if (proposal.sourceRevision !== state.revision) throw new ServiceError('STALE_PROPOSAL', 'State changed. Preview a fresh proposal.');
-  if (proposal.severity === 'major' && !approved) throw new ServiceError('APPROVAL_REQUIRED', 'Approve this major change first.');
-  for (const change of proposal.changes) {
-    const current = requireRecord(state.sessions.find(s => s.id === change.sessionId), 'Session');
-    if (current.status !== 'planned' || current.date < state.today) throw new ServiceError('HISTORY_PROTECTED', 'Completed and past sessions cannot be changed.');
-    if (change.after) Object.assign(current, change.after);
-  }
-  proposal.status = 'applied';
-  return proposal;
+export function preview(state: StudentContext, reason: string): ScheduleChangeProposal {
+  return propose(state,reason,state.today,state.profile.semesterEnd);
 }
-export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
+export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
+  const proposal=requireRecord(state.proposals.find(p=>p.id===proposalId),'Proposal');
+  if(proposal.status==='applied') return proposal;
+  if(proposal.sourceRevision!==state.revision) throw new ServiceError('STALE_PROPOSAL','State changed. Preview a fresh proposal.');
+  if((proposal.severity==='major' || !minor(proposal.changes,state.today)) && !approved) throw new ServiceError('APPROVAL_REQUIRED','Approve this major change first.');
+  const sessions=new Map(state.sessions.map(s=>[s.id,structuredClone(s)]));
+  const dates=new Set<string>(), changed=new Set<string>();
+  for(const change of proposal.changes) {
+    if(changed.has(change.sessionId)) throw new ServiceError('INVALID_INPUT','A proposal changes a session more than once.');
+    changed.add(change.sessionId);
+    const current=sessions.get(change.sessionId);
+    if(current && (current.status!=='planned' || current.date<state.today)) throw new ServiceError('HISTORY_PROTECTED','Completed and past sessions cannot be changed.');
+    if(JSON.stringify(current || null)!==JSON.stringify(change.before)) throw new ServiceError('STALE_PROPOSAL','Session changed. Preview a fresh proposal.');
+    if(change.after) {
+      if(change.after.id!==change.sessionId || change.after.status!=='planned' || change.after.date<state.today) throw new ServiceError('HISTORY_PROTECTED','Only current or future planned sessions can be allocated.');
+      sessions.set(change.sessionId,structuredClone(change.after)); dates.add(change.after.date);
+    } else sessions.delete(change.sessionId);
+    if(current) dates.add(current.date);
+  }
+  const result=[...sessions.values()];
+  validateSchedule(state,result,dates);
+  state.sessions=result;
+  proposal.status='applied';
+  return proposal;
+}export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
   return {
     async importSyllabus(input) {
       const state = store.read();
@@ -37,8 +65,8 @@ export function academicServices(store: Store): Pick<ApplicationServices, 'impor
       return { course: state.courses[0], assessments: state.assessments.filter(a => a.courseId === state.courses[0].id), source: 'mock', warnings: [`Fixture preview only. ${input.filename} has not been extracted or saved.`] };
     },
     generateSemesterPlan: ({ start, end }) => store.mutate(state => {
-      const proposal = preview(state, `Mock semester preview ${start} to ${end}`);
-      // The fixture only illustrates the proposal contract; B supplies full generation.
+      const proposal = propose(state, `Semester plan ${start} to ${end}`, start, end);
+      // Uses the same allocator and proposal/approval path as adaptive previews.
       return proposal;
     }),
     async getSchedule({ start, end }) {

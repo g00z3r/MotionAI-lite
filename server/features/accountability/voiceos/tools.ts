@@ -120,8 +120,8 @@ export function editAvailability(list: Availability[], days: number[], action: '
 }
 
 const courseName = (ctx: StudentContext, id: string) => ctx.courses.find(c => c.id === id)?.name ?? id;
-const when = (s: StudySession) => s.mode === 'timed' ? `${s.date} ${s.start.slice(11, 16)}` : `${s.date} (flexible)`;
-const sessionView = (ctx: StudentContext, s: StudySession) => ({ id: s.id, course: courseName(ctx, s.courseId), title: s.title, when: when(s), durationMinutes: s.durationMinutes, status: s.status });
+const when = (s: StudySession, timezone='America/Toronto') => s.mode==='timed' ? `${s.date} ${new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(s.start))}` : `${s.date} (flexible)`;
+const sessionView = (ctx: StudentContext, s: StudySession) => ({ id: s.id, course: courseName(ctx, s.courseId), title: s.title, when: when(s,ctx.profile.timezone), durationMinutes: s.durationMinutes, status: s.status });
 const dayWindows = (list: Availability[], day: number) => list.filter(a => a.weekday === day).map(a => `${a.startTime}–${a.endTime}`).join(', ') || 'unavailable';
 
 // ---------- schedule feedback ----------
@@ -130,16 +130,20 @@ export function describeProposal(ctx: StudentContext, p: ScheduleChangeProposal)
   const changes = p.changes.map(c => { const s = (c.after ?? c.before)!; return { course: courseName(ctx, s.courseId), session: s.title, from: c.before ? when(c.before) : 'new', to: c.after ? when(c.after) : 'removed' }; });
   const stale = p.status === 'pending' && p.sourceRevision !== ctx.revision;
   const needsApproval = p.status === 'pending' && changes.length > 0;
-  const list = changes.map(c => `${c.course} "${c.session}" ${c.to === 'removed' ? 'is removed' : `moves from ${c.from} to ${c.to}`}`).join('; ');
+  const list = changes.slice(0,3).map(c => `${c.course} "${c.session}" ${c.to === 'removed' ? 'is removed' : `moves from ${c.from} to ${c.to}`}`).join('; ');
   const shortfall = p.unscheduledMinutes ? ` ${p.unscheduledMinutes} minutes could not fit in your availability.` : '';
   const message = !changes.length ? `Your plan needs no session changes.${shortfall}`
-    : p.status === 'applied' ? `I updated your calendar: ${list}.${shortfall}`
-    : `I prepared a ${p.severity} schedule change: ${list}.${shortfall} Nothing moves until you approve it. Say "approve the schedule change" or use Approvals in Motion.`;
+    : p.status === 'applied' ? `I updated your calendar: ${list}${changes.length>3?"; plus "+(changes.length-3)+" more changes":""}.${shortfall}`
+    : `I prepared a ${p.severity} schedule change: ${list}${changes.length>3?"; plus "+(changes.length-3)+" more changes":""}.${shortfall} Nothing moves until you approve it. Say "approve the schedule change" or review the suggestion beside the calendar in Motion.`;
   return { proposalId: p.id, severity: p.severity, status: p.status, needsApproval, stale, unscheduledMinutes: p.unscheduledMinutes, reason: p.reason, changes, message };
 }
 /** Trigger B's engine after relevant data changed. Minor proposals auto-apply (CONTRACTS); major ones wait for approval. */
-async function adapt(services: ApplicationServices, reason: string): Promise<{ schedule: ScheduleSummary; ctx: StudentContext }> {
+export async function adapt(services: ApplicationServices, reason: string): Promise<{ schedule: ScheduleSummary; ctx: StudentContext }> {
   let proposal = await services.previewScheduleChanges({ reason: cap(reason, 500) });
+  return settleProposal(services,proposal);
+}
+export async function settleProposal(services:ApplicationServices,initial:ScheduleChangeProposal):Promise<{schedule:ScheduleSummary;ctx:StudentContext}>{
+  let proposal=initial;
   if (proposal.severity === 'minor' && proposal.status === 'pending') {
     try { proposal = await services.applyScheduleChanges({ proposalId: proposal.id, approved: false }); }
     catch (e) { if (codeOf(e) !== 'STALE_PROPOSAL') throw e; }
@@ -163,7 +167,36 @@ const DATE_NOTE = 'Dates are relative to the planner\'s simulated today (see pla
 const courseArg = z.string().min(1).max(100).describe('Course name, code or nickname as the student said it, e.g. "calc", "Calculus II", "MATH 201", "physics".');
 
 export function createTools(services: ApplicationServices): ToolDefinition[] {
+ let lastCourse:string|undefined,lastSemester:string|undefined;
+ function remember(ctx:StudentContext,query?:string):Course {
+  if(lastSemester!==ctx.semester.id){lastCourse=undefined;lastSemester=ctx.semester.id;}
+  let course=query?resolveCourse(ctx,query):ctx.courses.find(c=>c.id===lastCourse);
+  if(!course){const ids=[...new Set(ctx.sessions.filter(s=>s.status==='planned'&&s.date===ctx.today).map(s=>s.courseId))];if(ids.length===1)course=ctx.courses.find(c=>c.id===ids[0]);}
+  if(!course)throw new ToolError('AMBIGUOUS',`Which course do you mean? Today's options: ${ctx.courses.map(c=>c.name).join(', ')}. Do not guess.`);
+  lastCourse=course.id;return course;
+ }
   return [
+    defineTool({
+      name:'update_confidence',title:'Update subject confidence',readOnly:false,
+      inputSchema:{course:courseArg,confidence:z.number().int().min(1).max(5).optional().describe('Explicit rating 1-5. If the student simply says struggling, use 2 (and narrate this); do not invent a study log.')},
+      description:'Use when the student says they are struggling with a subject, finding it difficult, feeling lost or more confident. Update confidence without claiming they studied or missed a session. Resolve their existing course. Struggling defaults to 2/5; explicit ratings override it. Reuse the check-in proposal, never request a second preview.',
+      async handler({course:query,confidence=2}){const ctx=await services.getStudentContext({});const course=remember(ctx,query);const result=await services.submitCheckIn({date:ctx.today,confidence:{[course.id]:confidence},note:`Confidence in ${course.name}: ${confidence}/5`,reports:[]});const {schedule}=await settleProposal(services,result.proposal);return {saved:{course:course.name,confidence},schedule,message:`I've recorded ${course.name} confidence as ${confidence}/5. ${schedule.message}`,...glance(header('Confidence updated',course.code),keyValue([['Confidence',`${confidence}/5`]]),scheduleBlock(schedule))};}
+    }),
+    defineTool({
+      name:'evening_check_in',title:'Evening check-in',readOnly:false,
+      inputSchema:{reports:z.array(z.object({course:courseArg,status:z.enum(['completed','missed']),actualMinutes:z.number().int().min(0).max(10080).optional(),sessionId:z.string().optional()})).max(30).optional(),confidence:z.array(z.object({course:courseArg,value:z.number().int().min(1).max(5)})).optional(),note:z.string().max(2000).optional()},
+      description:'Start or continue a conversational evening check-in. With no reports, confidence or note, read today\'s actual planned sessions and recorded results and ask about the first unreported session; do not save anything. When the student answers, submit structured reports only for the sessions they actually described. Use known planned duration if they say completed, 0 for missed, and exact actualMinutes for shortened work. Ask only if multiple sessions match; never invent results for the rest. Returns a schedule proposal directly; do not call replan_schedule again.',
+      async handler({reports,confidence,note}){
+       const ctx=await services.getStudentContext({});const unreported=ctx.sessions.filter(s=>s.date===ctx.today&&s.status==='planned');
+       if(!reports?.length&&!confidence?.length&&!note){
+        const first=unreported[0];if(first)remember(ctx,courseName(ctx,first.courseId));
+        return {sessions:unreported.map(s=>sessionView(ctx,s)),logged:ctx.logs.filter(l=>l.date===ctx.today),message:first?`How did ${courseName(ctx,first.courseId)} go today? You planned ${first.durationMinutes} minutes for ${first.title}. Did you finish, study less, or miss it?`:`You've reported all today's planned sessions. Is there a subject you are struggling with?`,...glance(header('Evening check-in',ctx.today),keyValue([['Unreported sessions',String(unreported.length)]]))};
+       }
+       const structured=(reports||[]).map(r=>{const course=remember(ctx,r.course);const candidates=unreported.filter(s=>s.courseId===course.id&&(!r.sessionId||s.id===r.sessionId));if(candidates.length!==1)throw new ToolError('AMBIGUOUS',`Choose the ${course.name} session: ${candidates.map(s=>`${s.id}: ${s.title} ${when(s)}`).join('; ')||'none unreported today'}`);return {sessionId:candidates[0].id,status:r.status,actualMinutes:r.status==='missed'?0:r.actualMinutes??candidates[0].durationMinutes};});
+       const ratings=Object.fromEntries((confidence||[]).map(c=>[remember(ctx,c.course).id,c.value]));const result=await services.submitCheckIn({date:ctx.today,confidence:ratings,note:note||'Conversational evening check-in',reports:structured});
+       const {schedule}=await settleProposal(services,result.proposal);return {checkIn:result.checkIn,reported:structured,schedule,message:`Saved your check-in: ${structured.map(r=>`${r.actualMinutes} minutes, ${r.status}`).join('; ')||'confidence updated'}. ${schedule.message}`,...glance(header('Check-in saved',ctx.today),scheduleBlock(schedule))};
+      }
+    }),
     defineTool({
       name: 'planner_overview', title: 'Planner overview', readOnly: true, inputSchema: {},
       description: `Read the student's Motion academic planner: today's date, courses with current/target grades and confidence, assessments and due dates, weekly study goals, availability, today's study sessions, commitments and pending schedule approvals. Use when the user asks how they are doing, what is coming up, what to study, about a course or deadline, or before acting when you need exact course or assessment names. ${DATE_NOTE}`,
@@ -248,7 +281,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
       description: 'Save a grade the student received on a quiz, midterm, exam or other assessment, then re-plan study time. Use when the user says they got, scored or received a mark or grade, e.g. "I got 85 on my calculus midterm".',
       async handler({ course: courseQuery, assessment: assessmentQuery, gradePercent }) {
         const before = await services.getStudentContext({});
-        const course = resolveCourse(before, courseQuery); const assessment = resolveAssessment(before, course, assessmentQuery);
+        const course = remember(before, courseQuery); const assessment = resolveAssessment(before, course, assessmentQuery);
         await services.recordGrade({ assessmentId: assessment.id, gradePercent });
         const { schedule, ctx } = await adapt(services, `Grade recorded: ${course.name} ${assessment.title} ${gradePercent}%`);
         const updated = ctx.courses.find(c => c.id === course.id)!;
@@ -266,7 +299,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
       async handler({ course: courseQuery, targetGrade, weeklyMinutes }) {
         if (targetGrade === undefined && weeklyMinutes === undefined) throw new ToolError('INVALID_INPUT', 'Give a target grade, weekly minutes, or both.');
         const before = await services.getStudentContext({});
-        const course = resolveCourse(before, courseQuery);
+        const course = remember(before, courseQuery);
         const goal = before.goals.find(g => g.courseId === course.id);
         if (!goal) throw new ToolError('NOT_FOUND', `${course.name} has no goal to update yet.`);
         const saved = await services.updateAcademicGoal({ goalId: goal.id, targetGrade: targetGrade ?? goal.targetGrade, weeklyMinutes: weeklyMinutes ?? goal.weeklyMinutes });
@@ -281,7 +314,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
     defineTool({
       name: 'log_study', title: 'Log study session', readOnly: false,
       inputSchema: {
-        course: courseArg,
+        course: courseArg.optional(),
         status: z.enum(['completed', 'missed']).describe('"completed" if they studied, "missed" if they skipped it.'),
         actualMinutes: z.number().int().min(0).max(10080).optional().describe('Minutes actually studied. Omit to use the planned length. Ignored for missed sessions.'),
         confidence: z.number().int().min(1).max(5).optional().describe('How confident they now feel in the course, 1 (lost) to 5 (very confident).'),
@@ -290,7 +323,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
       description: `Record whether the student did a planned study session for a course, how long they studied and how confident they feel. Missed or shortened sessions trigger re-planning. Use when the user says they studied, finished, skipped or missed studying a course, e.g. "I skipped calculus today" or "I did 30 minutes of physics". ${DATE_NOTE}`,
       async handler({ course: courseQuery, status, actualMinutes, confidence, date }) {
         const before = await services.getStudentContext({});
-        const course = resolveCourse(before, courseQuery);
+        const course = remember(before, courseQuery);
         const day = date ? resolveDate(before, date) : undefined;
         if (day && day > before.today) throw new ToolError('FUTURE_SESSION', `${day} is after the planner's today (${before.today}); only past or current sessions can be logged.`);
         const startKey = (s: StudySession) => s.mode === 'timed' ? s.start : '~';

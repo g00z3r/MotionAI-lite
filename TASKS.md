@@ -39,3 +39,7 @@ Run `npm run build`, `npm test`, and `npm run dev`. Visit each navigation item, 
 ## Current frontend handoff (Developer A)
 
 User-specified branches are feature/frontend (A), feature/engine (B), and feature/voiceos (C). The interface is now calendar-first: no sidebar or dedicated dashboard, onboarding, syllabus, progress, check-in, approvals or semester-view routes. Setup and workspace drawers handle academic configuration; upcoming tasks and inline proposal review share the calendar. Floating voice UI consumes the existing VoicePanel. All services remain intact for engine and VoiceOS work.
+
+## Latest integrated engine/voice handoff
+
+The integration branch combines engine 9453741 and VoiceOS 54472af. Real allocator, 13 MCP tools, priority-based morning briefing and structured evening check-in are implemented. The browser voice controller uses those same handlers for common phrases. Upcoming now displays creations/removals and unscheduled minutes; major proposals remain explicitly approved. No notifications were added. See README's Integrated real engine and voice commands for the tested Windows setup.
