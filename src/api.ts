@@ -7,6 +7,24 @@ export async function callService<K extends ServiceName>(name: K, input: Service
   if (!response.ok) throw new Error(`${result.error?.code || 'REQUEST_FAILED'}: ${result.error?.message || response.statusText}`);
   return result.data;
 }
+export type VoiceAssistantCard =
+  | {
+      kind: 'briefing';
+      greeting: string;
+      plannedMinutes: number;
+      sessionCount: number;
+      focus: Array<{ course: string; color: string; title: string; time: string; durationMinutes: number }>;
+      watchOut?: { course: string; color: string; detail: string };
+      deadlines: Array<{ course: string; title: string; dueDate: string; weightPercent: number }>;
+    }
+  | {
+      kind: 'proposal';
+      headline: string;
+      severity: 'minor' | 'major';
+      status: 'pending' | 'applied';
+      unscheduledMinutes: number;
+      changes: Array<{ course: string; session: string; from: string; to: string }>;
+    };
 export interface VoiceCommandResult {
   status: 'done' | 'needs_confirmation';
   mode: 'openai' | 'gemini' | 'local';
@@ -15,6 +33,7 @@ export interface VoiceCommandResult {
   mutated: boolean;
   pendingAction?: { tool: string; title: string; summary: string; args: Record<string, unknown> };
   schedule?: { proposalId: string; severity: 'minor' | 'major'; status: 'pending' | 'applied'; needsApproval: boolean; message: string; changes: { course: string; session: string; from: string; to: string }[] };
+  card?: VoiceAssistantCard;
 }
 export async function sendVoiceCommand(input: { text: string; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }): Promise<VoiceCommandResult> {
   const response = await fetch('/api/voice/command', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });

@@ -44,3 +44,63 @@ body{background:#faf9fd}.workspace-shell{min-height:100vh;color:#302d3c}.topbar{
 @media(max-width:760px){.companion-dock{right:8px;bottom:10px;width:70px;height:92px}.motion-companion{width:70px;height:92px}.motion-companion svg{width:70px;height:82px}.companion-bubble{bottom:140px;max-height:calc(70dvh - 160px);width:min(340px,calc(100vw - 24px))}.voice-recording{width:min(300px,calc(100vw - 160px))}.voice-recording .sound-wave{gap:2px;padding:0}.voice-recording .sound-wave i{width:3px}.voice-controls{gap:2px}.voice-controls button{font-size:10px;padding:7px}.study-session-controls{margin-left:auto}.calendar-toolbar{padding:12px}.calendar-date h1{font-size:18px}}
 @media(max-height:550px){.companion-bubble{max-height:calc(100dvh - 170px);bottom:100px;width:min(340px,48vw)}.companion-dock{height:85px}.motion-companion,.motion-companion svg{height:80px}.companion-label{display:none}.companion-bubble .voice-response-content{font-size:11px}.companion-bubble{padding:8px 12px}}
 @media(prefers-reduced-motion:reduce){.robot-body,.robot-eyes,.robot-shadow,.robot-antenna,.robot-mouth,.robot-sparkles{animation:none!important;transition:none!important}.companion-bubble{transition:none!important}}
+
+/* Adaptive hybrid calendar, compact deadline strip, structured AI coach & organized sidebar */
+.hourly-head{background:#fff}.hourly-day{padding:10px 4px;gap:4px}.hourly-day strong{font-size:17px}.timezone-label{font-size:10px;font-weight:600;color:#8e869c;padding:12px 6px;text-align:center}
+.deadline-strip{display:grid;grid-template-columns:60px repeat(7,minmax(90px,1fr));min-width:740px;min-height:40px;max-height:58px;border-bottom:1px solid #e7e1ef;background:#fcfbfe;align-items:center}
+.deadline-strip-label{font-size:9px;font-weight:600;color:#9a8fab;text-align:center;padding:4px}
+.deadline-cell{position:relative;padding:4px 5px;border-left:1px solid #f0ecf5;display:flex;align-items:center;gap:4px;min-width:0}
+.deadline-pill{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:3px 6px;border-radius:6px;background:#faf4ed;border-left:3px solid #d3944e;font-size:9px;color:#5d4a36;overflow:hidden}
+.deadline-pill .deadline-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.deadline-pill small{font-size:8px;color:#8e765c}
+.deadline-pill.due-soon{background:#fff6e5;border-left-color:#d98a1c;color:#734909}
+.deadline-pill.due-today,.deadline-pill.overdue{background:#fdeef1;border-left-color:#c93d5b;color:#7a1f34}
+.deadline-more{flex-shrink:0;padding:3px 6px;font-size:9px;border-radius:5px;background:#efeaf9;color:#6c58b2}
+.deadline-popover{position:absolute;top:100%;left:4px;z-index:22;width:210px;background:#fff;border:1px solid #e4dcf2;border-radius:10px;box-shadow:0 8px 24px #31234a24;padding:8px;display:flex;flex-direction:column;gap:6px}
+.deadline-popover-row{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px}
+.is-today-track{background-color:#fcfaff}
+.positioned-event.event-adaptive{border:1.5px dashed #b9a7e4;border-left-width:3px;border-left-style:solid;border-radius:7px;padding:4px 6px;box-shadow:0 1px 3px #31234a0a}
+.positioned-event.event-fixed{border:1px solid #cfd4e0;border-left-width:3px;border-left-style:solid;border-radius:7px;padding:4px 6px;color:#414858}
+.positioned-event .event-top{display:flex;align-items:center;justify-content:space-between;gap:4px;line-height:1.2}
+.positioned-event .event-time{font-size:8px;opacity:.85;white-space:nowrap}
+.positioned-event strong{font-size:10px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.positioned-event.event-compact{padding:2px 5px}
+.positioned-event.state-completed{opacity:.72;border-style:solid}
+.positioned-event.state-unconfirmed{border-style:dotted;box-shadow:inset 0 0 0 1px #e8b76a88}
+.positioned-event.state-missed{opacity:.5;text-decoration:line-through}
+.sidebar-section{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid #ece8f3}
+.sidebar-section:last-child{border-bottom:0;margin-bottom:0}
+.task-item.compact{padding:9px 0;gap:3px}
+.task-item-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.state-tag,.deadline-badge{font-size:9px;padding:2px 6px;border-radius:5px;background:#f1eef9;color:#6c58b2;text-transform:capitalize}
+.state-tag.completed{background:#e8f6ef;color:#277554}
+.state-tag.protected{background:#eef0f5;color:#576075}
+.task-item.soon .deadline-badge{background:#fff4df;color:#995c08}
+.task-item.urgent .deadline-badge{background:#fdecef;color:#a12843}
+.unscheduled-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;background:#f5f2fc;color:#5a4a82;padding:9px 12px;font-size:12px;border-radius:8px}
+.unscheduled-list{margin-top:8px}
+.chat-turn{margin-bottom:8px}.chat-turn.user{display:flex;justify-content:flex-end}
+.chat-turn.user .voice-user-turn{background:#f1ecfc;color:#4a3c6b;padding:7px 11px;border-radius:12px 12px 3px 12px;font-size:12px;max-width:88%;margin:0}
+.chat-turn.assistant .voice-reply{background:#faf9fd;border:1px solid #ece6f6;padding:8px 11px;border-radius:12px 12px 12px 3px;font-size:12px;line-height:1.5;margin:0}
+.ai-briefing-card,.ai-proposal-card,.ai-reminder-card{background:#faf9fd;border:1px solid #e7dff4;border-radius:12px;padding:11px 12px;font-size:12px;color:#3d3252}
+.ai-reminder-card{background:#fffbf4;border-left:3px solid #d98a1c;margin-bottom:10px}
+.ai-card-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ai-card-sub{font-size:11px;color:#7f7396;width:100%}
+.ai-briefing-stats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.ai-briefing-stats span{font-size:10px;font-weight:600;background:#ede7fa;color:#5f4aa6;padding:3px 8px;border-radius:99px}
+.ai-section-label{display:block;font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#8577a1;margin:6px 0 4px}
+.ai-briefing-card ul,.ai-proposal-card ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.ai-briefing-card li{display:flex;align-items:center;gap:7px;font-size:11px}
+.ai-proposal-card li{display:flex;flex-direction:column;font-size:11px;padding:4px 0;border-top:1px solid #eee8f7}
+.ai-proposal-card li:first-child{border-top:0}
+.ai-proposal-card small{font-size:10px;color:#7b6f93}
+.course-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block}
+.ai-callout{margin-top:8px;padding:7px 9px;background:#fff;border-left:3px solid #7c65d3;border-radius:6px;display:flex;flex-direction:column;gap:2px;font-size:11px}
+.ai-callout small{font-size:10px;color:#746989}
+.ai-pill{font-size:9px;font-weight:700;text-transform:uppercase;padding:2px 6px;border-radius:5px;background:#ede8fa;color:#624ea8}
+.ai-pill.major{background:#fff1d6;color:#935708}
+.ai-warn{display:block;margin-top:6px;font-size:10px;color:#9b5a0b}
+.ai-quick-replies{display:flex;gap:6px;margin-top:8px}
+.ai-quick-replies button{font-size:10px;padding:6px 10px}
+.motion-companion.rescheduling .robot-body{animation:wave-breathe .5s ease-in-out infinite alternate}
+.motion-companion.error .companion-label{color:#a12843}

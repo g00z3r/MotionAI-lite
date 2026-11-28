@@ -25,6 +25,25 @@ export interface PendingVoiceAction {
   args: Record<string, unknown>;
 }
 
+export type AssistantCard =
+  | {
+      kind: 'briefing';
+      greeting: string;
+      plannedMinutes: number;
+      sessionCount: number;
+      focus: Array<{ course: string; color: string; title: string; time: string; durationMinutes: number }>;
+      watchOut?: { course: string; color: string; detail: string };
+      deadlines: Array<{ course: string; title: string; dueDate: string; weightPercent: number }>;
+    }
+  | {
+      kind: 'proposal';
+      headline: string;
+      severity: 'minor' | 'major';
+      status: 'pending' | 'applied';
+      unscheduledMinutes: number;
+      changes: Array<{ course: string; session: string; from: string; to: string }>;
+    };
+
 export interface AssistantResponse {
   status: 'done' | 'needs_confirmation';
   mode: 'openai' | 'gemini' | 'local';
@@ -33,6 +52,7 @@ export interface AssistantResponse {
   mutated: boolean;
   pendingAction?: PendingVoiceAction;
   schedule?: ScheduleSummary;
+  card?: AssistantCard;
   data?: Record<string, unknown>;
 }
 
@@ -92,6 +112,7 @@ interface SessionState {
   checkIn?: CheckInDraft;
   personalTime?: PersonalTimeDraft;
   awaitingFinishMinutes?: boolean;
+  awaitingBehindCourse?: boolean;
 }
 const sessions = new Map<string, SessionState>();
 
@@ -284,6 +305,41 @@ async function callGemini(ctx: StudentContext, history: SessionState['messages']
   if (fn?.name) return { mode: 'gemini', tool: { name: fn.name, args: fn.args ?? {} } };
   const text = parts.map(p => p.text).filter(Boolean).join('\n');
   return { mode: 'gemini', text: text || 'How can I help with your study plan?' };
+}
+
+function buildBriefingCard(ctx: StudentContext): AssistantCard {
+  const details = buildMorningBriefing(ctx, ctx.today);
+  const firstName = ctx.profile.name.split(' ')[0] || 'there';
+  const plannedToday = details.todaySessions.filter(s => s.status === 'planned');
+  const colorOf = (name: string) => ctx.courses.find(c => c.name === name)?.color ?? '#7c65d3';
+  const top = details.priorities[0];
+  return {
+    kind: 'briefing',
+    greeting: `Good morning, ${firstName}!`,
+    plannedMinutes: details.briefing.plannedMinutes,
+    sessionCount: plannedToday.length,
+    focus: plannedToday.slice(0, 5).map(s => ({
+      course: s.course,
+      color: colorOf(s.course),
+      title: s.title,
+      time: s.time,
+      durationMinutes: s.durationMinutes
+    })),
+    ...(top ? { watchOut: { course: top.course, color: colorOf(top.course), detail: top.reason } } : {}),
+    deadlines: details.upcomingAssessments.slice(0, 3)
+  };
+}
+
+function buildProposalCard(schedule?: ScheduleSummary): AssistantCard | undefined {
+  if (!schedule || (!schedule.changes.length && !schedule.unscheduledMinutes)) return undefined;
+  return {
+    kind: 'proposal',
+    headline: schedule.status === 'applied' ? 'Schedule updated' : 'Proposed schedule change',
+    severity: schedule.severity,
+    status: schedule.status,
+    unscheduledMinutes: schedule.unscheduledMinutes,
+    changes: schedule.changes.slice(0, 5)
+  };
 }
 
 // ---------- Natural-language parsing helpers ----------
@@ -540,11 +596,14 @@ function routeLocally(ctx: StudentContext, raw: string, session: SessionState): 
   const text = raw.trim();
   const lower = text.toLowerCase();
 
-  // 0a. Caught up / ahead in a course ("I'm already caught up with calculus")
+  // 0a. Caught up / ahead / finished early ("I'm already caught up with calculus", "I finished my assignment early")
   // Never fabricate completed study sessions/minutes or alter confidence unless explicitly stated.
-  if (/\b(caught up|all caught up|ahead in|ahead with|on top of)\b/i.test(lower)) {
+  if (/\b(caught up|all caught up|ahead in|ahead with|on top of|finished (?:my |the )?(?:assignment|homework|lab|paper|project|work)?\s*early)\b/i.test(lower)) {
     const courseQuery = findMentionedCourse(ctx, text);
     if (!courseQuery) {
+      if (/\bfinished\b.*\bearly\b/i.test(lower)) {
+        return { name: 'replan_schedule', args: { reason: 'Student finished academic work early; reduce unnecessary upcoming study allocations.' } };
+      }
       return { conversational: `Nice! Which course are you caught up in? Your courses are ${ctx.courses.map(c => c.name).join(', ')}.` };
     }
     const course = resolveCourse(ctx, courseQuery);
@@ -579,10 +638,11 @@ function routeLocally(ctx: StudentContext, raw: string, session: SessionState): 
     };
   }
 
-  // 0c. Falling behind / struggling in a subject ("I'm falling behind in chemistry / physics")
-  if (/\b(falling behind|behind in|behind on|struggling (?:in|with)|having trouble (?:in|with))\b/i.test(lower)) {
+  // 0c. Falling behind / struggling in a subject ("I'm falling behind in chemistry / physics", "I'm falling behind")
+  if (/\b(falling behind|behind in|behind on|struggling (?:in|with)|having trouble (?:in|with)|need more time)\b/i.test(lower)) {
     const courseQuery = findMentionedCourse(ctx, text);
     if (!courseQuery) {
+      session.awaitingBehindCourse = true;
       return { conversational: `I can boost priority and adjust your schedule for that course. Which of your courses do you mean? (${ctx.courses.map(c => `${c.name} [${c.code}]`).join(', ')})` };
     }
     const course = resolveCourse(ctx, courseQuery);
@@ -610,16 +670,16 @@ function routeLocally(ctx: StudentContext, raw: string, session: SessionState): 
     return { name: 'add_commitment', args: { title: 'Personal break', date: 'today', startTime, endTime } };
   }
 
-  // 0e. Protecting personal time ("I want to go out with my friends tonight")
-  if (/\b(go out|hang out|see friends|with (?:my )?friends|date night|movie night|personal time|take tonight off)\b/i.test(lower)) {
+  // 0e. Protecting personal time ("I want to go out with my friends tonight", "I wanna party tonight", "I'm busy tomorrow")
+  if (/\b(go out|hang out|see friends|with (?:my )?friends|party|celebrate|date night|movie night|personal time|take tonight off|busy (?:today|tonight|tomorrow))\b/i.test(lower)) {
     const timeRange = text.match(/\b(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
     const date = findDateToken(text) ?? 'today';
-    const title = /friends/i.test(lower) ? 'Time with friends' : 'Personal time';
+    const title = /party|celebrate/i.test(lower) ? 'Party' : /friends/i.test(lower) ? 'Time with friends' : /busy/i.test(lower) ? 'Personal commitment' : 'Personal time';
     if (timeRange) {
       return { name: 'add_commitment', args: { title, date, startTime: timeRange[1].trim(), endTime: timeRange[2].trim() } };
     }
     session.personalTime = { title, date };
-    return { conversational: `Sounds good — what time would you like me to protect for "${title}" (for example, "6 PM to 10 PM") so I can add it to your calendar and reorganize your study sessions around it?` };
+    return { conversational: `Sounds good — what time would you like me to protect for "${title}" ${date === 'today' ? 'today' : date} (for example, "6 PM to 10 PM" or "all day") so I can reorganize your study sessions around it?` };
   }
 
   // 0. Evening check-in trigger
@@ -766,7 +826,8 @@ async function executeCheckInConfirmation(services: ApplicationServices, tools: 
   const ctx = await services.getStudentContext({});
   const schedule = describeProposal(ctx, proposal);
   const reply = `Saved your evening check-in (${reports.length} session ${reports.length === 1 ? 'report' : 'reports'}${Object.keys(confidence).length ? `, ${Object.keys(confidence).length} confidence update(s)` : ''}${extraActions.length ? `, ${extraActions.length} schedule update(s)` : ''}). ${schedule.message}`;
-  return { status: 'done', mode, reply, tool: 'submit_check_in', mutated: true, schedule, data: { checkIn: checkInResult.checkIn, schedule } };
+  const card = buildProposalCard(schedule);
+  return { status: 'done', mode, reply, tool: 'submit_check_in', mutated: true, schedule, ...(card ? { card } : {}), data: { checkIn: checkInResult.checkIn, schedule } };
 }
 
 async function executeVoiceCommand(services: ApplicationServices, input: VoiceCommandInput): Promise<AssistantResponse> {
@@ -787,6 +848,7 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
     const data = await tool.run(input.confirm.args);
     const schedule = data.schedule as ScheduleSummary | undefined;
     const reply = typeof data.message === 'string' ? data.message : formatReadReply(tool.name, data);
+    const card = buildProposalCard(schedule);
     recordTurn(session, 'assistant', reply);
     return {
       status: 'done',
@@ -795,6 +857,7 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
       tool: tool.name,
       mutated: !tool.readOnly,
       ...(schedule ? { schedule } : {}),
+      ...(card ? { card } : {}),
       data
     };
   }
@@ -832,8 +895,9 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
     if (tool.readOnly) {
       const data = await tool.run(picked.tool.args);
       const reply = formatReadReply(tool.name, data);
+      const card = tool.name === 'get_daily_briefing' ? buildBriefingCard(ctx) : undefined;
       recordTurn(session, 'assistant', reply);
-      return { status: 'done', mode: picked.mode, reply, tool: tool.name, mutated: false, data };
+      return { status: 'done', mode: picked.mode, reply, tool: tool.name, mutated: false, ...(card ? { card } : {}), data };
     }
     const summary = summarizePendingAction(ctx, tool.name, tool.title, picked.tool.args);
     recordTurn(session, 'assistant', summary);
@@ -873,13 +937,30 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
     }
   }
 
-  // 2b. Local fallback: complete a pending personal-time follow-up ("6 PM to 10 PM")
+  // 2b. Local fallback: complete a pending "falling behind" course follow-up
+  if (session.awaitingBehindCourse) {
+    session.awaitingBehindCourse = undefined;
+    const courseQuery = findMentionedCourse(ctx, input.text);
+    if (courseQuery) {
+      const course = resolveCourse(ctx, courseQuery);
+      const nextConf = Math.max(1, course.confidence - 1);
+      const args = { date: ctx.today, confidence: { [course.id]: nextConf }, note: `Student is falling behind in ${course.name}; increase academic priority and allocate more study time.`, reports: [] };
+      const summary = summarizePendingAction(ctx, 'submit_check_in', `Boost ${course.name} priority`, args);
+      recordTurn(session, 'assistant', summary);
+      return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'submit_check_in', mutated: false, pendingAction: { tool: 'submit_check_in', title: `Boost ${course.name} priority`, summary, args } };
+    }
+  }
+
+  // 2c. Local fallback: complete a pending personal-time follow-up ("6 PM to 10 PM" or "all day")
   if (session.personalTime) {
     const timeRange = input.text.match(/\b(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|-|–|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i);
-    if (timeRange) {
+    const allDay = /\ball day\b|\bwhole day\b/i.test(input.text);
+    if (timeRange || allDay) {
       const { title, date } = session.personalTime;
       session.personalTime = undefined;
-      const args = { title, date, startTime: timeRange[1].trim(), endTime: timeRange[2].trim() };
+      const args = timeRange
+        ? { title, date, startTime: timeRange[1].trim(), endTime: timeRange[2].trim() }
+        : { title, date, startTime: '09:00', endTime: '21:00' };
       const summary = summarizePendingAction(ctx, 'add_commitment', 'Add commitment', args);
       recordTurn(session, 'assistant', summary);
       return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'add_commitment', mutated: false, pendingAction: { tool: 'add_commitment', title: 'Add commitment', summary, args } };
@@ -935,8 +1016,9 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
   if (tool.readOnly) {
     const data = await tool.run(routed.args);
     const reply = formatReadReply(tool.name, data);
+    const card = tool.name === 'get_daily_briefing' ? buildBriefingCard(ctx) : undefined;
     recordTurn(session, 'assistant', reply);
-    return { status: 'done', mode: 'local', reply, tool: tool.name, mutated: false, data };
+    return { status: 'done', mode: 'local', reply, tool: tool.name, mutated: false, ...(card ? { card } : {}), data };
   }
   const summary = summarizePendingAction(ctx, tool.name, tool.title, routed.args);
   recordTurn(session, 'assistant', summary);

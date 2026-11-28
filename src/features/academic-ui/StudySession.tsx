@@ -18,5 +18,5 @@ export function useStudySession(context?:StudentContext){
  return {request,complete,press,active:!!current,ending:!!current?.ending,elapsed:`${Math.floor(seconds/3600)?`${Math.floor(seconds/3600)}:`:''}${String(Math.floor(seconds/60)%60).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`};
 }
 export function StudySessionControls({session,busy}:{session:ReturnType<typeof useStudySession>;busy:boolean}){
- return <div className="study-session-controls">{session.active&&<span className="session-elapsed" aria-label="Session elapsed time">{session.elapsed}</span>}<button disabled={busy} className={session.active?'secondary':'session-start'} onClick={session.press}>{session.ending?'Continue check-in':session.active?'End Session':'Start Session'}</button></div>;
+ return <div className="study-session-controls">{session.active&&<span className="session-elapsed" aria-label="Session elapsed time">{session.elapsed}</span>}<button disabled={busy} className={session.active?'secondary':'session-start'} onClick={session.press}>{session.ending?'Continue check-in':session.active?'Wrap Up My Day':'Start My Day'}</button></div>;
 }

@@ -612,3 +612,55 @@ test('consecutive recordings reset final/interim text and detach every old liste
  second.onresult!({results:[result('Physics today',true)]});assert.equal(transcript,'Physics today');
  detachSecond();
 });
+
+test('structured AI cards and extended adaptive phrases (party, busy tomorrow, falling behind follow-up, finished early)', async () => {
+  const sid = 'cards-and-phrases';
+  const { store, services, cleanup } = await makeTools();
+  try {
+    // Structured briefing card uses real application state
+    const brief = await handleVoiceCommand(services, { text: 'Morning briefing', sessionId: sid });
+    assert.equal(brief.card?.kind, 'briefing');
+    if (brief.card?.kind === 'briefing') {
+      assert.equal(brief.card.plannedMinutes, 180);
+      assert.equal(brief.card.sessionCount, 4);
+      assert.ok(brief.card.focus.length === 4);
+      assert.ok(brief.card.watchOut?.course);
+    }
+
+    // "I'm falling behind." -> asks which course -> follow-up "physics" proposes priority boost
+    const askCourse = await handleVoiceCommand(services, { text: "I'm falling behind.", sessionId: sid });
+    assert.equal(askCourse.status, 'done');
+    assert.match(askCourse.reply, /Which of your courses/);
+    const behindPhys = await handleVoiceCommand(services, { text: 'physics', sessionId: sid });
+    assert.equal(behindPhys.status, 'needs_confirmation');
+    assert.equal(behindPhys.pendingAction?.tool, 'submit_check_in');
+
+    // "I wanna party tonight." -> asks time -> "8 PM to 11 PM" -> adds protected commitment + proposal card
+    const partyAsk = await handleVoiceCommand(services, { text: 'I wanna party tonight.', sessionId: sid });
+    assert.equal(partyAsk.status, 'done');
+    assert.match(partyAsk.reply, /what time/i);
+    const partyConfirm = await handleVoiceCommand(services, { text: '8 PM to 11 PM', sessionId: sid });
+    assert.equal(partyConfirm.status, 'needs_confirmation');
+    assert.equal(partyConfirm.pendingAction?.tool, 'add_commitment');
+    const partyDone = await handleVoiceCommand(services, { confirm: { tool: partyConfirm.pendingAction!.tool, args: partyConfirm.pendingAction!.args }, sessionId: sid });
+    assert.equal(partyDone.card?.kind, 'proposal');
+    assert.ok(store.read().commitments.some(c => c.title === 'Party' && c.start === '2026-10-19T20:00:00-04:00'));
+
+    // "I'm busy tomorrow." -> asks time -> "all day" -> protects tomorrow as commitment
+    const busyAsk = await handleVoiceCommand(services, { text: "I'm busy tomorrow.", sessionId: sid });
+    assert.equal(busyAsk.status, 'done');
+    const busyConfirm = await handleVoiceCommand(services, { text: 'all day', sessionId: sid });
+    assert.equal(busyConfirm.status, 'needs_confirmation');
+    assert.equal(busyConfirm.pendingAction?.tool, 'add_commitment');
+
+    // "I finished my assignment early." -> proposes replan without fabricating logs
+    const logsBefore = store.read().logs.length;
+    const early = await handleVoiceCommand(services, { text: 'I finished my assignment early.', sessionId: sid });
+    assert.equal(early.status, 'needs_confirmation');
+    assert.equal(early.pendingAction?.tool, 'replan_schedule');
+    assert.equal(store.read().logs.length, logsBefore);
+  } finally {
+    clearVoiceSession(sid);
+    await cleanup();
+  }
+});
