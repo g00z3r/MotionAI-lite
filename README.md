@@ -52,3 +52,29 @@ See [CONTRACTS.md](CONTRACTS.md) for exact inputs and behavior, [TASKS.md](TASKS
 ## Limits
 
 Navigation and planning lists are placeholders. Semester generation and adaptation return a deterministic fixture proposal, not an optimized plan. PDF upload validates a PDF-shaped payload and returns labeled fixture data without extraction or import persistence. VoiceOS transport and credentials are still to be verified. Briefings and progress use simple deterministic calculations. JSON persistence supports one server process and a single demo student. Each clone has its own database. Google Fonts are optional; the interface falls back to system fonts offline.
+
+## Semester workspaces and editing
+
+The sidebar now has a unified **Planner** with Day, Week, Month and Semester views, plus **Courses** and **Semester settings**. Use the header selector to switch terms or **+ Semester** to create Fall/Winter/Summer workspaces. New terms start empty; add a course and assignment manually. Existing databases migrate into Fall 2026 without resetting courses, logs or sessions.
+
+**Onboarding** saves profile preferences and weekday availability. **Syllabus** now stores course documents locally with rename/replace/remove actions and download links. It does not claim AI extraction. Uploads are limited to 10 MB; metadata is stored in the database and bytes in ignored `data/uploads` (override with `UPLOAD_DIR`). Removing a document removes its listing; old bytes are retained locally to keep replacement writes safe. No automatic cleanup is included.
+
+Forms retain drafts during polling and failed saves. Leaving a dirty form offers Save / Discard / Stay. The Dashboard shows live Eastern time (EST/EDT), separately from the simulated planning date. Reduced-motion preferences disable decorative animations. Course filters remain optional and are not included.
+
+## Calendar-focused Developer A interface
+
+The current UI opens existing populated semesters directly in a Weekly calendar. Daily/Weekly/Monthly controls, date arrows and Today share one workspace. Upcoming assignments, exams and study sessions appear to the right; narrower screens stack the task panel below the horizontally scrollable calendar.
+
+The sidebar and separate dashboard/check-in/progress/approvals/semester pages have been removed from navigation. Courses, academic preferences and course documents open as compact workspace drawers. Pending major suggestions can still be reviewed inline in Upcoming. All existing backend services and stored data remain available to Developers B and C.
+
+Empty semesters open initial setup: upload syllabuses (creating manually editable course defaults), review courses/assignments and goals/availability, then Create planner (mock). The UI invokes the existing generation and application services. It does not claim real extraction or generation; an empty fixture may produce an empty calendar. Completion is a per-semester browser UI flag. Existing sessions always open the workspace directly. Additional syllabuses can be imported later from the top bar.
+
+The floating bottom-center microphone opens the existing VoicePanel with the same typed service boundary. It remains a simulation until Developer C connects VoiceOS. No speech SDK or API has been invented.
+
+## Hourly calendar and speech presentation
+
+Weekly view has a 24-hour grid (64 px per hour) with timed sessions and commitments positioned in the student's timezone, including clipped overnight blocks and side-by-side overlaps. Flexible allocations and date-only deadlines appear in a separate row above the hourly grid.
+
+The floating microphone expands upward into a waveform panel and a transcript region slides from the top. Choose Start listening to request microphone access. Where browser SpeechRecognition is available, interim/final words appear live; Web Audio amplitude drives waveform height. Browser transcription may use the browser vendor's speech service. Unsupported/denied/error states retain a typed report fallback. Stop or close releases the microphone and audio resources. Transcript text is not automatically interpreted as an engine command; Submit report calls the existing shared submitCheckIn service. Developer C can replace the browser speech adapter with the verified VoiceOS transport. This UI does not claim a live VoiceOS connection.
+
+Browser API references: https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition and https://developer.mozilla.org/en-US/docs/Web/API/AnalyserNode/getByteTimeDomainData

@@ -38,8 +38,8 @@ test('all fourteen contracts are wired and callable; inputs reject invalid value
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
-    assert.equal(Object.keys(services).length,14);
-    assert.equal(Object.keys(schemas).length,14);
+    assert.equal(Object.keys(services).length,22);
+    assert.equal(Object.keys(schemas).length,22);
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);
     assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);
@@ -56,4 +56,35 @@ test('all fourteen contracts are wired and callable; inputs reject invalid value
     assert.equal(schemas.getSchedule.safeParse({start:'2026-10-30',end:'2026-10-01'}).success,false);
     assert.equal(schemas.logStudySession.safeParse({sessionId:'x',actualMinutes:20,status:'missed'}).success,false);
   } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+
+test('legacy migration, semester isolation and file edits preserve existing records',async()=>{
+ const {writeFile,readFile}=await import('node:fs/promises');const {createSeed}=await import('../server/core/seed');
+ const directory=await mkdtemp(join(tmpdir(),'motion-migration-'));
+ try{
+ const path=join(directory,'db.json');const seed=createSeed();const legacy={...seed} as Partial<typeof seed>;delete legacy.semester;delete legacy.documents;await writeFile(path,JSON.stringify(legacy));
+ const store=await openStore(path);const services=createServices(store);const fall=store.read();assert.deepEqual(fall.logs,seed.logs);
+ const winter=await services.createSemester({label:'Winter 2027',start:'2027-01-04',end:'2027-04-30'});await services.selectSemester({id:winter.id});
+ assert.equal(store.read().courses.length,0);assert.equal((await services.getAcademicProgress({})).averageGrade,0);assert.match((await services.getDailyBriefing({date:'2027-01-04'})).text,/adding a course/);
+ const staleServices=createServices(store.scope(fall.semester.id));await assert.rejects(staleServices.saveCourse({name:'Wrong term',code:'X',color:'#123456',difficulty:2,confidence:3,targetGrade:80}),/Semester changed/);
+ const course=await services.saveCourse({name:'Chemistry',code:'CHEM 101',color:'#123456',difficulty:3,confidence:3,targetGrade:85});
+ const assessment=await services.saveAssessment({courseId:course.id,title:'Lab report',dueDate:'2027-02-01',weightPercent:20});await services.saveAssessment({...assessment,dueDate:'2027-02-08'});
+ const doc=await services.saveDocument({courseId:course.id,title:'Syllabus',filename:'sample.txt',base64:Buffer.from('Original').toString('base64')});
+ await services.saveDocument({id:doc.id,courseId:course.id,title:'Updated syllabus',filename:'replacement.txt',base64:Buffer.from('Replacement').toString('base64')});
+ assert.equal(store.read().documents[0].filename,'replacement.txt');assert.equal(await readFile(join(store.uploadDirectory,(store.read().documents[0] as typeof doc & {blob:string}).blob),'utf8'),'Replacement');await services.removeDocument({id:doc.id});assert.equal(store.read().assessments.length,1);
+ await assert.rejects(services.updateAvailability({availability:[{id:'1',weekday:1,startTime:'14:00',endTime:'16:00'},{id:'2',weekday:1,startTime:'15:00',endTime:'17:00'}]}),/overlap/);
+ await services.selectSemester({id:fall.semester.id});assert.deepEqual(store.read().logs,fall.logs);assert.deepEqual(store.read().courses,fall.courses);
+ const reopened=await openStore(path);await reopened.select(winter.id);assert.equal(reopened.read().assessments[0].dueDate,'2027-02-08');assert.equal(JSON.parse(await readFile(path,'utf8')).version,2);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test('hourly layout uses local time, separates flexible tasks and lays out overlaps',async()=>{
+ const {timedBlocks}=await import('../src/features/academic-ui/calendarLayout');const {createSeed}=await import('../server/core/seed');const s=createSeed();
+ const blocks=timedBlocks(s,'2026-10-19');assert.equal(blocks.length,4);assert.equal(blocks[0].start,14*60);assert.equal(blocks[0].end,14*60+45);
+ assert.equal(timedBlocks(s,'2026-10-20').some(b=>b.kind==='Study'),false);
+ s.commitments.push({id:'overlap',title:'Meeting',start:'2026-10-19T18:15:00Z',end:'2026-10-19T19:00:00Z'});
+ const overlap=timedBlocks(s,'2026-10-19');assert.equal(overlap.find(b=>b.id==='today-calculus')?.lanes,2);assert.equal(overlap.find(b=>b.id==='overlap')?.lane,1);
+ s.commitments.push({id:'overnight',title:'Travel',start:'2026-10-19T23:00:00-04:00',end:'2026-10-20T01:00:00-04:00'});
+ assert.equal(timedBlocks(s,'2026-10-19').find(b=>b.id==='overnight')?.end,1440);assert.equal(timedBlocks(s,'2026-10-20').find(b=>b.id==='overnight')?.start,0);
 });

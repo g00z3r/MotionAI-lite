@@ -31,7 +31,7 @@ export function accountabilityServices(store: Store): Pick<ApplicationServices, 
       const state = store.read();
       const plannedMinutes = state.sessions.filter(s => s.date === date && s.status === 'planned').reduce((n,s) => n+s.durationMinutes,0);
       const completedMinutes = state.logs.filter(l => l.date === date).reduce((n,l) => n+l.actualMinutes,0);
-      return { id: `briefing-${date}`, date, plannedMinutes, completedMinutes, text: `${state.profile.name.split(' ')[0]}, you have ${plannedMinutes} minutes planned and ${completedMinutes} minutes logged today. Start with ${[...state.courses].sort((a,b) => a.confidence-b.confidence)[0].name}.` };
+      return { id: `briefing-${date}`, date, plannedMinutes, completedMinutes, text: `${state.profile.name.split(' ')[0]}, you have ${plannedMinutes} minutes planned and ${completedMinutes} minutes logged today. Start with ${[...state.courses].sort((a,b) => a.confidence-b.confidence)[0]?.name || 'adding a course'}.` };
     }
   };
 }

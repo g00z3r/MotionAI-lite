@@ -9,6 +9,14 @@ const range = z.object({ start: date, end: date }).refine(v => v.start <= v.end,
 const report = z.object({ sessionId: id, actualMinutes: minutes, status: z.enum(['completed','missed']), confidence: confidence.optional() }).refine(v => v.status !== 'missed' || v.actualMinutes === 0, 'Missed sessions must have zero minutes.');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const schemas: Record<ServiceName, z.ZodType> = {
+  updateSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
+  listSemesters: z.object({}),
+  createSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
+  selectSemester: z.object({id}),
+  saveCourse: z.object({id:id.optional(),code:z.string().min(1).max(30),name:z.string().min(1).max(100),color:z.string().regex(/^#[0-9a-fA-F]{6}$/),difficulty:confidence,confidence,targetGrade:percent}),
+  saveAssessment: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),dueDate:date,weightPercent:percent}),
+  saveDocument: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),filename:z.string().min(1).max(200).optional(),base64:z.string().max(14000000).regex(/^[A-Za-z0-9+/=\r\n]+$/).optional()}).refine(v=>!v.base64||!!v.filename),
+  removeDocument: z.object({id}),
   getStudentContext: z.object({}), getAcademicProgress: z.object({}),
   updateStudentProfile: z.object({ patch: z.object({ name: z.string().min(1).max(100).optional(), preferredSessionMinutes: z.number().int().min(5).max(240).optional(), studyPreference: z.enum(['morning','afternoon','evening']).optional() }).strict() }),
   importSyllabus: z.object({ filename: z.string().regex(/\.pdf$/i), pdfBase64: z.string().max(14000000).regex(/^JVBER[A-Za-z0-9+/=\r\n]*$/) }),

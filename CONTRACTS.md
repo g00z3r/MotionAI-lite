@@ -82,3 +82,24 @@ Typical codes: `INVALID_INPUT`, `NOT_FOUND`, `APPROVAL_REQUIRED`, `STALE_PROPOSA
 Developer C first verifies the actual hackathon integration method and credentials. No VoiceOS SDK, endpoint or transport is assumed. `src/features/voice/VoicePanel.tsx` is a replaceable mock command surface receiving `ApplicationServices`; server-side adapter code belongs in C's accountability directory until its transport is known.
 
 Map recognized intent to an existing typed service: study report → logStudySession; evening check-in → submitCheckIn; availability → updateAvailability then preview; grades → recordGrade then preview; briefing → getDailyBriefing; progress → getAcademicProgress. Read context to resolve a spoken course/session name to a stable ID. Validate structured inputs and ask for clarification for ambiguous names. Require an explicit confirmation before applying a major proposal. Never duplicate scheduling logic, bypass the persistence store, or expose credentials to the frontend. A remote provider may need a tunnel; add it only once the real transport requires it.
+
+## Semester and editing extensions
+
+The existing 14 services remain callable. Eight additional typed methods are defined in shared/services.ts:
+
+| Method | Input | Output |
+|---|---|---|
+| listSemesters | `{}` | `Semester[]` |
+| createSemester | `{label,start,end}` | `Semester` with UUID; does not select it |
+| selectSemester | `{id}` | Selected `StudentContext` |
+| updateSemester | `{label,start,end}` | Saved `Semester`; dates must contain existing assessments/history |
+| saveCourse | `{id?,code,name,color,difficulty,confidence,targetGrade}` | Created/updated `Course`; creates a goal for a new course |
+| saveAssessment | `{id?,courseId,title,dueDate,weightPercent}` | Created/updated `Assessment`; new grade is null |
+| saveDocument | `{id?,courseId,title,filename?,base64?}` | Saved `CourseDocument`; new files require bytes/name; omit bytes to rename |
+| removeDocument | `{id}` | `{removed:true}`; assessments remain |
+
+StudentContext now includes `semester:{id,label,start,end}` and `documents:CourseDocument[]`. Documents have id, courseId, title, filename, size, uploadedAt and a server-generated blob identifier. Raw file bytes stay outside the JSON database. `GET /api/documents/:id` downloads an attachment in the active term as application/octet-stream. All files are downloads rather than inline executable content. File replacement keeps the document ID, and orphaned old blobs are retained locally.
+
+Database v2 wraps independent contexts in `{version:2,activeId,revision,terms}`. Legacy data is migrated once and preserved. Study preferences and availability belong to the term; student name is shared across terms. Every mutation increments the global revision, so selection and edits make earlier proposals stale. `Store.scope(id)` checks the expected active semester inside the serialized transaction. The typed client sends `X-Semester-Id` for calls; mismatches reject with `SEMESTER_CHANGED` instead of saving into another term. Context reads discover the active term. Other clients should bind writes to the context's semester ID. The active term is local-server-wide for this single-student demo.
+
+New terms start with empty records and use their start date as the simulated date. Blank-term briefing and progress return valid empty results. Availability rejects duplicate IDs, overlapping ranges, and reversed ranges. Deadline changes require a new schedule preview. Manual course and assignment creation works independently of extraction mocks.

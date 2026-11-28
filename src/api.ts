@@ -1,12 +1,15 @@
 import type { ApplicationServices, ServiceInput, ServiceName, ServiceOutput } from '../shared/services';
+let activeSemester = "";
+export function setActiveSemester(id:string){activeSemester=id;}
 export async function callService<K extends ServiceName>(name: K, input: ServiceInput<K>): Promise<ServiceOutput<K>> {
-  const response = await fetch(`/api/services/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+  const response = await fetch(`/api/services/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
   const result = await response.json();
   if (!response.ok) throw new Error(`${result.error?.code || 'REQUEST_FAILED'}: ${result.error?.message || response.statusText}`);
   return result.data;
 }
 // Typed service object shared by frontend and voice adapter. Implementations stay server-side.
 export const services: ApplicationServices = {
+  updateSemester: i=>callService("updateSemester",i), listSemesters: i=>callService("listSemesters",i), createSemester: i=>callService("createSemester",i),selectSemester: i=>callService("selectSemester",i),saveCourse:i=>callService("saveCourse",i),saveAssessment:i=>callService("saveAssessment",i),saveDocument:i=>callService("saveDocument",i),removeDocument:i=>callService("removeDocument",i),
   getStudentContext: input => callService('getStudentContext',input),
   updateStudentProfile: input => callService('updateStudentProfile',input),
   importSyllabus: input => callService('importSyllabus',input),

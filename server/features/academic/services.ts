@@ -33,6 +33,7 @@ export function academicServices(store: Store): Pick<ApplicationServices, 'impor
   return {
     async importSyllabus(input) {
       const state = store.read();
+      if(!state.courses.length)throw new ServiceError('NOT_FOUND','Add a course before using the syllabus extraction fixture.');
       return { course: state.courses[0], assessments: state.assessments.filter(a => a.courseId === state.courses[0].id), source: 'mock', warnings: [`Fixture preview only. ${input.filename} has not been extracted or saved.`] };
     },
     generateSemesterPlan: ({ start, end }) => store.mutate(state => {
@@ -62,7 +63,7 @@ export function academicServices(store: Store): Pick<ApplicationServices, 'impor
     applyScheduleChanges: ({ proposalId, approved }) => store.mutate(state => apply(state, proposalId, approved)),
     async getAcademicProgress() {
       const state = store.read();
-      return { completedMinutes: state.logs.reduce((n,l) => n+l.actualMinutes,0), plannedMinutes: state.sessions.filter(s => s.status === 'planned').reduce((n,s) => n+s.durationMinutes,0), completedSessions: state.sessions.filter(s => s.status === 'completed').length, averageGrade: Math.round(state.courses.reduce((n,c) => n+c.currentGrade,0)/state.courses.length) };
+      return { completedMinutes: state.logs.reduce((n,l) => n+l.actualMinutes,0), plannedMinutes: state.sessions.filter(s => s.status === 'planned').reduce((n,s) => n+s.durationMinutes,0), completedSessions: state.sessions.filter(s => s.status === 'completed').length, averageGrade: Math.round(state.courses.reduce((n,c) => n+c.currentGrade,0)/Math.max(1,state.courses.length)) };
     }
   };
 }

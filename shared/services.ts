@@ -18,3 +18,14 @@ export interface ApplicationServices {
 export type ServiceName = keyof ApplicationServices;
 export type ServiceInput<K extends ServiceName> = Parameters<ApplicationServices[K]>[0];
 export type ServiceOutput<K extends ServiceName> = Awaited<ReturnType<ApplicationServices[K]>>;
+
+export interface ApplicationServices {
+  listSemesters(input: Record<string, never>): Promise<import('./types').Semester[]>;
+  createSemester(input: {label:string;start:string;end:string}): Promise<import('./types').Semester>;
+  selectSemester(input: {id:string}): Promise<StudentContext>;
+  saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number}): Promise<import('./types').Course>;
+  saveAssessment(input: {id?:string;courseId:string;title:string;dueDate:string;weightPercent:number}): Promise<Assessment>;
+  saveDocument(input: {id?:string;courseId:string;title:string;filename?:string;base64?:string}): Promise<import('./types').CourseDocument>;
+  removeDocument(input: {id:string}): Promise<{removed:boolean}>;
+}
+export interface ApplicationServices { updateSemester(input:{label:string;start:string;end:string}):Promise<import('./types').Semester>; }

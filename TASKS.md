@@ -27,3 +27,15 @@ A also integrates shared wiring/dependency changes. Feature work continues again
 ## Foundation handoff checklist
 
 Run `npm run build`, `npm test`, and `npm run dev`. Visit each navigation item, submit a check-in, approve its proposal, refresh, restart the API, and verify the saved state. Use the development footer to advance/reset the demo date. Full feature behavior above belongs to the parallel assignments.
+
+## Implemented UI and workspace follow-up
+
+- Shared v2 storage migrates the existing Fall context and adds empty semester workspaces. Use the header selector and Semester settings.
+- A: Planner, course/assignment forms, availability, document library, draft guards and loading/transition styles are implemented. Keep those flows working while adding visual polish.
+- B: New editing services live in `server/features/academic/editing.ts`. Keep the eight added contracts stable alongside the original 14; replace the extraction/scheduling fixtures next.
+- C: Voice simulation resolves the first course in the active context. Real VoiceOS writes must carry the expected semester ID and use the same service path.
+- Course filters remain optional. Original file bytes are stored locally; unused blob cleanup is deferred.
+
+## Current frontend handoff (Developer A)
+
+User-specified branches are feature/frontend (A), feature/engine (B), and feature/voiceos (C). The interface is now calendar-first: no sidebar or dedicated dashboard, onboarding, syllabus, progress, check-in, approvals or semester-view routes. Setup and workspace drawers handle academic configuration; upcoming tasks and inline proposal review share the calendar. Floating voice UI consumes the existing VoicePanel. All services remain intact for engine and VoiceOS work.
