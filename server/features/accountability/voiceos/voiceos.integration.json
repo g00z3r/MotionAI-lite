@@ -1,0 +1,238 @@
+{
+  "schemaVersion": 1,
+  "id": "com.motionai.planner",
+  "version": "0.1.0",
+  "name": "Motion Planner",
+  "summary": "Tell Motion your grades, goals, study and availability by voice; it re-plans your semester.",
+  "description": "Voice front-end for the MotionAI adaptive academic planner. Calls the local Motion API (npm run dev) and never stores data itself.",
+  "categories": ["productivity", "education"],
+  "publisher": { "id": "pub_motionai", "name": "MotionAI Team" },
+  "runtime": { "kind": "local-mcp", "command": "npx", "args": ["tsx", "server.ts"] },
+  "permissions": [{ "kind": "network", "domains": ["127.0.0.1", "localhost"] }],
+  "preferences": [
+    { "name": "MOTION_API_URL", "title": "Motion API URL", "description": "Where the Motion API runs. Start it with npm run dev in the MotionAI folder.", "type": "text", "default": "http://127.0.0.1:3001" }
+  ],
+  "asr": { "vocabulary": ["Motion", "Calculus II", "Data Structures", "Cognitive Psychology", "Mechanics", "MATH 201", "CS 210", "PSY 101", "PHYS 110", "midterm"] },
+  "tools": [
+    {
+      "name": "planner_overview",
+      "title": "Planner overview",
+      "description": "Read the student's Motion academic planner: today's date, courses with current/target grades and confidence, assessments and due dates, weekly study goals, availability, today's study sessions, commitments and pending schedule approvals. Use when the user asks how they are doing, what is coming up, what to study, about a course or deadline, or before acting when you need exact course or assessment names. Dates are relative to the planner's simulated today (see planner_overview), not the real calendar date.",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "get_schedule",
+      "title": "Get schedule",
+      "description": "Read study sessions, assessment deadlines and commitments in a date range from the Motion calendar. Use when the user asks what is on their schedule or calendar, what they have this week, tomorrow, or on a date. Dates are relative to the planner's simulated today (see planner_overview), not the real calendar date.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": { "type": "string", "description": "\"today\", \"tomorrow\" or YYYY-MM-DD. Defaults to today." },
+          "end": { "type": "string", "description": "\"today\", \"tomorrow\" or YYYY-MM-DD. Defaults to six days after start." }
+        }
+      }
+    },
+    {
+      "name": "get_daily_briefing",
+      "title": "Daily briefing",
+      "description": "Read today's Motion briefing: minutes planned and logged and what to start with. Use when the user asks what to study today, for their plan or briefing for today, or what is next.",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "get_progress",
+      "title": "Academic progress",
+      "description": "Read overall academic progress: study minutes logged, sessions completed, remaining planned minutes, average grade and each course's grade versus target. Use when the user asks how they are doing overall, about progress, study totals or grades.",
+      "inputSchema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "record_grade",
+      "title": "Record grade",
+      "description": "Save a grade the student received on a quiz, midterm, exam or other assessment, then re-plan study time. Use when the user says they got, scored or received a mark or grade, e.g. \"I got 85 on my calculus midterm\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "course": { "type": "string", "description": "Course name, code or nickname as the student said it, e.g. \"calc\", \"Calculus II\", \"MATH 201\", \"physics\"." },
+          "assessment": { "type": "string", "description": "Assessment as the student said it, e.g. \"midterm\", \"quiz 1\", \"final exam\"." },
+          "gradePercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "Grade as a percentage 0-100. Convert fractions like 42/50 to 84." }
+        },
+        "required": ["course", "assessment", "gradePercent"]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Record grade",
+          "children": [
+            { "type": "text", "text": "Save {{gradePercent}}% and let Motion re-plan your study time." },
+            { "type": "textField", "bind": "{{course}}", "label": "Course", "required": true },
+            { "type": "textField", "bind": "{{assessment}}", "label": "Assessment", "required": true }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Save grade", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    },
+    {
+      "name": "update_goal",
+      "title": "Update academic goal",
+      "description": "Change a course goal: the target grade and/or weekly study minutes, then re-plan study time. Use when the user says they want or aim to get a grade in a course, or wants to study a course more or less each week.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "course": { "type": "string", "description": "Course name, code or nickname as the student said it, e.g. \"calc\", \"Calculus II\", \"MATH 201\", \"physics\"." },
+          "targetGrade": { "type": "number", "minimum": 0, "maximum": 100, "description": "New target grade percentage 0-100." },
+          "weeklyMinutes": { "type": "integer", "minimum": 0, "maximum": 10080, "description": "New weekly study goal in minutes, e.g. 5 hours = 300." }
+        },
+        "required": ["course"]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Update goal",
+          "children": [
+            { "type": "textField", "bind": "{{course}}", "label": "Course", "required": true },
+            { "type": "text", "text": "Target grade: {{targetGrade}}%", "visibleIf": "{{targetGrade}}" },
+            { "type": "text", "text": "Weekly study: {{weeklyMinutes}} minutes", "visibleIf": "{{weeklyMinutes}}" }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Update goal", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    },
+    {
+      "name": "log_study",
+      "title": "Log study session",
+      "description": "Record whether the student did a planned study session for a course, how long they studied and how confident they feel. Missed or shortened sessions trigger re-planning. Use when the user says they studied, finished, skipped or missed studying a course, e.g. \"I skipped calculus today\" or \"I did 30 minutes of physics\". Dates are relative to the planner's simulated today (see planner_overview), not the real calendar date.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "course": { "type": "string", "description": "Course name, code or nickname as the student said it, e.g. \"calc\", \"Calculus II\", \"MATH 201\", \"physics\"." },
+          "status": { "type": "string", "enum": ["completed", "missed"], "description": "\"completed\" if they studied, \"missed\" if they skipped it." },
+          "actualMinutes": { "type": "integer", "minimum": 0, "maximum": 10080, "description": "Minutes actually studied. Omit to use the planned length. Ignored for missed sessions." },
+          "confidence": { "type": "integer", "minimum": 1, "maximum": 5, "description": "How confident they now feel in the course, 1 (lost) to 5 (very confident)." },
+          "date": { "type": "string", "description": "\"today\", \"yesterday\" or YYYY-MM-DD. Omit for the most recent unlogged session." }
+        },
+        "required": ["course", "status"]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Log study session",
+          "children": [
+            { "type": "textField", "bind": "{{course}}", "label": "Course", "required": true },
+            { "type": "select", "bind": "{{status}}", "label": "Result", "options": [{ "label": "Completed", "value": "completed" }, { "label": "Missed", "value": "missed" }] },
+            { "type": "text", "text": "Studied {{actualMinutes}} minutes", "visibleIf": "{{actualMinutes}}" },
+            { "type": "text", "text": "Confidence {{confidence}}/5", "visibleIf": "{{confidence}}" }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Log session", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    },
+    {
+      "name": "set_availability",
+      "title": "Change availability",
+      "description": "Change the weekly hours when the student is free to study, then re-plan study time. Use when the user says they are busy, unavailable, free or available at certain times or days, e.g. \"I'm busy Thursdays after 5\" or \"I can study weekends 10 to 2\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "days": { "type": "string", "description": "Weekday(s): e.g. \"Thursday\", \"Mon and Wed\", \"weekdays\", \"weekends\", \"every day\"." },
+          "action": { "type": "string", "enum": ["set", "add", "remove", "clear"], "description": "\"set\" replaces those days' study hours with startTime-endTime; \"add\" adds a free window; \"remove\" blocks out startTime-endTime (busy); \"clear\" makes the days fully unavailable." },
+          "startTime": { "type": "string", "description": "Start time, 24-hour HH:mm preferred (e.g. 17:00). Required except for clear." },
+          "endTime": { "type": "string", "description": "End time, 24-hour HH:mm preferred (e.g. 20:00). Required except for clear." }
+        },
+        "required": ["days", "action"]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Change availability",
+          "children": [
+            { "type": "textField", "bind": "{{days}}", "label": "Days", "required": true },
+            { "type": "select", "bind": "{{action}}", "label": "Change", "options": [{ "label": "Set study hours", "value": "set" }, { "label": "Add free time", "value": "add" }, { "label": "Block out (busy)", "value": "remove" }, { "label": "Unavailable all day", "value": "clear" }] },
+            { "type": "textField", "bind": "{{startTime}}", "label": "From" },
+            { "type": "textField", "bind": "{{endTime}}", "label": "To" }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Update availability", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    },
+    {
+      "name": "approve_schedule_change",
+      "title": "Approve schedule change",
+      "description": "Apply a pending schedule change proposal to the student's Motion calendar. Use only when the user explicitly approves, e.g. \"approve it\", \"yes, apply the new schedule\", \"go ahead with the changes\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "proposalId": { "type": "string", "description": "Proposal id from an earlier result. Omit to approve the latest pending change." }
+        }
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Apply schedule change",
+          "children": [
+            { "type": "text", "text": "Move the proposed study sessions on your Motion calendar? Completed sessions and study logs are never changed." }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Apply changes", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    },
+    {
+      "name": "add_commitment",
+      "title": "Add commitment",
+      "description": "Add a fixed non-study commitment (work shift, appointment, meeting, club event) to the student's Motion calendar, then re-plan study time around it. Use when the user mentions a specific one-off event or commitment at a date and time, e.g. \"I have a dentist appointment tomorrow from 2 to 3 pm\" or \"Add a work shift Thursday 5pm for 2 hours\". Dates are relative to the planner's simulated today (see planner_overview), not the real calendar date.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Commitment title, e.g. \"Dentist appointment\", \"Work shift\", \"Lab meeting\"." },
+          "date": { "type": "string", "description": "\"today\", \"tomorrow\", a weekday like \"Thursday\" or \"next Monday\", or YYYY-MM-DD. Defaults to today." },
+          "startTime": { "type": "string", "description": "Start time, e.g. \"14:00\", \"2pm\", \"5:30 pm\"." },
+          "endTime": { "type": "string", "description": "End time, e.g. \"15:30\", \"3:30 pm\". Omit if durationMinutes is given." },
+          "durationMinutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Length in minutes if endTime is not given, e.g. 60 for one hour." }
+        },
+        "required": ["title", "startTime"]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Add commitment",
+          "children": [
+            { "type": "textField", "bind": "{{title}}", "label": "Event", "required": true },
+            { "type": "textField", "bind": "{{date}}", "label": "Date" },
+            { "type": "textField", "bind": "{{startTime}}", "label": "Start time", "required": true },
+            { "type": "textField", "bind": "{{endTime}}", "label": "End time" },
+            { "type": "text", "text": "Duration: {{durationMinutes}} minutes", "visibleIf": "{{durationMinutes}}" }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Add commitment", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    },
+    {
+      "name": "replan_schedule",
+      "title": "Re-plan schedule",
+      "description": "Ask Motion's scheduling engine to propose an updated study plan. Nothing moves until approved (minor tweaks may apply automatically). Use when the user asks to reschedule, re-plan, rebalance or catch up on their study plan.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reason": { "type": "string", "description": "Why the student wants a new plan, in their words, e.g. \"fell behind in physics\"." }
+        },
+        "required": ["reason"]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Re-plan schedule",
+          "children": [
+            { "type": "textField", "bind": "{{reason}}", "label": "Reason", "multiline": true, "required": true },
+            { "type": "text", "text": "Motion will propose a new plan. Major changes wait for your approval." }
+          ],
+          "footer": [{ "type": "actions", "items": [{ "label": "Cancel", "role": "cancel" }, { "label": "Propose plan", "role": "confirm", "color": "accent" }] }]
+        }
+      }
+    }
+  ]
+}
