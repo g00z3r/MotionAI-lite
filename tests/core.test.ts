@@ -19,7 +19,7 @@ test('check-in persists, approval protects history, and stale proposals cannot a
     assert.deepEqual(store.read().sessions.find(s=>s.id==='future-calculus'),before.sessions.find(s=>s.id==='future-calculus'));
     await assert.rejects(services.applyScheduleChanges({proposalId:result.proposal.id,approved:false}),/Approve/);
     await services.applyScheduleChanges({proposalId:result.proposal.id,approved:true});
-    assert.equal(store.read().sessions.find(s=>s.id==='future-calculus')?.date,'2026-10-21');
+    assert.ok(store.read().sessions.some(s=>s.courseId==='calculus' && s.title==='Catch-up study'));
     await services.applyScheduleChanges({proposalId:result.proposal.id,approved:true});
     assert.deepEqual(store.read().sessions.filter(s=>s.status==='completed'),before.sessions.filter(s=>s.status==='completed'));
     assert.deepEqual(store.read().logs.slice(0,4),before.logs);
@@ -89,6 +89,7 @@ test('hourly layout uses local time, separates flexible tasks and lays out overl
  assert.equal(timedBlocks(s,'2026-10-19').find(b=>b.id==='overnight')?.end,1440);assert.equal(timedBlocks(s,'2026-10-20').find(b=>b.id==='overnight')?.start,0);
 });
 
+
 test('commitments validate timestamps, persist in the active semester and preserve schedules',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'motion-commitment-'));
  try{
@@ -104,4 +105,112 @@ test('commitments validate timestamps, persist in the active semester and preser
   await assert.rejects(createServices(store.scope(before.semester.id)).addCommitment(input),/Semester changed/);
   await services.selectSemester({id:before.semester.id});const reopened=await openStore(path);assert.ok(reopened.read().commitments.some(c=>c.id===saved.id));
  }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+
+import { createSeed } from '../server/core/seed';
+import { allocate, priority, validateSchedule } from '../server/features/academic/engine';
+import { preview, apply } from '../server/features/academic/services';
+import type { StudentContext, ScheduleChangeProposal, StudySession } from '../shared/types';
+function smallState(): StudentContext {
+  const s=createSeed(); s.sessions=[]; s.logs=[]; s.commitments=[];
+  s.profile.semesterEnd='2026-10-25'; s.profile.preferredSessionMinutes=45;
+  s.availability=Array.from({length:7},(_,i)=>({id:String(i),weekday:i+1,startTime:'14:00',endTime:'16:00'}));
+  return s;
+}
+function commitDraft(s: StudentContext, p: ScheduleChangeProposal, approved=true) { s.revision++; return apply(s,p.id,approved); }
+
+test('weighted allocations are deterministic, fair, capacity-aware and respect priority signals',()=>{
+  const s=smallState();
+  s.commitments=[{id:'work',title:'Work',start:'2026-10-19T14:00:00-04:00',end:'2026-10-19T15:00:00-04:00'}];
+  const a=allocate(s,s.today,s.profile.semesterEnd), b=allocate(structuredClone(s),s.today,s.profile.semesterEnd);
+  assert.deepEqual(a,b); assert.ok(a.unscheduledMinutes>0);
+  assert.ok(s.courses.every(c=>a.sessions.some(x=>x.courseId===c.id)));
+  validateSchedule(s,a.sessions,new Set(a.sessions.map(x=>x.date)));
+  const c=s.courses[0], baseline=priority(s,c,s.today);
+  assert.ok(priority(s,{...c,difficulty:5},s.today)>baseline);
+  assert.ok(priority(s,{...c,confidence:1},s.today)>baseline);
+  assert.ok(priority(s,{...c,currentGrade:40},s.today)>baseline);
+  s.assessments.find(a=>a.id==='midterm-calculus')!.dueDate=s.today;
+  assert.ok(priority(s,c,s.today)>baseline);
+  const noRoom=structuredClone(s);noRoom.availability=[];
+  const blocked=allocate(noRoom,s.today,s.profile.semesterEnd);
+  assert.equal(blocked.sessions.length,0);
+  assert.equal(blocked.unscheduledMinutes,s.courses.reduce((n,c)=>n+Math.ceil(240*(1+(priority(noRoom,c,s.today)-1)/30)),0));
+});
+
+test('recovery accounts for missed/shortened work once and previews preserve history',()=>{
+  const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);
+  s.sessions=[{id:'short',courseId:'calculus',date:s.today,durationMinutes:45,status:'completed',mode:'flexible',title:'Study'}, {id:'miss',courseId:'cs',date:'2026-10-18',durationMinutes:30,status:'missed',mode:'flexible',title:'Study'}];
+  s.logs=[{id:'short-log',sessionId:'short',date:s.today,actualMinutes:20,status:'completed'}, {id:'miss-log',sessionId:'miss',date:s.today,actualMinutes:0,status:'missed'}];
+  const history=structuredClone(s.sessions), logs=structuredClone(s.logs);
+  const p=preview(s,'reports');assert.deepEqual(s.sessions,history);assert.equal(p.changes.reduce((n,c)=>n+(c.after?.durationMinutes||0),0),55);
+  commitDraft(s,p);
+  assert.deepEqual(s.sessions.slice(0,2),history);assert.deepEqual(s.logs,logs);
+  assert.equal(preview(s,'same state').changes.length,0);
+  const recovery=s.sessions.find(x=>x.title==='Catch-up study')!;
+  recovery.status='completed';s.logs.push({id:'done',sessionId:recovery.id,date:s.today,actualMinutes:recovery.durationMinutes,status:'completed'});
+  const again=preview(s,'recovery completed');commitDraft(s,again);
+  assert.equal(s.sessions.filter(x=>x.status==='planned').reduce((n,x)=>n+x.durationMinutes,0),55-recovery.durationMinutes);
+});
+
+test('minor moves, major approval, nullable changes, idempotency and atomic validation',()=>{
+  const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);
+  const original: StudySession={id:'move',courseId:'calculus',date:'2026-10-20',mode:'timed',start:'2026-10-20T14:00:00-04:00',end:'2026-10-20T14:45:00-04:00',durationMinutes:45,status:'planned',title:'Study'};
+  s.sessions=[original];
+  // Match the exact Tuesday-only goal demand, then shift availability by 15m.
+  s.profile.semesterStart='2026-10-20';s.profile.semesterEnd='2026-10-20';
+  const score=priority(s,s.courses[0],'2026-10-20');
+  s.goals[0].weeklyMinutes=Math.floor(45*7/(1+(score-1)/30));
+  s.availability=[{id:'tue',weekday:2,startTime:'14:15',endTime:'15:00'}];
+  const p=preview(s,'availability');assert.equal(p.severity,'minor');assert.equal(p.changes.length,1);
+  commitDraft(s,p,false);assert.equal(s.sessions[0].id,'move');assert.equal(p.status,'applied');
+  apply(s,p.id,false);assert.equal(s.sessions.length,1);
+  const remove=preview(s,'remove'); // Set goal to zero to produce a removal.
+  s.goals[0].weeklyMinutes=0;
+  const removal=preview(s,'no remaining goal');s.revision++;
+  assert.throws(()=>apply(s,removal.id,false),/Approve/);apply(s,removal.id,true);s.revision++;assert.equal(s.sessions.length,0);
+  assert.throws(()=>apply(s,remove.id,true),/State changed/);
+  const invalid: ScheduleChangeProposal={id:'bad',sourceRevision:s.revision,reason:'bad',severity:'major',status:'pending',unscheduledMinutes:0,changes:[{id:'bad-change',sessionId:'new',before:null,after:{...original,id:'new'},reason:'bad'}]};
+  s.proposals.push(invalid);const before=structuredClone(s.sessions);
+  assert.throws(()=>apply(s,'bad',true),/overlap|availability/);assert.deepEqual(s.sessions,before);assert.equal(invalid.status,'pending');
+});
+
+test('semester range uses the shared allocator and regeneration adds no duplicates',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'motion-engine-'));
+  try {
+    const store=await openStore(join(directory,'db.json'));const services=createServices(store);
+    const p=await services.generateSemesterPlan({start:'2026-10-22',end:'2026-10-24'});
+    assert.ok(p.changes.length>0);
+    assert.ok(p.changes.every(c=>!c.after || c.after.date>='2026-10-22' && c.after.date<='2026-10-24'));
+    await assert.rejects(services.applyScheduleChanges({proposalId:p.id,approved:false}),/Approve/);
+    await services.applyScheduleChanges({proposalId:p.id,approved:true});
+    const again=await services.generateSemesterPlan({start:'2026-10-22',end:'2026-10-24'});
+    assert.equal(again.changes.length,0);assert.equal(again.severity,'minor');
+    await services.applyScheduleChanges({proposalId:again.id,approved:false});
+    const reduced=await services.updateAvailability({availability:[]});assert.equal(reduced.length,0);
+    const voice=await services.previewScheduleChanges({reason:'VoiceOS: availability changed'});
+    assert.ok(voice.unscheduledMinutes>0);assert.equal(voice.severity,'major');
+    await services.applyScheduleChanges({proposalId:voice.id,approved:true});
+    assert.equal(store.read().sessions.filter(x=>x.status==='planned' && x.date>=store.read().today).length,0);
+  } finally {await rm(directory,{recursive:true,force:true});}
+});
+
+test('fragmented capacity yields flexible allocations and local timezone survives DST',()=>{
+  const s=smallState();s.courses=s.courses.slice(0,1);s.goals=s.goals.slice(0,1);s.goals[0].weeklyMinutes=240;
+  s.today='2026-11-02';s.profile.semesterStart=s.today;s.profile.semesterEnd=s.today;
+  s.availability=[{id:'mon',weekday:1,startTime:'14:00',endTime:'15:00'}];
+  s.commitments=[{id:'break',title:'Break',start:'2026-11-02T14:20:00-05:00',end:'2026-11-02T14:40:00-05:00'}];
+  const result=allocate(s,s.today,s.today);
+  assert.equal(result.sessions.reduce((n,x)=>n+x.durationMinutes,0),40);
+  assert.ok(result.sessions.some(x=>x.mode==='flexible'));
+  validateSchedule(s,result.sessions,new Set([s.today]));
+  s.commitments=[];
+  const full=allocate(s,s.today,s.today);
+  const timed=full.sessions.find(x=>x.mode==='timed')!;
+  assert.equal(timed.mode==='timed' && timed.start,'2026-11-02T19:00:00.000Z');
+  const baseline=full.sessions.reduce((n,x)=>n+x.durationMinutes,0);
+  s.goals[0].weeklyMinutes=30;
+  assert.ok(allocate(s,s.today,s.today).sessions.reduce((n,x)=>n+x.durationMinutes,0)<baseline);
+
 });
