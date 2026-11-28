@@ -745,3 +745,61 @@ test('P0 regression: exact failing hangout, party follow-up, caught-up, falling-
     } finally { clearVoiceSession(sid); await cleanup(); }
   }
 });
+
+test('action-first intent recognition: cancelling, moving, resizing commitments and handling typos without creating duplicates', async () => {
+  const sid = 'cancel-edit-test';
+  const { store, services, cleanup } = await makeTools();
+  try {
+    // Seed a party tomorrow and a personal break today
+    const party = await services.addCommitment({ title: 'Party', start: '2026-10-20T18:00:00-04:00', end: '2026-10-20T22:00:00-04:00' });
+    const brk = await services.addCommitment({ title: 'Personal break', start: '2026-10-19T14:00:00-04:00', end: '2026-10-19T20:00:00-04:00' });
+
+    // 1. "canncel the party tomorrow" (with typo!) -> proposes remove_commitment, NEVER add_commitment
+    const cancelParty = await handleVoiceCommand(services, { text: 'canncel the party tomorrow', sessionId: sid });
+    assert.equal(cancelParty.status, 'needs_confirmation');
+    assert.equal(cancelParty.pendingAction?.tool, 'remove_commitment');
+    assert.equal(cancelParty.pendingAction?.args.commitmentId, party.id);
+
+    // 2. "Cancel that" while a confirmation is pending -> cancels the pending action without deleting party
+    const cancelPending = await handleVoiceCommand(services, { text: 'Cancel that', sessionId: sid });
+    assert.equal(cancelPending.status, 'done');
+    assert.ok(store.read().commitments.some(c => c.id === party.id), 'party preserved when cancelling pending action');
+
+    // 3. "Move my party to Saturday" -> moves party from 2026-10-20 to 2026-10-24 (Saturday)
+    const moveParty = await handleVoiceCommand(services, { text: 'Move my party to Saturday', sessionId: sid });
+    assert.equal(moveParty.status, 'needs_confirmation');
+    assert.equal(moveParty.pendingAction?.tool, 'edit_commitment');
+    await handleVoiceCommand(services, { confirm: { tool: moveParty.pendingAction!.tool, args: moveParty.pendingAction!.args }, sessionId: sid });
+    assert.ok(store.read().commitments.find(c => c.id === party.id)?.start.startsWith('2026-10-24T18:00'));
+
+    // 4. "Actually, I'm not going out anymore" -> removes the party commitment
+    const notGoing = await handleVoiceCommand(services, { text: "Actually, I'm not going out anymore", sessionId: sid });
+    assert.equal(notGoing.status, 'needs_confirmation');
+    assert.equal(notGoing.pendingAction?.tool, 'remove_commitment');
+    await handleVoiceCommand(services, { confirm: { tool: notGoing.pendingAction!.tool, args: notGoing.pendingAction!.args }, sessionId: sid });
+    assert.equal(store.read().commitments.some(c => c.id === party.id), false, 'party removed after confirmation');
+
+    // 5. "Cancel my personal break today" -> removes today's personal break
+    const cancelBreak = await handleVoiceCommand(services, { text: 'Cancel my personal break today', sessionId: sid });
+    assert.equal(cancelBreak.status, 'needs_confirmation');
+    assert.equal(cancelBreak.pendingAction?.tool, 'remove_commitment');
+    assert.equal(cancelBreak.pendingAction?.args.commitmentId, brk.id);
+    await handleVoiceCommand(services, { confirm: { tool: cancelBreak.pendingAction!.tool, args: cancelBreak.pendingAction!.args }, sessionId: sid });
+    assert.equal(store.read().commitments.some(c => c.id === brk.id), false);
+
+    // 6. "Don't schedule anything for tomorrow" -> protects tomorrow and clears sessions off 2026-10-20
+    const noTom = await handleVoiceCommand(services, { text: "Don't schedule anything for tomorrow", sessionId: sid });
+    assert.equal(noTom.status, 'needs_confirmation');
+    assert.equal(noTom.pendingAction?.tool, 'add_commitment');
+    const noTomDone = await handleVoiceCommand(services, { confirm: { tool: noTom.pendingAction!.tool, args: noTom.pendingAction!.args }, sessionId: sid });
+    await handleVoiceCommand(services, { confirm: { tool: 'approve_schedule_change', args: { proposalId: noTomDone.schedule!.proposalId } }, sessionId: sid });
+    assert.equal(store.read().sessions.filter(s => s.date === '2026-10-20' && s.status === 'planned').length, 0);
+
+    // 7. "I'm free tomorrow after all" -> finds tomorrow's Personal break (or Seminar) and proposes cancellation/restoration
+    const freeTom = await handleVoiceCommand(services, { text: "I'm free tomorrow after all", sessionId: sid });
+    assert.ok(freeTom.status === 'needs_confirmation' || /Which commitment/i.test(freeTom.reply));
+  } finally {
+    clearVoiceSession(sid);
+    await cleanup();
+  }
+});

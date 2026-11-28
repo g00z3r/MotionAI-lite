@@ -10,7 +10,7 @@ import type { ApplicationServices } from '../../../shared/services';
 import type { StudentContext, StudyReport } from '../../../shared/types';
 import { ServiceError } from '../../core/errors';
 import { buildMorningBriefing } from './services';
-import { createTools, describeProposal, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate, ToolError, type ScheduleSummary, type ToolDefinition } from './voiceos/tools';
+import { createTools, describeProposal, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate, ToolError, type ScheduleSummary, type ToolDefinition } from './voiceos/tools';
 
 export const voiceCommandInput = z.union([
   z.object({ text: z.string().trim().min(1).max(2000), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() }),
@@ -115,6 +115,8 @@ interface SessionState {
   personalTime?: PersonalTimeDraft;
   awaitingFinishMinutes?: boolean;
   awaitingBehindCourse?: boolean;
+  lastCommitmentId?: string;
+  hasPendingConfirm?: boolean;
 }
 const sessions = new Map<string, SessionState>();
 
@@ -211,6 +213,15 @@ function summarizePendingAction(ctx: StudentContext, toolName: string, title: st
       const s = parseTime(String(args.startTime ?? ''));
       const detail = args.endTime ? `${s}–${parseTime(String(args.endTime))}` : `${s} for ${args.durationMinutes} min`;
       return `Add commitment "${String(args.title).trim()}" on ${d} (${detail}) and re-plan study time?`;
+    }
+    case 'remove_commitment': {
+      const c = ctx.commitments.find(x => x.id === String(args.commitmentId ?? ''));
+      return c
+        ? `Cancel and remove "${c.title}" (${c.start.slice(0, 10)} ${c.start.slice(11, 16)}–${c.end.slice(11, 16)}) and re-plan your study schedule?`
+        : 'Remove that commitment and re-plan your study schedule?';
+    }
+    case 'edit_commitment': {
+      return `${String(args.description || 'Update commitment')} and re-plan your study schedule?`;
     }
     case 'log_study': {
       const c = resolveCourse(ctx, String(args.course ?? ''));
@@ -634,10 +645,162 @@ function advanceCheckIn(ctx: StudentContext, session: SessionState, text: string
   return buildCheckInConfirmation(ctx, draft);
 }
 
-// ---------- Deterministic standalone intent router (fallback when no LLM key is set) ----------
-function routeLocally(ctx: StudentContext, raw: string, session: SessionState): { name: string; args: Record<string, unknown> } | { conversational: string } | { startCheckIn: true } | { directCheckIn: { title: string; args: Record<string, unknown> } } | null {
-  const text = raw.trim();
+function normalizeTypos(raw: string): string {
+  return raw
+    .replace(/\bc+a+n+c+[ae]?l+e?d?\b/gi, 'cancel')
+    .replace(/\btom+or+ow\b/gi, 'tomorrow')
+    .replace(/\bdel[ae]?te\b/gi, 'delete')
+    .replace(/\bscheudle\b/gi, 'schedule')
+    .replace(/\bcalander\b/gi, 'calendar');
+}
+
+function findMatchingCommitments(ctx: StudentContext, text: string, session: SessionState) {
   const lower = text.toLowerCase();
+  const dateToken = findDateToken(text);
+  const targetDate = dateToken ? resolveDate(ctx, dateToken) : undefined;
+  const upcoming = ctx.commitments.filter(c => c.start.slice(0, 10) >= ctx.today);
+  const byDate = targetDate ? upcoming.filter(c => c.start.slice(0, 10) === targetDate) : upcoming;
+
+  // Match by meaningful keywords in commitment title
+  const keywordAliases: Array<[RegExp, RegExp]> = [
+    [/\b(party|partying)\b/i, /party/i],
+    [/\b(hang ?out|going out|friends)\b/i, /hangout|friends|party|going out|social/i],
+    [/\b(break|day off|rest)\b/i, /break|rest/i],
+    [/\b(work|shift|caf[eé])\b/i, /work|shift|caf[eé]/i],
+    [/\b(dentist|doctor|appointment)\b/i, /dentist|doctor|appointment/i],
+    [/\b(seminar|meeting|lab)\b/i, /seminar|meeting|lab/i]
+  ];
+  for (const [queryRe, titleRe] of keywordAliases) {
+    if (queryRe.test(lower)) {
+      const hits = byDate.filter(c => titleRe.test(c.title));
+      if (hits.length) return hits;
+      const anyDateHits = upcoming.filter(c => titleRe.test(c.title));
+      if (anyDateHits.length && !targetDate) return anyDateHits;
+      return []; // User named a specific event type on a specific date and none matched
+    }
+  }
+  // Direct title word match
+  const direct = byDate.filter(c => c.title.toLowerCase().split(/\s+/).some(w => w.length >= 4 && lower.includes(w)));
+  if (direct.length) return direct;
+
+  // Contextual pronoun ("that", "it") -> last commitment touched in this session
+  if (/\b(that|it)\b/i.test(lower) && session.lastCommitmentId) {
+    const last = upcoming.find(c => c.id === session.lastCommitmentId);
+    if (last) return [last];
+  }
+  // If user only specified a date (e.g. "I'm free tomorrow after all") -> return commitments on that date
+  if (targetDate) return byDate;
+  return [];
+}
+
+// ---------- Deterministic standalone intent router (fallback when no LLM key is set) ----------
+function routeLocally(ctx: StudentContext, raw: string, session: SessionState):
+  | { name: string; args: Record<string, unknown> }
+  | { conversational: string }
+  | { startCheckIn: true }
+  | { directCheckIn: { title: string; args: Record<string, unknown> } }
+  | { customAction: { tool: 'remove_commitment' | 'edit_commitment'; title: string; args: Record<string, unknown> } }
+  | null {
+  const text = normalizeTypos(raw.trim());
+  const lower = text.toLowerCase();
+
+  // ---- ACTION-FIRST: Explicit negation, cancellation, deletion & editing BEFORE any creation rules ----
+
+  // A1. "Don't move my calculus session" / protect existing study session
+  if (/\b(don't|do not|dont)\s+(move|change|touch|reschedule)\b/i.test(lower)) {
+    return { conversational: 'Understood — I will leave your existing study session where it is and make no changes.' };
+  }
+
+  // A2. "Don't schedule anything for tomorrow" -> protect tomorrow as a rest/no-study day
+  if (/\b(don't|do not|dont)\s+schedule\s+(?:anything|any\s+(?:study|sessions?|work|tasks?))\b/i.test(lower)) {
+    const dateToken = findDateToken(text) ?? 'today';
+    const targetDate = resolveDate(ctx, dateToken);
+    const weekday = (() => { const d = new Date(`${targetDate}T12:00:00Z`).getUTCDay(); return d === 0 ? 7 : d; })();
+    const avail = ctx.availability.filter(a => a.weekday === weekday).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return { name: 'add_commitment', args: { title: 'Personal break', date: dateToken, startTime: avail[0]?.startTime ?? '14:00', endTime: avail.at(-1)?.endTime ?? '20:00', postponeDay: true } };
+  }
+
+  // A3. Cancel / delete / remove commitment OR "Actually, I'm not going out anymore" / "I'm free tomorrow after all" / "Cancel that" / "I changed my mind" / "Put my study sessions back"
+  const isCancelIntent =
+    /\b(cancel|delete|remove|drop|undo|never ?mind|changed my mind|not going|no longer|free .* after all|i'?m free|put my study sessions back|restore my study)\b/i.test(lower)
+    && !/\b(add|schedule|have a)\b/i.test(lower);
+  if (isCancelIntent) {
+    if (session.hasPendingConfirm && /^(?:actually,?\s*)?(cancel(?: that)?|never ?mind|i changed my mind)\.?$/i.test(lower)) {
+      session.hasPendingConfirm = false;
+      session.personalTime = undefined;
+      return { conversational: 'Okay, cancelled — no changes were made.' };
+    }
+    const matches = findMatchingCommitments(ctx, text, session);
+    if (matches.length === 1) {
+      const target = matches[0];
+      return {
+        customAction: {
+          tool: 'remove_commitment',
+          title: `Cancel ${target.title}`,
+          args: { commitmentId: target.id }
+        }
+      };
+    }
+    if (matches.length > 1) {
+      const list = matches.map(c => `"${c.title}" (${c.start.slice(0, 10)} ${c.start.slice(11, 16)}–${c.end.slice(11, 16)})`).join(', ');
+      return { conversational: `Which commitment would you like to cancel? I found: ${list}.` };
+    }
+    if (/\b(free|put my study sessions back|restore my study)\b/i.test(lower)) {
+      return { name: 'replan_schedule', args: { reason: `Student is free again (${text}); restore study allocations.` } };
+    }
+    return { conversational: `I couldn't find a matching commitment to cancel.${ctx.commitments.length ? ` Your current commitments are: ${ctx.commitments.map(c => `${c.title} (${c.start.slice(0, 10)})`).join(', ')}.` : ''}` };
+  }
+
+  // A4. Move / resize / rename an existing commitment ("Move my party to Saturday", "Move it to Friday", "Make it two hours instead", "Rename my party to ...")
+  const isMoveCommitment = /\b(move|reschedule|shift)\b/i.test(lower) && !/\b(all|reviews?|tasks?|sessions?|studying)\b/i.test(lower);
+  const isResizeCommitment = /\bmake (?:it|that|my \w+)\b.*\b(\d+|one|two|three|four)\s*(hours?|hrs?|minutes?|mins?)\b/i.test(normalizeSpeechTimes(lower));
+  const isRenameCommitment = /\brename\b.*\bto\b/i.test(lower);
+  if (isMoveCommitment || isResizeCommitment || isRenameCommitment) {
+    const matches = findMatchingCommitments(ctx, text.replace(/\bto\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/i, ''), session);
+    if (matches.length === 1) {
+      const target = matches[0];
+      const tz = ctx.profile.timezone || 'America/Toronto';
+      const origDurMin = Math.max(15, Math.round((Date.parse(target.end) - Date.parse(target.start)) / 60000));
+      const origStartClock = target.start.slice(11, 16);
+      if (isRenameCommitment) {
+        const newTitle = text.match(/\bto\s+(.+)$/i)?.[1]?.replace(/[.!?]+$/, '').trim();
+        if (newTitle) {
+          return { customAction: { tool: 'edit_commitment', title: `Rename ${target.title}`, args: { commitmentId: target.id, title: newTitle, start: target.start, end: target.end, description: `Rename "${target.title}" to "${newTitle}"` } } };
+        }
+      }
+      if (isResizeCommitment) {
+        const mins = parseMinutesMention(normalizeSpeechTimes(text));
+        if (mins && mins >= 15) {
+          const endMs = Date.parse(target.start) + mins * 60000;
+          const endDate = new Date(endMs);
+          const offset = target.start.slice(19) || 'Z';
+          const endClock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(endDate);
+          const endDay = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(endDate);
+          const newEnd = `${endDay}T${endClock}:00${offset}`;
+          return { customAction: { tool: 'edit_commitment', title: `Update ${target.title}`, args: { commitmentId: target.id, title: target.title, start: target.start, end: newEnd, description: `Change "${target.title}" duration to ${mins} minutes` } } };
+        }
+      }
+      if (isMoveCommitment) {
+        const destMatch = text.match(/\bto\s+((?:this|next)\s+\w+day|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/i);
+        const tr = extractTimeRange(text);
+        if (destMatch || tr) {
+          const newDate = destMatch ? resolveDate(ctx, destMatch[1]) : target.start.slice(0, 10);
+          const newStartClock = tr?.startTime ?? origStartClock;
+          const newStart = localTimestamp(newDate, newStartClock, tz);
+          let newEnd: string;
+          if (tr?.endTime) {
+            newEnd = localTimestamp(newDate, tr.endTime, tz);
+          } else {
+            const endMs = Date.parse(newStart) + origDurMin * 60000;
+            const endClock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(endMs));
+            const endDay = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(endMs));
+            newEnd = localTimestamp(endDay, endClock, tz);
+          }
+          return { customAction: { tool: 'edit_commitment', title: `Move ${target.title}`, args: { commitmentId: target.id, title: target.title, start: newStart, end: newEnd, description: `Move "${target.title}" to ${newDate} (${newStart.slice(11, 16)}–${newEnd.slice(11, 16)})` } } };
+        }
+      }
+    }
+  }
 
   // 0a. Caught up / ahead / finished early ("I'm already caught up with calculus", "I finished my assignment early")
   // Never fabricate completed study sessions/minutes or alter confidence unless explicitly stated.
@@ -883,16 +1046,45 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
 
   // Confirmation execution path: user explicitly approved a pending acting tool.
   if ('confirm' in input) {
+    session.hasPendingConfirm = false;
     if (input.confirm.tool === 'submit_check_in') {
       const res = await executeCheckInConfirmation(services, tools, input.confirm.args);
       session.checkIn = undefined;
       recordTurn(session, 'assistant', res.reply);
       return res;
     }
+    if (input.confirm.tool === 'remove_commitment' || input.confirm.tool === 'edit_commitment') {
+      const mode = process.env.OPENAI_API_KEY ? 'openai' : process.env.GEMINI_API_KEY ? 'gemini' : 'local';
+      const id = String(input.confirm.args.commitmentId ?? '');
+      const existing = ctx.commitments.find(c => c.id === id);
+      if (!existing) throw new ServiceError('NOT_FOUND', 'That commitment was not found.');
+      const nextCommitments = input.confirm.tool === 'remove_commitment'
+        ? ctx.commitments.filter(c => c.id !== id)
+        : ctx.commitments.map(c => c.id === id ? { ...c, title: String(input.confirm.args.title ?? c.title), start: String(input.confirm.args.start ?? c.start), end: String(input.confirm.args.end ?? c.end) } : c);
+      await services.updateAvailability({ availability: ctx.availability, commitments: nextCommitments });
+      if (input.confirm.tool === 'remove_commitment' && session.lastCommitmentId === id) session.lastCommitmentId = undefined;
+      const updatedCtx = await services.getStudentContext({});
+      const latestProp = updatedCtx.proposals.at(-1);
+      const proposal = latestProp && latestProp.sourceRevision === updatedCtx.revision
+        ? latestProp
+        : await services.previewScheduleChanges({ reason: input.confirm.tool === 'remove_commitment' ? `Removed commitment "${existing.title}"` : `Updated commitment "${existing.title}"` });
+      const finalCtx = await services.getStudentContext({});
+      const schedule = describeProposal(finalCtx, proposal);
+      const actionMsg = input.confirm.tool === 'remove_commitment'
+        ? `Cancelled "${existing.title}" and freed up that time.`
+        : `Updated "${existing.title}".`;
+      const reply = `${actionMsg} ${schedule.message}`;
+      const card = buildProposalCard(schedule);
+      recordTurn(session, 'assistant', reply);
+      return { status: 'done', mode, reply, tool: input.confirm.tool, mutated: true, schedule, ...(card ? { card } : {}) };
+    }
     const tool = tools.get(input.confirm.tool);
     if (!tool) throw new ServiceError('NOT_FOUND', `Unknown tool "${input.confirm.tool}".`);
     const { postponeDay, ...toolArgs } = input.confirm.args as Record<string, unknown> & { postponeDay?: boolean };
     let data = await tool.run(toolArgs);
+    if (tool.name === 'add_commitment' && (data.saved as { id?: string } | undefined)?.id) {
+      session.lastCommitmentId = (data.saved as { id: string }).id;
+    }
     // If the student also asked to push back / clear all flexible work on that commitment's day,
     // trigger the real scheduling engine with [POSTPONE_DAY:YYYY-MM-DD] so all sessions on that day redistribute!
     if (tool.name === 'add_commitment' && postponeDay) {
@@ -1066,6 +1258,19 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
       pendingAction: { tool: 'submit_check_in', title: routed.directCheckIn.title, summary, args: routed.directCheckIn.args }
     };
   }
+  if ('customAction' in routed) {
+    const summary = summarizePendingAction(ctx, routed.customAction.tool, routed.customAction.title, routed.customAction.args);
+    session.hasPendingConfirm = true;
+    recordTurn(session, 'assistant', summary);
+    return {
+      status: 'needs_confirmation',
+      mode: 'local',
+      reply: summary,
+      tool: routed.customAction.tool,
+      mutated: false,
+      pendingAction: { tool: routed.customAction.tool, title: routed.customAction.title, summary, args: routed.customAction.args }
+    };
+  }
   if ('conversational' in routed) {
     recordTurn(session, 'assistant', routed.conversational);
     return { status: 'done', mode: 'local', reply: routed.conversational, mutated: false };
@@ -1081,6 +1286,7 @@ async function executeVoiceCommand(services: ApplicationServices, input: VoiceCo
     return { status: 'done', mode: 'local', reply, tool: tool.name, mutated: false, ...(card ? { card } : {}), data };
   }
   const summary = summarizePendingAction(ctx, tool.name, tool.title, routed.args);
+  session.hasPendingConfirm = true;
   recordTurn(session, 'assistant', summary);
   return {
     status: 'needs_confirmation',
