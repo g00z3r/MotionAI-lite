@@ -1,0 +1,13 @@
+[
+ {"text":"Give me my daily briefing","tool":"get_daily_briefing"},
+ {"text":"What's my academic overview?","tool":"planner_overview"},
+ {"text":"What's my schedule tomorrow?","tool":"get_schedule"},
+ {"text":"I have work tomorrow from 2 pm to 6 pm","tool":"add_commitment"},
+ {"text":"I got 70 percent on my calculus midterm","tool":"record_grade"},
+ {"text":"I missed calculus today","tool":"log_study"},
+ {"text":"Can you adjust my study plan?","tool":"replan_schedule"},
+ {"text":"I might have work tomorrow.","noWrite":true},
+ {"text":"Actually don't cancel it.","noWrite":true},
+ {"text":"What if I move calculus tomorrow?","noWrite":true},
+ {"text":"My meeting with Rob on Tuesday is cancelled.","noWrite":true}
+]

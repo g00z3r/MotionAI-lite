@@ -1,14 +1,15 @@
-# Shared development rules
+# Development instructions
 
-This is a six-hour hackathon. Keep the app runnable and use the existing contracts and libraries. Avoid new services, generic frameworks, or broad refactors.
+MotionAI is a student-first academic planner; Mr. Motion is its assistant and coach. Read [VISION.md](VISION.md) for product requirements, [ROADMAP.md](ROADMAP.md) for the active pass, and [CONTRACTS.md](CONTRACTS.md) for current behavior. Historical handoffs are reference material, not working instructions.
 
-- A owns `src/features/academic-ui/`; B owns `server/features/academic/`; C owns `server/features/accountability/` and `src/features/voice/`.
-- A is integration owner for `shared/`, `server/core/`, `src/api.ts`, `src/main.tsx`, `server/index.ts`, package files and root configuration. Coordinate changes to these files before editing them after handoff.
-- Work independently in separate clones/branches: `codex/frontend`, `codex/academic`, `codex/voice`. Start from the same foundation commit. Never share a writable database between processes.
-- Freeze the 14 service names and request/response types. Replace feature mocks in place, one service at a time. Other developers must be able to keep using mocks while real features are unfinished.
-- All writes use the shared Store. No frontend-only duplicate student state and no voice-specific scheduling logic. UI changes must be visible through shared context.
-- Preserve completed/past sessions and study logs. Never silently move deadlines or commitments. Major schedule changes require approval, and stale proposals must be regenerated.
-- Dates, durations, scores and confidence follow CONTRACTS.md. Validate external input at the HTTP/VoiceOS boundary. Keep keys server-side; never commit credentials or local data.
-- Do not guess the VoiceOS API. Verify the hackathon-provided integration and document the result.
-- Run `npm run build` and `npm test` for changes to contracts, persistence or scheduling. Smoke-test the check-in and approval path after integrating features.
-- Keep README, CONTRACTS and TASKS aligned with any agreed contract change. Notifications and visual polish follow the working demo path.
+- Work in successive integrated passes. The hackathon deadline, A/B/C ownership, separate-clone requirements and frozen 14-service limit no longer apply. Inspect Git state first and preserve unrelated work. Do not reset student data or perform destructive Git operations.
+- Keep each pass runnable and demonstrable. Finish the authorized scope; do not start later passes or broad cleanup incidentally. Prefer small end-to-end changes using the existing React/Express/TypeScript stack.
+- Keep one authoritative application state and scheduler. Persist domain writes through the shared Store; use the academic engine for planning, recovery and proposals. Manual controls, conversation, imports and accountability must share these capabilities. Browser storage is for presentation state, not an alternate student record.
+- Preserve IDs, semesters, documents, completed/past sessions and study logs. Never silently move deadlines or commitments. Keep revision and semester checks; regenerate stale proposals. Until deliberately revised with tests, major schedule changes require explicit approval.
+- Validate external inputs before invoking services, including assistant actions and confirmations. Keep dates, timezone handling, minutes, percentages and confidence consistent with CONTRACTS.md. Simulations and clarification must not mutate academic records.
+- Remove generative language reasoning, external LLM calls and VoiceOS in Pass 1 without discarding reusable actions or manual workflows. Do not add new generative dependencies. Non-generative NLP, classifiers, embeddings and neural speech are allowed; evaluate established libraries before custom implementations. Do not grow a giant regex command router.
+- Ground replies in application data, service results and contextual templates. Clarify ambiguity; execute clear reversible requests without redundant confirmation once the action policy supports it. Use proportionate coaching, respect an informed final decision, and never invent progress or infer completion from elapsed time.
+- Keep modules focused. Avoid alternate schedulers, generic agent frameworks, speculative services and infrastructure without a demonstrated need. Routine implementation choices do not require repeated permission.
+- Use one API writer per database. Tests and parallel processes need isolated DB_PATH and UPLOAD_DIR values. Never commit credentials, student records, uploads or model caches. Migrations need copied fixtures, preservation checks and a recovery procedure.
+- Run `npm run build` and `npm test` for application changes. Also run `node --import tsx tests/adaptation-smoke.ts` for scheduling, persistence, contract or integrated action changes. Exercise check-in → proposal → approval → refreshed context. Use meaningful regression scenarios and unseen phrasings; report pre-existing failures and unverified behavior honestly.
+- Update CONTRACTS.md with implemented contract changes, README.md with setup changes, and ROADMAP.md with completed criteria, evidence and remaining work. Put product detail in VISION.md. Do not present planned behavior as implemented.

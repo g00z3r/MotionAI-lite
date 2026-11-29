@@ -3,17 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { openStore } from '../server/core/store';
 import { createServices } from '../server/core/services';
 import type { ApplicationServices } from '../shared/services';
-import { createTools, editAvailability, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate } from '../server/features/accountability/voiceos/tools';
+import { createTools, editAvailability, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate } from '../server/features/accountability/conversation/actions';
 import { clearVoiceSession, handleVoiceCommand } from '../server/features/accountability/assistant';
 import { timedBlocks } from '../src/features/academic-ui/calendarLayout';
 
-const VOICEOS_DIR = resolve('server/features/accountability/voiceos');
 
 async function makeTools() {
   const dir = await mkdtemp(join(tmpdir(), 'motion-voice-'));
@@ -28,33 +24,6 @@ async function makeTools() {
   return { dir, store, services, tools, call, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
-test('VoiceOS manifest matches registered tools and follows confirmation & glance rules', async () => {
-  const manifest = JSON.parse(await readFile(join(VOICEOS_DIR, 'voiceos.integration.json'), 'utf8'));
-  const { tools, cleanup } = await makeTools();
-  try {
-    assert.equal(manifest.schemaVersion, 1);
-    assert.match(manifest.id, /^[a-z0-9]+(\.[a-z0-9-]+)+$/);
-    assert.ok(manifest.asr.vocabulary.length <= 50);
-
-    const manifestTools = manifest.tools as Array<{ name: string; description: string; inputSchema: { properties?: Record<string, unknown> }; confirmation?: unknown }>;
-    assert.deepEqual(manifestTools.map(t => t.name).sort(), [...tools.keys()].sort());
-
-    for (const mt of manifestTools) {
-      const impl = tools.get(mt.name)!;
-      assert.ok(mt.description.length >= 20, `${mt.name} needs a routing description`);
-      if (impl.readOnly) {
-        assert.equal(mt.confirmation, undefined, `read-only tool ${mt.name} must not declare confirmation`);
-      } else {
-        assert.ok(mt.confirmation, `acting tool ${mt.name} must declare confirmation`);
-        // Verify every {{binding}} in confirmation exists in inputSchema.properties
-        const props = new Set(Object.keys(mt.inputSchema.properties ?? {}));
-        const bindings = [...JSON.stringify(mt.confirmation).matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)].map(m => m[1]);
-        for (const b of bindings) assert.ok(props.has(b), `${mt.name} confirmation binds unknown arg {{${b}}}`);
-      }
-    }
-  } finally { await cleanup(); }
-});
-
 test('name, date, time and availability helpers handle natural language and reject ambiguity', async () => {
   const { services, cleanup } = await makeTools();
   try {
@@ -68,6 +37,8 @@ test('name, date, time and availability helpers handle natural language and reje
     assert.equal(resolveDate(ctx, 'today'), '2026-10-19');
     assert.equal(resolveDate(ctx, 'yesterday'), '2026-10-18');
     assert.equal(resolveDate(ctx, 'tomorrow'), '2026-10-20');
+    assert.equal(resolveDate(ctx, 'in two weeks'), '2026-11-02');
+    assert.throws(()=>resolveDate(ctx, '2026-02-30'), /Invalid calendar date/);
     assert.equal(resolveDate(ctx, 'Thursday'), '2026-10-22');
     assert.equal(resolveDate(ctx, 'next Monday'), '2026-10-26');
     assert.equal(resolveDate(ctx, '2026-10-25'), '2026-10-25');
@@ -95,11 +66,11 @@ test('voice tools read context, mutate shared state, trigger rescheduling and ha
   try {
     const before = store.read();
 
-    // Read tools return structured data + 1-3 glance blocks
+    // Read actions return grounded structured data
     for (const name of ['planner_overview', 'get_schedule', 'get_daily_briefing', 'get_progress']) {
       const res = await call(name);
-      const blocks = (res._voiceos_glance as { blocks: unknown[] }).blocks;
-      assert.ok(blocks.length >= 1 && blocks.length <= 3, `${name} glance blocks`);
+      assert.ok(Object.keys(res).length > 0);
+
     }
 
     // Record grade -> updates weighted course grade + proposes schedule change
@@ -133,7 +104,6 @@ test('voice tools read context, mutate shared state, trigger rescheduling and ha
     assert.equal(savedCommit?.start, '2026-10-20T14:00:00-04:00');
     assert.equal(savedCommit?.end, '2026-10-20T15:30:00-04:00');
     assert.equal((commitRes.schedule as { needsApproval: boolean }).needsApproval, true);
-    assert.ok(((commitRes._voiceos_glance as { blocks: unknown[] }).blocks).length >= 2);
 
     // Add commitment using weekday + durationMinutes
     await call('add_commitment', { title: 'Lab meeting', date: 'Thursday', startTime: '17:00', durationMinutes: 90 });
@@ -199,47 +169,6 @@ test('minor proposals auto-apply when B classifies a proposal as minor', async (
     assert.equal(appliedWithApproved, undefined);
     assert.equal((commitMinor.schedule as { status: string }).status, 'applied');
   } finally { await cleanup(); }
-});
-
-test('MCP server exposes all tools over MCP protocol and updates shared state end-to-end', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'motion-mcp-e2e-'));
-  const store = await openStore(join(dir, 'db.json'));
-  const services = createServices(store);
-  const mcpServer = new McpServer({ name: 'motion-planner', version: '0.1.0' });
-  for (const tool of createTools(services)) {
-    mcpServer.registerTool(
-      tool.name,
-      { title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: { readOnlyHint: tool.readOnly } },
-      async (args: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(await tool.run(args)) }] })
-    );
-  }
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'voiceos-test-client', version: '0.1.0' });
-
-  try {
-    await Promise.all([mcpServer.connect(serverTransport), client.connect(clientTransport)]);
-    const { tools } = await client.listTools();
-    assert.equal(tools.length, 15);
-
-    const overview = await client.callTool({ name: 'planner_overview', arguments: {} });
-    const overviewJson = JSON.parse(((overview.content as { text: string }[])[0]).text);
-    assert.equal(overviewJson.today, '2026-10-19');
-
-    // End-to-end write -> reschedule -> approve over MCP protocol
-    const grade = await client.callTool({ name: 'record_grade', arguments: { course: 'calc', assessment: 'midterm', gradePercent: 90 } });
-    const gradeJson = JSON.parse(((grade.content as { text: string }[])[0]).text);
-    assert.equal(store.read().assessments.find(a => a.id === 'midterm-calculus')?.gradePercent, 90);
-    assert.equal(gradeJson.schedule.needsApproval, true);
-
-    const approved = await client.callTool({ name: 'approve_schedule_change', arguments: { proposalId: gradeJson.schedule.proposalId } });
-    const approvedJson = JSON.parse(((approved.content as { text: string }[])[0]).text);
-    assert.equal(approvedJson.applied, true);
-    assert.ok(store.read().sessions.length > 12, 'Real engine generates the remaining semester');
-  } finally {
-    await client.close().catch(() => undefined);
-    await mcpServer.close().catch(() => undefined);
-    await rm(dir, { recursive: true, force: true });
-  }
 });
 
 test('web voice assistant handles all 4 MVP commands with confirmation gating and schedule approval', async () => {
@@ -412,10 +341,11 @@ test('evening check-in automatically applies minor schedule proposals when B cla
       }
     };
 
-    const res = await handleVoiceCommand(minorServices, {
-      confirm: { tool: 'submit_check_in', args: { date: '2026-10-19', confidence: { calculus: 3 }, note: 'Quick check-in', reports: [{ sessionId: 'today-calculus', actualMinutes: 30, status: 'completed' }] } },
-      sessionId: sid
-    });
+    const {getSession} = await import('../server/features/accountability/conversation/state');
+    const ctx = await services.getStudentContext({});
+    const args = { date: ctx.today, confidence: { calculus: 3 }, note: 'Quick check-in', reports: [{ sessionId: 'today-calculus', actualMinutes: 30, status: 'completed' }] };
+    getSession(sid,ctx.semester.id).pending = {action:{tool:'submit_check_in',title:'Review',summary:'Review',args},revision:ctx.revision,expires:Date.now()+10000};
+    const res = await handleVoiceCommand(minorServices, {confirm:{tool:'submit_check_in',args},sessionId:sid});
     assert.equal(appliedApprovedFlag, false);
     assert.equal(res.schedule?.status, 'applied');
     assert.equal(res.schedule?.needsApproval, false);
@@ -528,26 +458,11 @@ test('confidence and evening check-in reuse exactly one committed proposal; morn
  }finally{await cleanup();}
 });
 
-test('browser spoken phrases perform structured updates with real engine, including conversation context',async()=>{
- const {services,store,cleanup}=await makeTools();const {createBrowserConversation}=await import('../server/features/accountability/voiceos/browserConversation');const send=createBrowserConversation(services);
- try{
-  assert.ok((await send('What should I study today?')).briefing);
-  assert.ok((await send('What assignments do I have coming up?')).deadlines);
-  await send('I got 55% on my Calculus midterm.');assert.equal(store.read().assessments.find(a=>a.id==='midterm-calculus')?.gradePercent,55);
-  await send("I'm struggling with Physics.");assert.equal(store.read().courses.find(c=>c.id==='physics')?.confidence,2);
-  await send('I only studied for 20 minutes.');assert.equal(store.read().logs.at(-1)?.actualMinutes,20);assert.equal(store.read().sessions.find(s=>s.id===store.read().logs.at(-1)?.sessionId)?.courseId,'physics');
-  await send("I didn't get around to studying Calculus today.");assert.equal(store.read().sessions.find(s=>s.id==='today-calculus')?.status,'missed');
-  await send("I can't study on Wednesday anymore.");assert.equal(store.read().availability.some(a=>a.weekday===3),false);
-  await send('Can you adjust my study plan?');const result=await send('Approve those changes.');assert.equal(result.applied,true);
- }finally{await cleanup();}
-});
-import {bindRecognition,type Recognition} from '../src/features/academic-ui/VoiceExperience';
+test('manual onboarding and voice adaptation work locally and create one proposal per update',async()=>{
+ const {dir,store,services,cleanup}=await makeTools();
 
-test('manual onboarding and voice adaptation work without OpenAI and create one proposal per update',async()=>{
- const {dir,store,services,cleanup}=await makeTools();const key=process.env.OPENAI_API_KEY;
- delete process.env.OPENAI_API_KEY;
  try{
-  await assert.rejects(services.importSyllabus({filename:'syllabus.pdf',pdfBase64:'JVBERi0='}),/OPENAI_API_KEY/);
+  await assert.rejects(services.importSyllabus({filename:'syllabus.pdf',pdfBase64:'JVBERi0='}),/PDF|valid/i);
   const original=store.read();
   const term=await services.createSemester({label:'Manual integration',start:'2026-10-19',end:'2026-11-01'});
   await services.selectSemester({id:term.id});
@@ -592,7 +507,7 @@ test('manual onboarding and voice adaptation work without OpenAI and create one 
   const persisted=await openStore(join(dir,'db.json'));assert.deepEqual(persisted.read(),JSON.parse(JSON.stringify(store.read())));
   await services.selectSemester({id:original.semester.id});
   assert.deepEqual(store.read().sessions,original.sessions,'original semester history survives');
- }finally{if(key===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=key;await cleanup();}
+ }finally{await cleanup();}
 });
 
 test('consecutive recordings reset final/interim text and detach every old listener',()=>{
@@ -975,3 +890,4 @@ test('P0 regression: commitment modification time parsing distinguishes source v
     } finally { clearVoiceSession(sid); await cleanup(); }
   }
 });
+import {bindRecognition,type Recognition} from '../src/features/academic-ui/VoiceExperience';

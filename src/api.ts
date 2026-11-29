@@ -27,7 +27,7 @@ export type VoiceAssistantCard =
     };
 export interface VoiceCommandResult {
   status: 'done' | 'needs_confirmation';
-  mode: 'openai' | 'gemini' | 'local';
+  mode: 'local';
   reply: string;
   tool?: string;
   mutated: boolean;

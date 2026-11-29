@@ -1,0 +1,609 @@
+{
+  "runtime": "v22.23.4",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "platform": "win32",
+  "targets": "Diagnostic only: compare intent accuracy; zero unintended writes in action regression. No production accuracy target inferred from this small corpus.",
+  "naiveBayes": {
+    "correct": 10,
+    "total": 16,
+    "ms": 12.055200000000013,
+    "rows": [
+      {
+        "text": "My meeting with Rob on Tuesday is cancelled.",
+        "expected": "cancel",
+        "predicted": "cancel"
+      },
+      {
+        "text": "Rob cancelled on me.",
+        "expected": "cancel",
+        "predicted": "cancel"
+      },
+      {
+        "text": "I'm going to a party Friday night.",
+        "expected": "add",
+        "predicted": "add"
+      },
+      {
+        "text": "I don't have work tomorrow anymore.",
+        "expected": "cancel",
+        "predicted": "grade"
+      },
+      {
+        "text": "I might have work tomorrow.",
+        "expected": "clarify",
+        "predicted": "add"
+      },
+      {
+        "text": "Do I have work tomorrow?",
+        "expected": "query",
+        "predicted": "add"
+      },
+      {
+        "text": "I absolutely bombed my math midterm.",
+        "expected": "grade",
+        "predicted": "grade"
+      },
+      {
+        "text": "Yeah no, this five hours a week thing isn't gonna work.",
+        "expected": "goal",
+        "predicted": "goal"
+      },
+      {
+        "text": "Can we just do weekends?",
+        "expected": "goal",
+        "predicted": "goal"
+      },
+      {
+        "text": "I'm drowning in schoolwork.",
+        "expected": "clarify",
+        "predicted": "unknown"
+      },
+      {
+        "text": "Nah, the other one.",
+        "expected": "clarify",
+        "predicted": "clarify"
+      },
+      {
+        "text": "Actually don't cancel it.",
+        "expected": "clarify",
+        "predicted": "unknown"
+      },
+      {
+        "text": "Could you clear that dentist visit?",
+        "expected": "cancel",
+        "predicted": "cancel"
+      },
+      {
+        "text": "What's coming up on Thursday?",
+        "expected": "query",
+        "predicted": "query"
+      },
+      {
+        "text": "I'll be at soccer training Saturday.",
+        "expected": "add",
+        "predicted": "grade"
+      },
+      {
+        "text": "My physics quiz came back at 72 percent.",
+        "expected": "grade",
+        "predicted": "grade"
+      }
+    ]
+  },
+  "fuzzy": {
+    "correct": 10,
+    "total": 16,
+    "ms": 12.937299999999823,
+    "rows": [
+      {
+        "text": "My meeting with Rob on Tuesday is cancelled.",
+        "expected": "cancel",
+        "predicted": "cancel"
+      },
+      {
+        "text": "Rob cancelled on me.",
+        "expected": "cancel",
+        "predicted": "cancel"
+      },
+      {
+        "text": "I'm going to a party Friday night.",
+        "expected": "add",
+        "predicted": "add"
+      },
+      {
+        "text": "I don't have work tomorrow anymore.",
+        "expected": "cancel",
+        "predicted": "add"
+      },
+      {
+        "text": "I might have work tomorrow.",
+        "expected": "clarify",
+        "predicted": "add"
+      },
+      {
+        "text": "Do I have work tomorrow?",
+        "expected": "query",
+        "predicted": "query"
+      },
+      {
+        "text": "I absolutely bombed my math midterm.",
+        "expected": "grade",
+        "predicted": "grade"
+      },
+      {
+        "text": "Yeah no, this five hours a week thing isn't gonna work.",
+        "expected": "goal",
+        "predicted": "add"
+      },
+      {
+        "text": "Can we just do weekends?",
+        "expected": "goal",
+        "predicted": "goal"
+      },
+      {
+        "text": "I'm drowning in schoolwork.",
+        "expected": "clarify",
+        "predicted": "query"
+      },
+      {
+        "text": "Nah, the other one.",
+        "expected": "clarify",
+        "predicted": "clarify"
+      },
+      {
+        "text": "Actually don't cancel it.",
+        "expected": "clarify",
+        "predicted": "cancel"
+      },
+      {
+        "text": "Could you clear that dentist visit?",
+        "expected": "cancel",
+        "predicted": "cancel"
+      },
+      {
+        "text": "What's coming up on Thursday?",
+        "expected": "query",
+        "predicted": "add"
+      },
+      {
+        "text": "I'll be at soccer training Saturday.",
+        "expected": "add",
+        "predicted": "add"
+      },
+      {
+        "text": "My physics quiz came back at 72 percent.",
+        "expected": "grade",
+        "predicted": "grade"
+      }
+    ]
+  },
+  "dates": [
+    {
+      "text": "tomorrow",
+      "expected": "2026-10-20",
+      "actual": "2026-10-20"
+    },
+    {
+      "text": "this Friday",
+      "expected": "2026-10-23",
+      "actual": "2026-10-23"
+    },
+    {
+      "text": "in two weeks",
+      "expected": "2026-11-02",
+      "actual": "2026-11-02"
+    },
+    {
+      "text": "November 8, 2026",
+      "expected": "2026-11-08",
+      "actual": "2026-11-08"
+    }
+  ],
+  "entities": [
+    {
+      "text": "Meet Robert on Tuesday",
+      "expected": "Robert",
+      "compromise": [
+        "Robert"
+      ],
+      "wink": [
+        "Tuesday"
+      ]
+    },
+    {
+      "text": "Lunch with Anthony tomorrow",
+      "expected": "Anthony",
+      "compromise": [
+        "Anthony"
+      ],
+      "wink": [
+        "tomorrow"
+      ]
+    },
+    {
+      "text": "Visit Professor Singh on Friday",
+      "expected": "Singh",
+      "compromise": [
+        "Professor Singh"
+      ],
+      "wink": [
+        "Friday"
+      ]
+    }
+  ],
+  "negation": [
+    {
+      "text": "I don't have work tomorrow anymore.",
+      "winkTokens": [
+        "i",
+        "do",
+        "n't",
+        "!have",
+        "!work",
+        "!tomorrow",
+        "!anymor"
+      ],
+      "compromise": [
+        {
+          "text": "don't have",
+          "terms": [
+            {
+              "text": "don't",
+              "pre": "",
+              "post": "",
+              "tags": [
+                "Verb",
+                "Auxiliary"
+              ],
+              "normal": "don't",
+              "chunk": "Verb",
+              "dirty": true,
+              "index": [
+                0,
+                1
+              ],
+              "id": "do|00E00000X",
+              "implicit": "do",
+              "machine": "do"
+            },
+            {
+              "text": "",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Negative"
+              ],
+              "normal": "",
+              "dirty": true,
+              "index": [
+                0,
+                2
+              ],
+              "id": "not|00F00000K",
+              "implicit": "not",
+              "machine": "not",
+              "chunk": "Verb"
+            },
+            {
+              "text": "have",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Verb",
+                "PresentTense",
+                "Infinitive"
+              ],
+              "normal": "have",
+              "index": [
+                0,
+                3
+              ],
+              "id": "have|00H00003P",
+              "chunk": "Verb",
+              "dirty": true
+            }
+          ],
+          "verb": {
+            "root": "have",
+            "preAdverbs": [],
+            "postAdverbs": [],
+            "auxiliary": "do",
+            "negative": true,
+            "prefix": "",
+            "infinitive": "have",
+            "grammar": {
+              "form": "auxiliary-present",
+              "tense": "PresentTense",
+              "complete": true,
+              "progressive": false,
+              "plural": true,
+              "copula": false,
+              "isInfinitive": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": "I might have work tomorrow.",
+      "winkTokens": [
+        "i",
+        "might",
+        "have",
+        "work",
+        "tomorrow"
+      ],
+      "compromise": [
+        {
+          "text": "might have",
+          "terms": [
+            {
+              "text": "might",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Verb",
+                "Modal",
+                "Auxiliary"
+              ],
+              "normal": "might",
+              "index": [
+                0,
+                1
+              ],
+              "id": "might|00M000013",
+              "chunk": "Verb",
+              "dirty": true
+            },
+            {
+              "text": "have",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Verb",
+                "PresentTense",
+                "Infinitive"
+              ],
+              "normal": "have",
+              "index": [
+                0,
+                2
+              ],
+              "id": "have|00N00002O",
+              "chunk": "Verb",
+              "dirty": true
+            }
+          ],
+          "verb": {
+            "root": "have",
+            "preAdverbs": [],
+            "postAdverbs": [],
+            "auxiliary": "might",
+            "negative": false,
+            "prefix": "",
+            "infinitive": "have",
+            "grammar": {
+              "form": "modal-infinitive",
+              "tense": "PresentTense",
+              "copula": false,
+              "isInfinitive": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": "Actually don't cancel it.",
+      "winkTokens": [
+        "actual",
+        "do",
+        "n't",
+        "!cancel",
+        "!it"
+      ],
+      "compromise": [
+        {
+          "text": "Actually don't cancel",
+          "terms": [
+            {
+              "text": "Actually",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Adverb"
+              ],
+              "normal": "actually",
+              "index": [
+                0,
+                0
+              ],
+              "id": "actually|00S000001",
+              "confidence": 0.7,
+              "chunk": "Verb"
+            },
+            {
+              "text": "don't",
+              "pre": "",
+              "post": "",
+              "tags": [
+                "Verb",
+                "Auxiliary"
+              ],
+              "normal": "don't",
+              "chunk": "Verb",
+              "dirty": true,
+              "index": [
+                0,
+                1
+              ],
+              "id": "do|00Q000002",
+              "implicit": "do",
+              "machine": "do"
+            },
+            {
+              "text": "",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Negative"
+              ],
+              "normal": "",
+              "dirty": true,
+              "index": [
+                0,
+                2
+              ],
+              "id": "not|00R00000S",
+              "implicit": "not",
+              "machine": "not",
+              "chunk": "Verb"
+            },
+            {
+              "text": "cancel",
+              "pre": "",
+              "post": " ",
+              "tags": [
+                "Verb",
+                "PresentTense",
+                "Infinitive"
+              ],
+              "normal": "cancel",
+              "index": [
+                0,
+                3
+              ],
+              "id": "cancel|00T00003P",
+              "chunk": "Verb",
+              "dirty": true
+            }
+          ],
+          "verb": {
+            "root": "cancel",
+            "preAdverbs": [
+              "actually"
+            ],
+            "postAdverbs": [],
+            "auxiliary": "do",
+            "negative": true,
+            "prefix": "",
+            "infinitive": "cancel",
+            "grammar": {
+              "form": "auxiliary-present",
+              "tense": "PresentTense",
+              "complete": true,
+              "progressive": false,
+              "plural": true,
+              "copula": false,
+              "isInfinitive": false
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "embeddingLoadMs": 6519.0606,
+  "embedding": {
+    "correct": 12,
+    "total": 16,
+    "ms": 24.142299999999523,
+    "rows": [
+      {
+        "text": "My meeting with Rob on Tuesday is cancelled.",
+        "expected": "cancel",
+        "predicted": "cancel",
+        "score": 0.5662012067835782
+      },
+      {
+        "text": "Rob cancelled on me.",
+        "expected": "cancel",
+        "predicted": "cancel",
+        "score": 0.3290929290346785
+      },
+      {
+        "text": "I'm going to a party Friday night.",
+        "expected": "add",
+        "predicted": "add",
+        "score": 0.5026209676179461
+      },
+      {
+        "text": "I don't have work tomorrow anymore.",
+        "expected": "cancel",
+        "predicted": "query",
+        "score": 0.718384519900541
+      },
+      {
+        "text": "I might have work tomorrow.",
+        "expected": "clarify",
+        "predicted": "query",
+        "score": 0.7152562605678783
+      },
+      {
+        "text": "Do I have work tomorrow?",
+        "expected": "query",
+        "predicted": "query",
+        "score": 0.8885823987164552
+      },
+      {
+        "text": "I absolutely bombed my math midterm.",
+        "expected": "grade",
+        "predicted": "grade",
+        "score": 0.5675719055797868
+      },
+      {
+        "text": "Yeah no, this five hours a week thing isn't gonna work.",
+        "expected": "goal",
+        "predicted": "goal",
+        "score": 0.6754294291179758
+      },
+      {
+        "text": "Can we just do weekends?",
+        "expected": "goal",
+        "predicted": "goal",
+        "score": 0.7322016874196958
+      },
+      {
+        "text": "I'm drowning in schoolwork.",
+        "expected": "clarify",
+        "predicted": "clarify",
+        "score": 0.49307668804834004
+      },
+      {
+        "text": "Nah, the other one.",
+        "expected": "clarify",
+        "predicted": "clarify",
+        "score": 0.4259009567046566
+      },
+      {
+        "text": "Actually don't cancel it.",
+        "expected": "clarify",
+        "predicted": "cancel",
+        "score": 0.5441047148175029
+      },
+      {
+        "text": "Could you clear that dentist visit?",
+        "expected": "cancel",
+        "predicted": "cancel",
+        "score": 0.6748687637137978
+      },
+      {
+        "text": "What's coming up on Thursday?",
+        "expected": "query",
+        "predicted": "add",
+        "score": 0.39848971009570766
+      },
+      {
+        "text": "I'll be at soccer training Saturday.",
+        "expected": "add",
+        "predicted": "add",
+        "score": 0.3866723003439806
+      },
+      {
+        "text": "My physics quiz came back at 72 percent.",
+        "expected": "grade",
+        "predicted": "grade",
+        "score": 0.5736931751608209
+      }
+    ]
+  },
+  "rssMB": 195.91796875
+}

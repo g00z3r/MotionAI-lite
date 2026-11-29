@@ -1,0 +1,13 @@
+# Assistant evaluation
+
+Run `npm run eval:nlp` for component comparison and `npm run eval:local` for raw compatibility-router outputs. `npm test` includes the service-backed behavior corpus in `behavior.json`, action-boundary tests, isolated HTTP checks and preserved academic regressions.
+
+`corpus.json` separates 24 development examples from 16 held-out phrasings across six intent families, plus four dates and three named-person probes. The requested challenging phrases are deliberately included. This small authored diagnostic is not a representative student population or a blind production benchmark. Similarities between related train/test intents remain; expand by independent scenario families in Pass 2. Do not tune these examples and then describe them as unseen.
+
+`compare.mjs` trains a wink Naive Bayes classifier on development text only, compares nearest fuzzy examples and nearest MiniLM embeddings, and records actual predictions. It separately probes Chrono dates, Compromise people and wink entities/negation. `results.json` records outputs, timing, CPU/runtime and end-of-process RSS. Classification is not action authorization: “grade” for “bombed my midterm” identifies a topic, not a numeric grade. “clarify” includes uncertain, corrective and incomplete requests. No candidate here resolves dialogue or calendar entities by itself.
+
+`local-baseline.json` records raw router output against the actual seeded context; it does not invoke services and cannot measure writes or controller guards. `behavior.json` is a separate supported-behavior regression corpus (not a held-out benchmark). Its tests call the real controller and services, compare shared-state outcomes, confirm proposed actions and assert zero academic writes for explicit uncertainty, negation, hypotheticals and unmatched named events. Existing dialogue tests measure actual multi-turn completion and staleness/history protections.
+
+`pdf-probe.json` records the installed parser's real page-wise text and table output on a synthetic prose syllabus. It found readable text and no tables, as expected for that fixture. This establishes API compatibility, not table-recognition accuracy. Rich document understanding needs the Pass 3 corpus.
+
+The first `eval:nlp` run downloads `Xenova/all-MiniLM-L6-v2` quantized ONNX assets (about 23.7 MB cached files) into ignored `data/evaluation-models`. Only non-generative feature extraction runs. The app does not import the evaluation runtime. Model weights/caches and student text are not committed; use only authored examples here. See [Pass 1 results](../docs/PASS1_RESULTS.md) for measurements, selected direction, licenses and limits.

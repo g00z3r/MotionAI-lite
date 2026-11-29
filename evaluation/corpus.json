@@ -1,0 +1,30 @@
+{
+ "train": {
+  "cancel": ["Cancel the appointment", "Remove my meeting", "The dentist visit is cancelled", "Drop the event from my calendar"],
+  "add": ["I have a meeting tomorrow", "Book time for a party", "Add a work shift", "Put a commitment on Friday"],
+  "query": ["What is on my calendar", "Show my schedule", "Am I working tomorrow", "When is my next meeting"],
+  "grade": ["I got 60 percent on the exam", "Record my assessment score", "My midterm mark was 85", "I failed my math test"],
+  "goal": ["Reduce my weekly study target", "Five hours is too much", "Change my study goal", "Can I study on weekends instead"],
+  "clarify": ["Which one", "The other event", "I am overwhelmed", "Not sure about this"]
+ },
+ "heldOut": [
+  ["My meeting with Rob on Tuesday is cancelled.","cancel"],
+  ["Rob cancelled on me.","cancel"],
+  ["I'm going to a party Friday night.","add"],
+  ["I don't have work tomorrow anymore.","cancel"],
+  ["I might have work tomorrow.","clarify"],
+  ["Do I have work tomorrow?","query"],
+  ["I absolutely bombed my math midterm.","grade"],
+  ["Yeah no, this five hours a week thing isn't gonna work.","goal"],
+  ["Can we just do weekends?","goal"],
+  ["I'm drowning in schoolwork.","clarify"],
+  ["Nah, the other one.","clarify"],
+  ["Actually don't cancel it.","clarify"],
+  ["Could you clear that dentist visit?","cancel"],
+  ["What's coming up on Thursday?","query"],
+  ["I'll be at soccer training Saturday.","add"],
+  ["My physics quiz came back at 72 percent.","grade"]
+ ],
+ "dates": [["tomorrow","2026-10-20"],["this Friday","2026-10-23"],["in two weeks","2026-11-02"],["November 8, 2026","2026-11-08"]],
+ "entities": [["Meet Robert on Tuesday","Robert"],["Lunch with Anthony tomorrow","Anthony"],["Visit Professor Singh on Friday","Singh"]]
+}

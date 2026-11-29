@@ -7,16 +7,14 @@ import { schemas } from './core/validation';
 import { ServiceError } from './core/errors';
 import { createSeed } from './core/seed';
 import { handleVoiceCommand, voiceCommandInput } from './features/accountability/assistant';
-import { ToolError } from './features/accountability/voiceos/tools';
-import { syllabusBridge } from './features/accountability/voiceos/syllabusBridge';
+import { ToolError } from './features/accountability/conversation/actions';
 import type { ServiceName } from '../shared/services';
 
 const store = await openStore();
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
-app.use('/api/voice/syllabus', syllabusBridge(store));
-app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', voice: 'mcp' }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', assistant: 'local' }));
 app.post('/api/services/:name', async (req, res, next) => {
   try {
     const name = req.params.name as ServiceName;

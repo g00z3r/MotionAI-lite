@@ -1,0 +1,126 @@
+# Implementation roadmap
+
+Last updated: November 29, 2026. Product authority: [VISION.md](VISION.md). Current behavior: [CONTRACTS.md](CONTRACTS.md). Repository evidence, risks and researched candidates: [audit](docs/REPOSITORY_AUDIT.md).
+
+This roadmap replaces independent A/B/C assignments. Work through integrated passes, each ending with a runnable demonstration. Check an item only when its acceptance criteria have evidence; record limitations beside the result. Later passes are planned, not implemented or authorized by the Pass 0 documentation work.
+
+| Pass | Outcome | Status |
+|---|---|---|
+| 0 | Repository audit and durable development direction | Complete; evidence below |
+| 1 | Remove obsolete providers/transports, preserve workflows, evaluate NLP | Implemented; verification and limits in Pass 1 results |
+| 2 | Natural conversation, contextual dialogue and full action access | Planned |
+| 3 | Evidence-based syllabus interpretation and academic relationships | Planned |
+| 4 | Constructive resistance and proactive accountability | Planned |
+| 5 | Persistent personal learning and personalization | Planned |
+| 6 | Voice quality, character expression and visual cohesion | Planned |
+
+## Pass 0 — Establish the direction
+
+- [x] Inspect Git state and tracked application, transport, test, configuration and documentation surfaces. Baseline: clean `main` at `d1a933a`; local tracking ref `origin/main` matched. No remote fetch or history changes.
+- [x] Identify reusable systems and replacement boundaries; document risks, migrations and dependency candidates in the audit.
+- [x] Establish VISION.md, practical AGENTS.md and this roadmap with acceptance criteria.
+- [x] Reconcile README/CONTRACTS; replace TASKS with a pointer; archive superseded instructions and mark handoffs historical.
+- [x] Establish baseline on Node 22.23.4 / npm 10.9.9: build passed; 31/31 tests passed; adaptation smoke passed, including isolated HTTP check-in → rejected unapproved major change → approved application → refreshed context. See audit for environment details and unverified paths.
+- [x] Leave runtime code, package manifests, lockfile and student data unchanged. No later-pass implementation.
+
+## Pass 1 — Architectural reset and language evaluation
+
+**Outcome:** the existing planner works without generative providers or VoiceOS. Reusable actions and local conversation survive behind ordinary application boundaries. Language technology is selected from measured results, not installed speculatively.
+
+### Ordered work and acceptance criteria
+
+- [x] **P1.1 Capture behavior and isolate preservation fixtures.** Inventory the 23 application services, active assistant actions, manual controls and legacy-only behavior. Record the intended fate of each. Use synthetic/copied v1/v2 databases and uploads to verify preservation, never the student's live database. Keep existing positive scenarios and add meaningful boundary cases for malformed confirmations, concurrent turns and semester changes before changing the relevant code.
+- [x] **P1.2 Separate application actions from VoiceOS.** Move reusable resolution, validation, action execution and proposal handling out of `voiceos/tools.ts`; keep one service-backed action path. Split the active assistant only along concrete responsibilities (interpretation, conversation state, execution, response construction). Resolve the test-only `browserConversation.ts` and unmounted `VoicePanel.tsx` duplication. Acceptance: preserved actions use the same Store and scheduler; no runtime manifest read or VoiceOS payload is needed for the browser assistant; moved behavior has equivalent coverage.
+- [x] **P1.3 Repair the active action boundary.** Validate all action arguments, including nested check-in reports and commitment edits, before direct service calls. Retain a server-side pending action bound to conversation, semester and relevant revision when confirmation is required; reject altered, expired or replayed confirmations. Serialize turns per conversation, bound inactive memory and handle restart/semester changes explicitly. Acceptance: invalid or concurrent requests cannot create unintended/duplicate academic writes; a stale approval regenerates a proposal for a fresh decision. Preserve the current major-change gate during this pass.
+- [x] **P1.4 Remove generative and VoiceOS paths deliberately.** Remove OpenAI/Gemini routing and syllabus calls, provider prompts/configuration/modes, VoiceOS manifests/transports/bridge, launch-script assumptions and MCP dependency when no remaining runtime consumer needs it. Replace transport-specific tests with relevant action/HTTP tests before retiring obsolete ones. Acceptance: setup, build and supported application flows need no provider keys or VoiceOS process; no runtime call to a generative endpoint or stale VoiceOS import instruction remains. Historical documents may retain references explicitly as history.
+- [x] **P1.5 Preserve a useful local syllabus workflow.** Keep PDF validation/text extraction, document storage, editable fields and explicit save. Replace the VoiceOS waiting flow with local extracted-text review and manual entry of course/assessment details. Unknown fields stay blank. Update `SyllabusResult.source` and associated contracts to describe the actual local result. Acceptance: a student can upload a text PDF, inspect it, enter/correct details, save once and generate a plan without external interpretation. Do not claim full automatic extraction; that is Pass 3. Retries must not duplicate already-saved records, and partial success must be visible.
+- [x] **P1.6 Evaluate language candidates.** Compare existing local behavior with Chrono plus at least one lightweight NLP/classifier approach and one non-generative embedding approach from the audit shortlist. Use an evaluation-only experiment, not a second production assistant. Measure held-out intent/entity correctness, clarification behavior, multi-turn success, unintended mutations, latency, RAM and model/download size on the documented Windows/Node baseline. Test negation, slang, source/destination times, ambiguous names and out-of-domain input. Record exact versions/models, licenses, CPU/browser compatibility, measurements and a justified selection or rejection. No unmeasured claim of production readiness.
+- [x] **P1.7 Close the reset with a working demo.** Run build, application tests and adaptation smoke; exercise the rendered manual and typed paths with isolated data: create/select semester → course/assessment/preferences → generate/approve → report partial or missed work → approve recovery → reload. Check browser speech fallback behavior where available and state what was not verified. Update README, CONTRACTS and this progress record.
+
+Pass 1 must retain the calendar, current character and dragging, semester isolation, manual editing/documents, study reports, check-ins, briefings, goals/grades/availability/commitments, planning and approval protections. Existing local commands are a temporary compatibility layer, not the final comprehension architecture. Full manual/conversational parity is a Pass 2 requirement; record existing gaps rather than pretending they are preserved features.
+
+**Boundaries:** no scheduler rewrite, broad UI redesign, new hosting/service infrastructure, comprehensive syllabus classifier, long-term personal-memory system, coaching overhaul or speech-model integration. Fix contract discrepancies needed by touched paths, including timed assessment input typing. Preserve unrelated limitations in the audit instead of expanding this pass indefinitely.
+
+**Exit evidence:** updated capability inventory, no-provider execution check, preservation/restart results, test results, rendered demo outcome and language evaluation decision. If a candidate is unsuitable, reject it with measurements and choose the next workable approach; do not weaken correctness to satisfy a dependency preference.
+
+### Pass 1 completion record
+
+Implemented the architectural reset, provider/transport removal, local PDF text/manual review, shared-input validation, serialized bounded conversations and server-bound confirmations. All 23 services and existing academic data structures remain; no migration/reset was needed. The detailed implementation, dependency comparison and capability disposition are in [PASS1_RESULTS.md](docs/PASS1_RESULTS.md).
+
+Build, 42/42 tests and adaptation smoke pass. Browser checks verified typed commitment/approval, local PDF upload/edit/exclude/save/reload, and new semester → manual course/assessment → preferences/availability → generation/approval → partial/missed check-in → approved recovery → reload. Switching back to Fall verified term isolation; Daily/Monthly/Weekly views rendered. Live microphone was not exercised; speech-listener regressions pass.
+
+The practical comparison measured MiniLM retrieval at 12/16 held-out intent families versus 10/16 for Naive Bayes and fuzzy matching; all four Chrono date probes passed. Full raw outputs are committed under evaluation. Compromise recognized three tested people; wink lite recognized dates but missed those people. The selected Pass 2 direction combines semantic retrieval, Chrono, Compromise and bounded record matching with explicit context/negation/uncertainty handling. Candidate scores alone never authorize writes.
+
+## Pass 2 — Natural language, dialogue and action coverage
+
+**Outcome:** students can use varied language to complete application tasks without a command vocabulary.
+
+- [ ] Integrate the selected NLP, entity/date parsing and semantic/classification components with confidence-aware interpretation and grounded replies. Explicitly handle negation, uncertainty, hypotheticals and dissatisfaction; intent similarity alone must not authorize a write.
+- [ ] Implement chainable dialogue for missing information, record references, candidate selection, “the other one,” corrections, topic interruption/resumption and multiple related requests. Persist useful conversation state through the shared persistence boundary with expiry and restart behavior. Keep this separate from the richer personal-memory work in Pass 5.
+- [ ] Establish a capability matrix mapping every manual operation to a conversational action and shared service. Cover courses/assessments, semester lifecycle, profile, documents/import review, commitments, availability, grades, goals, logs/check-ins, briefings/progress and schedule operations. Add focused services for missing domain operations rather than controller-specific whole-state edits.
+- [ ] Implement the VISION action policy: direct execution for clear reversible requests, clarification for ambiguity, confirmation for consequential effects, explicit outcome feedback and revision-aware undo. Provide a true hypothetical simulation that leaves persisted state and revision unchanged; the current persisted `previewScheduleChanges` is not that API.
+- [ ] Replace scheduling instructions hidden inside `reason` strings with validated structured intent shared by all callers. Preserve one allocator and honest capacity reporting. Compound actions need explicit transaction or partial-result semantics and safe retries.
+
+**Acceptance:** the meeting/correction and five-hours/week/weekend conversations in VISION pass with unseen paraphrases; “don't cancel,” hypothetical moves and uncertain references make no unintended writes. Manual and conversation operations produce equivalent domain outcomes. Undo preserves intervening changes and history. Restart and semester-switch tests retain or invalidate context appropriately. Every capability-matrix row has an executable scenario. Preserve build, scheduler and check-in baselines.
+
+**Demo:** identify an ambiguous meeting, correct the selection, cancel it, undo it; investigate an unsustainable goal and apply an offered weekend alternative; run a hypothetical change without mutation. Advanced risk negotiation remains Pass 4.
+
+## Pass 3 — Syllabus interpretation and academic knowledge
+
+**Outcome:** a local, evidence-based import turns syllabus information into reviewed academic records.
+
+- [ ] Evaluate the installed PDF parser's layout/table facilities and PDF.js text positions before adopting alternatives. Build a varied, legally usable fixture set: prose, tables, multiple columns, different terms/sections, ambiguous dates, aggregate weights, exceptions and image-only documents. Decide whether OCR is warranted; until supported, explain the limitation and preserve manual entry.
+- [ ] Extract the fields and academic categories in VISION with source page/span or table evidence and uncertainty. Separate revision/example dates from academic dates. Measure field-level precision/recall and false assessment detection on held-out documents, including missing-field behavior.
+- [ ] Extend shared records with instructors, recurring lectures/tutorials/labs, optional office hours, tasks and exceptions as needed. Define recurrence expansion, timezone/DST handling, term boundaries, stable occurrence IDs and edited occurrences. Add versioned migrations and restart tests.
+- [ ] Guide upload, correction, inclusion/exclusion and confirmation through manual and conversational interfaces. Preserve unknown dates/weights, distinguish category totals, and make retry/import duplication handling explicit.
+
+**Acceptance:** no invented dates, years or grading weights in the fixture suite; every extracted fact is traceable; uncertainty is reviewable. Reimport/retry does not duplicate saved work. Office hours consume no capacity until chosen; choosing attendance checks availability and can propose preparation through the shared scheduler. Scanned/unsupported inputs fail usefully. Old semesters, logs, documents and IDs survive migration.
+
+**Demo:** import a syllabus with table-based assessments, TBA final, recurring labs and office hours; resolve ambiguity, save, plan and choose an office-hour visit.
+
+## Pass 4 — Constructive resistance and proactive accountability
+
+**Outcome:** Mr. Motion helps students make informed academic decisions and closes the Plan → Act → Reflect → Adapt loop.
+
+- [ ] Define explainable risk from deadlines/weights, preparation/adherence, performance versus goals, recovery capacity, available time, repeated postponement, difficulty and confidence. Expose missing evidence and uncertainty; do not equate an unrecorded grade with proven failure.
+- [ ] Add the minimum durable facts needed to distinguish planned, partial/completed, missed, postponed and unreported work and to count postponements. Do not defer this evidence requirement to Pass 5 or infer it from prose proposal reasons.
+- [ ] Negotiate feasible alternatives proportionately; recognize illness/rest/responsibilities and challenge impossible goals. Honor an informed final refusal and accurately show remaining risk.
+- [ ] Deliver morning priorities, evening reporting and weekly reflection using shared state. Add timing, quiet/dismissal controls and deduplication without introducing a background service unless demonstrated necessary. Recognize improvement and success.
+
+**Acceptance:** scenario pairs show different responses for an easy move, repeated avoidance, imminent high-weight exam, legitimate rest and an impossible target. Final informed cancellation is respected. Event end never creates completion or missed-work facts automatically. Weekly reflections cite actual records; proactive prompts respect timing and dismissal across reloads. Shared-state tests verify reports, negotiation and adaptation.
+
+**Demo:** negotiate a shorter calculus session, accept a final cancellation with an honest recovery plan, then perform an evening check-in and a weekly reflection.
+
+## Pass 5 — Persistent personal learning
+
+**Outcome:** interpretation and scheduling improve for the individual student, with inspectable knowledge.
+
+- [ ] Persist explicit preferences, vocabulary/aliases, strengths/weaknesses, favored durations/times, recurring commitments, corrections and suggestion outcomes. Reuse conversation and accountability facts from earlier passes.
+- [ ] Distinguish explicit statements from inferred patterns with provenance, scope, uncertainty and applicable expiry. Use repeated observations to propose a preference; do not silently enforce an inference.
+- [ ] Build “What Mr. Motion knows about you” with inspect/edit/delete and clear effects on interpretation and scheduling. Support corrections and conflicts without losing original academic history.
+
+**Acceptance:** “the boys,” “no study after work” and morning-math preferences survive restart and affect appropriate future requests. Repeated Friday postponement produces an explainable suggestion; a rejected suggestion does not become a restriction. Editing/removing knowledge changes subsequent behavior and derived caches; deleting knowledge leaves academic logs intact. Migrations preserve prior data and semester scope.
+
+**Demo:** teach an alias/preference, observe its use, correct it and remove it from the knowledge interface.
+
+## Pass 6 — Voice, personality and visual cohesion
+
+**Outcome:** the existing character communicates naturally and accessibly, with expression grounded in real events.
+
+- [ ] Compare Kokoro, Piper and any stronger suitable local alternative on actual dialogue, names/numbers, intelligibility, expression, first-audio latency, RAM/download size, Windows packaging and licenses. Evaluate speech recognition with typed parity. Keep reasoning independent of speech technology.
+- [ ] Implement acceptable local natural speech, or an original expressive syllable/chirp voice synchronized with readable dialogue if speech quality is insufficient. Offer both modes when useful; support mute, interruption, replay and denied/unavailable audio.
+- [ ] Tie expressions to meaningful events, not generic mutations. Preserve the recognizable character and draggable placement; improve keyboard access, readable conversation, responsive layout and reduced motion.
+
+**Acceptance:** spoken and typed versions of the same requests produce equivalent actions; no voice path owns scheduling state. Audio failure preserves the full typed experience. Listening/speaking/concern/success states correspond to actual activity, and interrupted speech stops promptly. Record comparative listening and device results rather than asserting quality from a model name.
+
+**Demo:** a complete spoken briefing → interrupted request → clarified action → evening reflection, followed by the same workflow with audio disabled.
+
+## Regression and progress discipline
+
+For each pass, record completed criteria, changed contracts/migrations, checks and demonstrations, known failures and the next concrete task here. No separate task bureaucracy is needed.
+
+Grow scenario fixtures containing initial context/date/timezone, conversation turns, expected interpretation or clarification, expected service effects and prohibited mutations. Include informal and indirect language, profanity, spelling/transcription errors, negation, corrections, conflicting records, ambiguous times, DST, topic shifts, multi-action requests and unsupported requests. Split evaluation by scenario/paraphrase family so near-duplicate training sentences do not inflate results.
+
+Report action/entity correctness, clarification precision, completed multi-turn tasks and unintended mutations separately. Track latency and memory on named hardware. Pass 1 sets and records numerical comprehension targets after measuring the baseline and before choosing the winning approach; do not invent an accuracy claim now. For explicit negative/ambiguous/hypothetical safety scenarios, require zero unintended academic writes. When retiring legacy tests, retain the useful domain assertion or explain why the behavior is deliberately replaced.
+
+Next task: begin Pass 2 with the measured semantic retrieval/date/entity approach and an independent language corpus. See [Pass 1 results](docs/PASS1_RESULTS.md) for evidence, current limits and the recommended implementation order.

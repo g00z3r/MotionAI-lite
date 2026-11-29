@@ -1,4 +1,3 @@
-// Developer C owns this file. Scheduling stays in B's academic services.
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
 import type { DailyBriefing, StudentContext, StudyLog, StudyReport } from '../../../shared/types';

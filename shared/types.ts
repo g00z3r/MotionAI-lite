@@ -23,7 +23,7 @@ export interface CheckInResult { checkIn: DailyCheckIn; proposal: ScheduleChange
 export interface SyllabusImport { filename: string; pdfBase64: string }
 export interface SyllabusDraft { courseName: string | null; courseCode: string | null; assessments: { title: string; dueDate: LocalDate | null; weightPercent: number | null }[]; warnings: string[] }
 // Preview only. Legacy assessments contains complete rows; draft retains incomplete rows for review.
-export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'mock' | 'ai'; warnings: string[]; draft?: SyllabusDraft }
+export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft }
 export interface Semester { id: string; label: string; start: LocalDate; end: LocalDate }
 export interface CourseDocument { id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp }
 export interface WorkspaceContext { semester: Semester; documents: CourseDocument[] }

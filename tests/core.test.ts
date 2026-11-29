@@ -34,7 +34,7 @@ test('check-in persists, approval protects history, and stale proposals cannot a
     assert.deepEqual(store.read(),snapshot,'failed compound check-in rolls back');
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
-test('all fourteen contracts are wired and callable; inputs reject invalid values', async () => {
+test('all 23 contracts are wired and callable; inputs reject invalid values', async () => {
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
@@ -45,10 +45,7 @@ test('all fourteen contracts are wired and callable; inputs reject invalid value
     assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);
     assert.equal((await services.getAcademicProgress({})).completedMinutes,180);
     assert.equal((await services.getDailyBriefing({date:context.today})).plannedMinutes,180);
-    const previousKey=process.env.OPENAI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
-    try { await assert.rejects(services.importSyllabus({filename:'sample.pdf',pdfBase64:'JVBERi0='}), /OPENAI_API_KEY/); }
-    finally { if(previousKey!==undefined)process.env.OPENAI_API_KEY=previousKey; }
+    await assert.rejects(services.importSyllabus({filename:'sample.pdf',pdfBase64:'JVBERi0='}), /PDF|valid/i);
     await services.updateStudentProfile({patch:{preferredSessionMinutes:30}});
     await services.updateAvailability({availability:context.availability});
     assert.equal((await services.recordGrade({assessmentId:'quiz-calculus',gradePercent:88})).gradePercent,88);
@@ -193,7 +190,7 @@ test('semester range uses the shared allocator and regeneration adds no duplicat
     assert.equal(again.changes.length,0);assert.equal(again.severity,'minor');
     await services.applyScheduleChanges({proposalId:again.id,approved:false});
     const reduced=await services.updateAvailability({availability:[]});assert.equal(reduced.length,0);
-    const voice=await services.previewScheduleChanges({reason:'VoiceOS: availability changed'});
+    const voice=await services.previewScheduleChanges({reason:'Availability changed'});
     assert.ok(voice.unscheduledMinutes>0);assert.equal(voice.severity,'major');
     await services.applyScheduleChanges({proposalId:voice.id,approved:true});
     assert.equal(store.read().sessions.filter(x=>x.status==='planned' && x.date>=store.read().today).length,0);

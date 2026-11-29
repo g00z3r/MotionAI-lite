@@ -1,0 +1,93 @@
+{
+  "ms": 10.839699999999993,
+  "rows": [
+    {
+      "text": "My meeting with Rob on Tuesday is cancelled.",
+      "expected": "cancel",
+      "result": {
+        "conversational": "I couldn't find a matching commitment to cancel. Your current commitments are: Research seminar (2026-10-20), Campus café shift (2026-10-21)."
+      }
+    },
+    {
+      "text": "Rob cancelled on me.",
+      "expected": "cancel",
+      "result": {
+        "conversational": "I couldn't find a matching commitment to cancel. Your current commitments are: Research seminar (2026-10-20), Campus café shift (2026-10-21)."
+      }
+    },
+    {
+      "text": "I'm going to a party Friday night.",
+      "expected": "add",
+      "result": {
+        "conversational": "Sounds good — what time would you like me to protect for \"Party\" Friday (for example, \"6 PM to 10 PM\" or \"all day\") so I can reorganize your study sessions around it?"
+      }
+    },
+    {
+      "text": "I don't have work tomorrow anymore.",
+      "expected": "cancel",
+      "result": null
+    },
+    {
+      "text": "I might have work tomorrow.",
+      "expected": "clarify",
+      "result": null
+    },
+    {
+      "text": "Do I have work tomorrow?",
+      "expected": "query",
+      "result": null
+    },
+    {
+      "text": "I absolutely bombed my math midterm.",
+      "expected": "grade",
+      "result": null
+    },
+    {
+      "text": "Yeah no, this five hours a week thing isn't gonna work.",
+      "expected": "goal",
+      "result": null
+    },
+    {
+      "text": "Can we just do weekends?",
+      "expected": "goal",
+      "result": null
+    },
+    {
+      "text": "I'm drowning in schoolwork.",
+      "expected": "clarify",
+      "result": null
+    },
+    {
+      "text": "Nah, the other one.",
+      "expected": "clarify",
+      "result": null
+    },
+    {
+      "text": "Actually don't cancel it.",
+      "expected": "clarify",
+      "result": {
+        "conversational": "I couldn't find a matching commitment to cancel. Your current commitments are: Research seminar (2026-10-20), Campus café shift (2026-10-21)."
+      }
+    },
+    {
+      "text": "Could you clear that dentist visit?",
+      "expected": "cancel",
+      "result": null
+    },
+    {
+      "text": "What's coming up on Thursday?",
+      "expected": "query",
+      "result": null
+    },
+    {
+      "text": "I'll be at soccer training Saturday.",
+      "expected": "add",
+      "result": null
+    },
+    {
+      "text": "My physics quiz came back at 72 percent.",
+      "expected": "grade",
+      "result": null
+    }
+  ]
+}

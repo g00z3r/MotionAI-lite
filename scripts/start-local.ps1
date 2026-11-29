@@ -21,7 +21,7 @@ if (Test-Path -LiteralPath $registry) {
         }
     }
 }
-foreach ($port in 3001,3002,5173) {
+foreach ($port in 3001,5173) {
     $socket = New-Object System.Net.Sockets.TcpClient
     try { $socket.Connect('127.0.0.1',$port); throw "Port $port is already in use. Stop its existing MotionAI process before launching; no second API writer was started." }
     catch [System.Net.Sockets.SocketException] { }
@@ -31,14 +31,13 @@ $processes = @()
 try {
     foreach ($spec in @(
         @{name='api'; arguments='--import tsx server/index.ts'},
-        @{name='mcp'; arguments='--import tsx server/features/accountability/voiceos/httpServer.ts'},
         @{name='web'; arguments='node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort'}
     )) {
         $process = Start-Process -FilePath $nodePath -ArgumentList $spec.arguments -WorkingDirectory $repo -WindowStyle Hidden -PassThru -RedirectStandardOutput "data/$($spec.name).stdout.log" -RedirectStandardError "data/$($spec.name).stderr.log"
         $processes += @{id=$process.Id; started=$process.StartTime.ToUniversalTime().ToString('o'); name=$spec.name}
     }
     ConvertTo-Json -InputObject @($processes) | Set-Content -LiteralPath $registry
-    Write-Host 'MotionAI: http://127.0.0.1:5173 | API: http://127.0.0.1:3001 | VoiceOS MCP: http://127.0.0.1:3002/mcp'
+    Write-Host 'MotionAI: http://127.0.0.1:5173 | API: http://127.0.0.1:3001'
     Write-Host 'Run this script again to restart these processes. Logs: data/*.log'
 } catch {
     foreach ($entry in $processes) { Stop-Process -Id $entry.id -ErrorAction SilentlyContinue }

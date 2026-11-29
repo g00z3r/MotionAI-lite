@@ -1,4 +1,3 @@
-// Developer B owns this file. Replace fixture algorithms without changing shared signatures.
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
 import type { ScheduleChangeProposal, StudentContext, StudySession, ScheduleChange } from '../../../shared/types';

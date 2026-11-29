@@ -1,0 +1,34 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {performance} from 'node:perf_hooks';
+import os from 'node:os';
+import nlp from 'compromise';
+import winkNLP from 'wink-nlp';
+import model from 'wink-eng-lite-web-model';
+import Classifier from 'wink-naive-bayes-text-classifier';
+import {parse} from 'chrono-node';
+import {fuzzy} from 'fast-fuzzy';
+import {pipeline,env} from '@huggingface/transformers';
+const corpus=JSON.parse(await readFile(new URL('./corpus.json',import.meta.url),'utf8'));
+const wink=winkNLP(model), its=wink.its;
+const prep=text=>{const out=[];wink.readDoc(text).tokens().filter(t=>t.out(its.type)==='word').each(t=>out.push((t.out(its.negationFlag)?'!':'')+t.out(its.stem)));return out;};
+const classifier=Classifier();classifier.definePrepTasks([prep]);classifier.defineConfig({considerOnlyPresence:true,smoothingFactor:0.5});
+for(const [label,texts] of Object.entries(corpus.train))for(const text of texts)classifier.learn(text,label);
+classifier.consolidate();
+const measure=(fn)=>{const start=performance.now();const rows=corpus.heldOut.map(([text,expected])=>({text,expected,predicted:fn(text)}));return {correct:rows.filter(r=>r.expected===r.predicted).length,total:rows.length,ms:performance.now()-start,rows};};
+const report={runtime:process.version,cpu:os.cpus()[0].model,platform:process.platform,targets:'Diagnostic only: compare intent accuracy; zero unintended writes in action regression. No production accuracy target inferred from this small corpus.',naiveBayes:measure(t=>classifier.predict(t)),fuzzy:measure(t=>Object.entries(corpus.train).map(([label,texts])=>({label,score:Math.max(...texts.map(x=>fuzzy(t,x)))})).sort((a,b)=>b.score-a.score)[0].label)};
+report.dates=corpus.dates.map(([text,expected])=>{const r=parse(text,{instant:new Date('2026-10-19T16:00:00Z'),timezone:-240},{forwardDate:true})[0];const c=r?.start;return {text,expected,actual:c?`${c.get('year')}-${String(c.get('month')).padStart(2,'0')}-${String(c.get('day')).padStart(2,'0')}`:null};});
+report.entities=corpus.entities.map(([text,expected])=>({text,expected,compromise:nlp(text).people().out('array'),wink:wink.readDoc(text).entities().out()}));
+report.negation=corpus.heldOut.filter(([t])=>/don't|might|not /.test(t)).map(([text])=>({text,winkTokens:prep(text),compromise:nlp(text).verbs().json()}));
+await mkdir('data/evaluation-models',{recursive:true});env.cacheDir='data/evaluation-models';
+const start=performance.now();
+try{
+ const embed=await pipeline('feature-extraction','Xenova/all-MiniLM-L6-v2',{dtype:'q8'});
+ report.embeddingLoadMs=performance.now()-start;
+ const training=Object.entries(corpus.train).flatMap(([label,texts])=>texts.map(text=>({label,text})));
+ const trainVec=(await embed(training.map(x=>x.text),{pooling:'mean',normalize:true})).tolist();
+ const t0=performance.now();const testVec=(await embed(corpus.heldOut.map(x=>x[0]),{pooling:'mean',normalize:true})).tolist();
+ const rows=testVec.map((v,i)=>{const scores=trainVec.map((w,j)=>({label:training[j].label,score:v.reduce((n,x,k)=>n+x*w[k],0)})).sort((a,b)=>b.score-a.score);return {text:corpus.heldOut[i][0],expected:corpus.heldOut[i][1],predicted:scores[0].label,score:scores[0].score};});
+ report.embedding={correct:rows.filter(x=>x.expected===x.predicted).length,total:rows.length,ms:performance.now()-t0,rows};
+}catch(e){report.embeddingError=String(e);}
+report.rssMB=process.memoryUsage().rss/1024/1024;
+await writeFile('evaluation/results.json',JSON.stringify(report,null,2));console.log(JSON.stringify({...report,naiveBayes:{...report.naiveBayes,rows:undefined},fuzzy:{...report.fuzzy,rows:undefined},embedding:report.embedding?{...report.embedding,rows:undefined}:undefined,negation:undefined,entities:undefined},null,2));

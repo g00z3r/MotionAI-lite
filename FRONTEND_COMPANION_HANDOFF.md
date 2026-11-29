@@ -1,3 +1,5 @@
+> Historical handoff — retained for provenance. This is not current development guidance. Product direction and active work are in [VISION.md](VISION.md) and [ROADMAP.md](ROADMAP.md); implemented behavior is in [CONTRACTS.md](CONTRACTS.md). Ownership assignments, setup claims and verification counts below describe their original handoff, not the current baseline.
+
 # Companion frontend integration
 
 The frontend now consumes Developer C's published assistant from `41500f6`, including `sendVoiceCommand`, the HTTP command endpoint, its server-side pending-action confirmations and all 13 MCP tools. Those upstream files are integrated without replacing their conversational implementation. This working tree has not been committed or pushed.

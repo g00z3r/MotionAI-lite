@@ -1,3 +1,5 @@
+> Historical handoff — retained for provenance. This is not current development guidance. Product direction and active work are in [VISION.md](VISION.md) and [ROADMAP.md](ROADMAP.md); implemented behavior is in [CONTRACTS.md](CONTRACTS.md). Ownership assignments, setup claims and verification counts below describe their original handoff, not the current baseline.
+
 # VoiceOS + real engine handoff
 
 Integrated engine `9453741` and VoiceOS `54472af` on `codex/voice-engine-integration`.
