@@ -1,0 +1,35 @@
+{
+ "intents": [
+  ["The appointment fell through.","cancel"], ["Take the lunch event off my calendar.","cancel"],
+  ["I've got a club event on Monday.","add"], ["I'll be attending band practice on Friday.","add"],
+  ["Shift my dentist booking to next Tuesday.","move"], ["Extend the work event by thirty minutes.","move"],
+  ["Let me see what I've got on Wednesday.","query"], ["What's my agenda later this week?","query"],
+  ["My calculus midterm result was 77 percent.","grade"], ["I earned a mark of 81 in my physics quiz.","grade"],
+  ["I need a smaller weekly workload.","goal"], ["My grade target should be ninety percent.","goal"],
+  ["Register a chemistry class for me.","course"], ["Change the color of my biology course.","course"],
+  ["My paper deadline is the third of November.","assessment"], ["Enter a twenty-percent weighted lab report.","assessment"],
+  ["Start a new spring term.","semester"], ["Pick the autumn semester.","semester"],
+  ["Use forty-minute study blocks.","profile"], ["I'd rather learn in the afternoon.","profile"],
+  ["Let me read my syllabus file.","document"], ["Give my notes document a new title.","document"],
+  ["Wednesday evenings are unavailable for study.","availability"], ["I have free time on Saturdays from nine until eleven.","availability"],
+  ["I managed twenty-five minutes of calculus revision.","study"], ["I never got to my physics session today.","study"],
+  ["Time to reflect on today's studying.","checkin"], ["Can we do the end-of-day check-in?","checkin"],
+  ["Which subject needs my attention this morning?","briefing"], ["Help me decide my priorities for today.","briefing"],
+  ["How many study hours have I logged?","progress"], ["Let me see my learning statistics.","progress"],
+  ["Rework my academic timetable.","plan"], ["Make an updated study plan.","plan"],
+  ["I meant the other option.","clarify"], ["Wait, I am unsure which one.","clarify"],
+  ["Write a short story.","unsupported"], ["Order me a taxi.","unsupported"]
+ ],
+ "dates": [
+  ["Put it on Wednesday.",["2026-10-21"]], ["Move it from Tuesday to Friday.",["2026-10-20","2026-10-23"]],
+  ["It is due in two weeks.",["2026-11-02"]], ["The event is November 1, 2026.",["2026-11-01"]],
+  ["It was yesterday.",["2026-10-18"]], ["Next Monday please.",["2026-10-26"]],
+  ["From January 4, 2027 to April 30, 2027.",["2027-01-04","2027-04-30"]], ["Tomorrow at 2 pm.",["2026-10-20"]]
+ ],
+ "times": [
+  ["from 9 am to 11 am", "09:00", "11:00"], ["between 2 pm and 4:30 pm", "14:00", "16:30"],
+  ["from noon until 2 pm", "12:00", "14:00"], ["from 18:15 to 20:00", "18:15", "20:00"],
+  ["eight p.m. to ten p.m.", "20:00", "22:00"], ["from 11 pm until 1 am", "23:00", "01:00"]
+ ],
+ "courses": [["calclus","calculus"],["MATH201","calculus"],["psych","psych"],["physics","physics"],["data structures","cs"],["Cognitive Psychology","psych"]]
+}

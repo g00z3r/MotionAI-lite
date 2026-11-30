@@ -1,0 +1,491 @@
+{
+  "evaluatedAt": "2026-11-30T15:22:21.358Z",
+  "runtime": "v22.23.4",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "model": "MiniLM q8 local",
+  "intent": {
+    "correct": 30,
+    "total": 38
+  },
+  "dates": {
+    "correct": 8,
+    "total": 8
+  },
+  "times": {
+    "correct": 6,
+    "total": 6
+  },
+  "entities": {
+    "correct": 6,
+    "total": 6
+  },
+  "rows": {
+    "intents": [
+      {
+        "text": "The appointment fell through.",
+        "expected": "cancel",
+        "actual": "cancel",
+        "score": 0.6017939758882475,
+        "correct": true
+      },
+      {
+        "text": "Take the lunch event off my calendar.",
+        "expected": "cancel",
+        "actual": "query",
+        "score": 0.5943714970196727,
+        "correct": false
+      },
+      {
+        "text": "I've got a club event on Monday.",
+        "expected": "add",
+        "actual": "add",
+        "score": 0.575837948178461,
+        "correct": true
+      },
+      {
+        "text": "I'll be attending band practice on Friday.",
+        "expected": "add",
+        "actual": "add",
+        "score": 0.5235358758207913,
+        "correct": true
+      },
+      {
+        "text": "Shift my dentist booking to next Tuesday.",
+        "expected": "move",
+        "actual": "cancel",
+        "score": 0.6490383763355191,
+        "correct": false
+      },
+      {
+        "text": "Extend the work event by thirty minutes.",
+        "expected": "move",
+        "actual": "move",
+        "score": 0.48816035406789776,
+        "correct": true
+      },
+      {
+        "text": "Let me see what I've got on Wednesday.",
+        "expected": "query",
+        "actual": "query",
+        "score": 0.4689918143421084,
+        "correct": true
+      },
+      {
+        "text": "What's my agenda later this week?",
+        "expected": "query",
+        "actual": "query",
+        "score": 0.6375758963049846,
+        "correct": true
+      },
+      {
+        "text": "My calculus midterm result was 77 percent.",
+        "expected": "grade",
+        "actual": "study",
+        "score": 0.608745475416407,
+        "correct": false
+      },
+      {
+        "text": "I earned a mark of 81 in my physics quiz.",
+        "expected": "grade",
+        "actual": "study",
+        "score": 0.49775573867483736,
+        "correct": false
+      },
+      {
+        "text": "I need a smaller weekly workload.",
+        "expected": "goal",
+        "actual": "goal",
+        "score": 0.5007482720995068,
+        "correct": true
+      },
+      {
+        "text": "My grade target should be ninety percent.",
+        "expected": "goal",
+        "actual": "grade",
+        "score": 0.47866998561640084,
+        "correct": false
+      },
+      {
+        "text": "Register a chemistry class for me.",
+        "expected": "course",
+        "actual": "assessment",
+        "score": 0.6253679208540637,
+        "correct": false
+      },
+      {
+        "text": "Change the color of my biology course.",
+        "expected": "course",
+        "actual": "course",
+        "score": 0.49644337644135694,
+        "correct": true
+      },
+      {
+        "text": "My paper deadline is the third of November.",
+        "expected": "assessment",
+        "actual": "assessment",
+        "score": 0.44526227072243896,
+        "correct": true
+      },
+      {
+        "text": "Enter a twenty-percent weighted lab report.",
+        "expected": "assessment",
+        "actual": "assessment",
+        "score": 0.4522845571662707,
+        "correct": true
+      },
+      {
+        "text": "Start a new spring term.",
+        "expected": "semester",
+        "actual": "semester",
+        "score": 0.61467740143706,
+        "correct": true
+      },
+      {
+        "text": "Pick the autumn semester.",
+        "expected": "semester",
+        "actual": "semester",
+        "score": 0.6789457119007438,
+        "correct": true
+      },
+      {
+        "text": "Use forty-minute study blocks.",
+        "expected": "profile",
+        "actual": "profile",
+        "score": 0.6168868103998127,
+        "correct": true
+      },
+      {
+        "text": "I'd rather learn in the afternoon.",
+        "expected": "profile",
+        "actual": "profile",
+        "score": 0.530653897980705,
+        "correct": true
+      },
+      {
+        "text": "Let me read my syllabus file.",
+        "expected": "document",
+        "actual": "document",
+        "score": 0.6531621316079396,
+        "correct": true
+      },
+      {
+        "text": "Give my notes document a new title.",
+        "expected": "document",
+        "actual": "document",
+        "score": 0.5565019724485172,
+        "correct": true
+      },
+      {
+        "text": "Wednesday evenings are unavailable for study.",
+        "expected": "availability",
+        "actual": "availability",
+        "score": 0.6075911440136823,
+        "correct": true
+      },
+      {
+        "text": "I have free time on Saturdays from nine until eleven.",
+        "expected": "availability",
+        "actual": "availability",
+        "score": 0.6517930824602687,
+        "correct": true
+      },
+      {
+        "text": "I managed twenty-five minutes of calculus revision.",
+        "expected": "study",
+        "actual": "study",
+        "score": 0.7510649064967864,
+        "correct": true
+      },
+      {
+        "text": "I never got to my physics session today.",
+        "expected": "study",
+        "actual": "study",
+        "score": 0.7302637533544492,
+        "correct": true
+      },
+      {
+        "text": "Time to reflect on today's studying.",
+        "expected": "checkin",
+        "actual": "checkin",
+        "score": 0.656069325347681,
+        "correct": true
+      },
+      {
+        "text": "Can we do the end-of-day check-in?",
+        "expected": "checkin",
+        "actual": "checkin",
+        "score": 0.6167513221379948,
+        "correct": true
+      },
+      {
+        "text": "Which subject needs my attention this morning?",
+        "expected": "briefing",
+        "actual": "briefing",
+        "score": 0.5074656817625403,
+        "correct": true
+      },
+      {
+        "text": "Help me decide my priorities for today.",
+        "expected": "briefing",
+        "actual": "briefing",
+        "score": 0.5546762295674652,
+        "correct": true
+      },
+      {
+        "text": "How many study hours have I logged?",
+        "expected": "progress",
+        "actual": "study",
+        "score": 0.6647319419633854,
+        "correct": false
+      },
+      {
+        "text": "Let me see my learning statistics.",
+        "expected": "progress",
+        "actual": "progress",
+        "score": 0.6391312391521567,
+        "correct": true
+      },
+      {
+        "text": "Rework my academic timetable.",
+        "expected": "plan",
+        "actual": "plan",
+        "score": 0.6689131259951958,
+        "correct": true
+      },
+      {
+        "text": "Make an updated study plan.",
+        "expected": "plan",
+        "actual": "goal",
+        "score": 0.6416431958036887,
+        "correct": false
+      },
+      {
+        "text": "I meant the other option.",
+        "expected": "clarify",
+        "actual": "clarify",
+        "score": 0.4447925579433145,
+        "correct": true
+      },
+      {
+        "text": "Wait, I am unsure which one.",
+        "expected": "clarify",
+        "actual": "clarify",
+        "score": 0.46891994782327734,
+        "correct": true
+      },
+      {
+        "text": "Write a short story.",
+        "expected": "unsupported",
+        "actual": "unsupported",
+        "score": 0.4765394009539112,
+        "correct": true
+      },
+      {
+        "text": "Order me a taxi.",
+        "expected": "unsupported",
+        "actual": "unsupported",
+        "score": 0.4127566697548413,
+        "correct": true
+      }
+    ],
+    "dates": [
+      {
+        "text": "Put it on Wednesday.",
+        "expected": [
+          "2026-10-21"
+        ],
+        "actual": [
+          "2026-10-21"
+        ],
+        "correct": true
+      },
+      {
+        "text": "Move it from Tuesday to Friday.",
+        "expected": [
+          "2026-10-20",
+          "2026-10-23"
+        ],
+        "actual": [
+          "2026-10-20",
+          "2026-10-23"
+        ],
+        "correct": true
+      },
+      {
+        "text": "It is due in two weeks.",
+        "expected": [
+          "2026-11-02"
+        ],
+        "actual": [
+          "2026-11-02"
+        ],
+        "correct": true
+      },
+      {
+        "text": "The event is November 1, 2026.",
+        "expected": [
+          "2026-11-01"
+        ],
+        "actual": [
+          "2026-11-01"
+        ],
+        "correct": true
+      },
+      {
+        "text": "It was yesterday.",
+        "expected": [
+          "2026-10-18"
+        ],
+        "actual": [
+          "2026-10-18"
+        ],
+        "correct": true
+      },
+      {
+        "text": "Next Monday please.",
+        "expected": [
+          "2026-10-26"
+        ],
+        "actual": [
+          "2026-10-26"
+        ],
+        "correct": true
+      },
+      {
+        "text": "From January 4, 2027 to April 30, 2027.",
+        "expected": [
+          "2027-01-04",
+          "2027-04-30"
+        ],
+        "actual": [
+          "2027-01-04",
+          "2027-04-30"
+        ],
+        "correct": true
+      },
+      {
+        "text": "Tomorrow at 2 pm.",
+        "expected": [
+          "2026-10-20"
+        ],
+        "actual": [
+          "2026-10-20"
+        ],
+        "correct": true
+      }
+    ],
+    "times": [
+      {
+        "text": "from 9 am to 11 am",
+        "expected": {
+          "start": "09:00",
+          "end": "11:00"
+        },
+        "actual": {
+          "startTime": "09:00",
+          "endTime": "11:00"
+        },
+        "correct": true
+      },
+      {
+        "text": "between 2 pm and 4:30 pm",
+        "expected": {
+          "start": "14:00",
+          "end": "16:30"
+        },
+        "actual": {
+          "startTime": "14:00",
+          "endTime": "16:30"
+        },
+        "correct": true
+      },
+      {
+        "text": "from noon until 2 pm",
+        "expected": {
+          "start": "12:00",
+          "end": "14:00"
+        },
+        "actual": {
+          "startTime": "12:00",
+          "endTime": "14:00"
+        },
+        "correct": true
+      },
+      {
+        "text": "from 18:15 to 20:00",
+        "expected": {
+          "start": "18:15",
+          "end": "20:00"
+        },
+        "actual": {
+          "startTime": "18:15",
+          "endTime": "20:00"
+        },
+        "correct": true
+      },
+      {
+        "text": "eight p.m. to ten p.m.",
+        "expected": {
+          "start": "20:00",
+          "end": "22:00"
+        },
+        "actual": {
+          "startTime": "20:00",
+          "endTime": "22:00"
+        },
+        "correct": true
+      },
+      {
+        "text": "from 11 pm until 1 am",
+        "expected": {
+          "start": "23:00",
+          "end": "01:00"
+        },
+        "actual": {
+          "startTime": "23:00",
+          "endTime": "01:00",
+          "endNextDay": true
+        },
+        "correct": true
+      }
+    ],
+    "entities": [
+      {
+        "text": "calclus",
+        "expected": "calculus",
+        "actual": "calculus",
+        "correct": true
+      },
+      {
+        "text": "MATH201",
+        "expected": "calculus",
+        "actual": "calculus",
+        "correct": true
+      },
+      {
+        "text": "psych",
+        "expected": "psych",
+        "actual": "psych",
+        "correct": true
+      },
+      {
+        "text": "physics",
+        "expected": "physics",
+        "actual": "physics",
+        "correct": true
+      },
+      {
+        "text": "data structures",
+        "expected": "cs",
+        "actual": "cs",
+        "correct": true
+      },
+      {
+        "text": "Cognitive Psychology",
+        "expected": "psych",
+        "actual": "psych",
+        "correct": true
+      }
+    ]
+  }
+}

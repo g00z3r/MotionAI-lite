@@ -1,18 +1,18 @@
 import type { StudentContext,StudyReport } from '../../../../shared/types';
 import { buildMorningBriefing } from '../services';
 import { parseDays,parseTime,resolveAssessment,resolveCourse,resolveDate,type ScheduleSummary } from './actions';
-import { AssistantCard,ExtraAction } from './state';
+import { AssistantCard,ExtraAction,AssistantResponse } from './state';
 export function formatReadReply(toolName: string, data: Record<string, unknown>): string {
   if (typeof data.message === 'string' && data.message) return data.message;
   if (toolName === 'planner_overview') {
     const today = String(data.today ?? '');
     const weekday = String(data.weekday ?? '');
-    const courses = (data.courses as Array<{ name: string; code: string; currentGrade: number; targetGrade: number; confidence: number }>) ?? [];
+    const courses = (data.courses as Array<{ name: string; code: string; currentGrade: number; targetGrade: number; confidence: number;weeklyGoalMinutes?:number;studyDays?:string[] }>) ?? [];
     const todaySessions = (data.todaySessions as Array<{ course: string; title: string; durationMinutes: number; status: string }>) ?? [];
     const upcoming = ((data.assessments as Array<{ course: string; title: string; dueDate: string; upcoming: boolean }>) ?? []).filter(a => a.upcoming).slice(0, 3);
     const pending = ((data.pendingApprovals as Array<{ needsApproval: boolean }>) ?? []).filter(p => p.needsApproval);
     const courseLine = courses.length
-      ? courses.map(c => `${c.name} (${c.currentGrade}% / target ${c.targetGrade}%, confidence ${c.confidence}/5)`).join('; ')
+      ? courses.map(c => `${c.name} (${c.currentGrade}% / target ${c.targetGrade}%, confidence ${c.confidence}/5${c.weeklyGoalMinutes!==undefined?`, ${c.weeklyGoalMinutes} min/week`:''}${c.studyDays?`, study days ${c.studyDays.join(', ')||'none'}`:''})`).join('; ')
       : 'No courses added yet.';
     const plannedMin = todaySessions.filter(s => s.status === 'planned').reduce((n, s) => n + s.durationMinutes, 0);
     const nextLine = upcoming.length ? ` Next deadlines: ${upcoming.map(a => `${a.course} ${a.title} on ${a.dueDate}`).join(', ')}.` : '';
@@ -153,3 +153,5 @@ export function buildProposalCard(schedule?: ScheduleSummary): AssistantCard | u
 }
 
 // ---------- Natural-language parsing helpers ----------
+
+export const say=(reply:string,extra:Partial<AssistantResponse>={}):AssistantResponse=>({status:'done',mode:'local',mutated:false,reply,...extra});

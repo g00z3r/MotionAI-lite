@@ -7,8 +7,12 @@ import { openStore } from '../server/core/store';
 import { createServices } from '../server/core/services';
 import type { ApplicationServices } from '../shared/services';
 import { createTools, editAvailability, localTimestamp, parseDays, parseTime, resolveAssessment, resolveCourse, resolveDate } from '../server/features/accountability/conversation/actions';
-import { clearVoiceSession, handleVoiceCommand } from '../server/features/accountability/assistant';
+import { clearVoiceSession, handleVoiceCommand as dispatch } from '../server/features/accountability/assistant';
 import { timedBlocks } from '../src/features/academic-ui/calendarLayout';
+
+// These preservation scenarios explicitly request review; direct execution is covered in pass2.test.ts.
+const handleVoiceCommand: typeof dispatch = (services,input) => dispatch(services,'text' in input?{...input,text:'Review before saving: '+input.text}:input);
+
 
 
 async function makeTools() {
@@ -345,6 +349,7 @@ test('evening check-in automatically applies minor schedule proposals when B cla
     const ctx = await services.getStudentContext({});
     const args = { date: ctx.today, confidence: { calculus: 3 }, note: 'Quick check-in', reports: [{ sessionId: 'today-calculus', actualMinutes: 30, status: 'completed' }] };
     getSession(sid,ctx.semester.id).pending = {action:{tool:'submit_check_in',title:'Review',summary:'Review',args},revision:ctx.revision,expires:Date.now()+10000};
+    await services.saveConversation({id:sid,state:getSession(sid,ctx.semester.id) as unknown as Record<string,unknown>});
     const res = await handleVoiceCommand(minorServices, {confirm:{tool:'submit_check_in',args},sessionId:sid});
     assert.equal(appliedApprovedFlag, false);
     assert.equal(res.schedule?.status, 'applied');

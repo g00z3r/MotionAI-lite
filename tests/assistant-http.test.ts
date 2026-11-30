@@ -14,7 +14,7 @@ test('built app and single assistant HTTP boundary use isolated state, validate 
  const base=`http://127.0.0.1:${port}`;let ready=false;for(let i=0;i<60;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready);assert.match(await (await fetch(base)).text(),/root/);
  const call=async(path:string,body:unknown,expected=200)=>{const response=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result.data;};
  const before=await call('/api/services/getStudentContext',{});const sid=crypto.randomUUID();
- const prompt=await call('/api/voice/command',{text:'I got 65 percent on my calculus midterm',sessionId:sid});assert.equal(prompt.pendingAction.tool,'record_grade');
+ const prompt=await call('/api/voice/command',{text:'Review before saving: I got 65 percent on my calculus midterm',sessionId:sid});assert.equal(prompt.pendingAction.tool,'record_grade');
  await call('/api/voice/command',{confirm:{tool:prompt.pendingAction.tool,args:{...prompt.pendingAction.args,gradePercent:-20}},sessionId:sid},400);
  const done=await call('/api/voice/command',{confirm:{tool:prompt.pendingAction.tool,args:prompt.pendingAction.args},sessionId:sid});assert.equal(done.mutated,true);
  await call('/api/voice/command',{confirm:{tool:prompt.pendingAction.tool,args:prompt.pendingAction.args},sessionId:sid},400);

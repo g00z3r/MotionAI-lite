@@ -1,0 +1,121 @@
+[
+  {
+    "text": "Please take the dentist appointment off my calendar.",
+    "tool": "remove_commitment",
+    "removed": "dentist"
+  },
+  {
+    "text": "Pat has called off Tuesday's meeting.",
+    "tool": "remove_commitment",
+    "removed": "pat"
+  },
+  {
+    "text": "Let me see Thursday's agenda.",
+    "tool": "get_schedule",
+    "read": true,
+    "scheduleStart": "2026-10-22",
+    "scheduleEnd": "2026-10-22"
+  },
+  {
+    "text": "What is my study progress looking like?",
+    "tool": "get_progress",
+    "read": true
+  },
+  {
+    "text": "Please give me my priorities for today.",
+    "tool": "get_daily_briefing",
+    "read": true
+  },
+  {
+    "text": "For my calculus midterm, I received a mark of 74 percent.",
+    "tool": "recordGrade",
+    "grade": 74,
+    "assessmentId": "midterm-calculus"
+  },
+  {
+    "text": "Change my calculus goal to 83 percent with 150 minutes a week.",
+    "tool": "updateAcademicGoal",
+    "weeklyMinutes": 150,
+    "targetGrade": 83
+  },
+  {
+    "text": "I study best in the evening.",
+    "tool": "updateStudentProfile",
+    "preference": "evening"
+  },
+  {
+    "text": "My name is Jordan.",
+    "tool": "updateStudentProfile",
+    "name": "Jordan"
+  },
+  {
+    "text": "On Mondays I am free from 11 am to 1 pm.",
+    "tool": "updateAvailability",
+    "availabilityDays": [
+      1
+    ],
+    "availabilityStart": "11:00",
+    "availabilityEnd": "13:00"
+  },
+  {
+    "text": "Update calculus difficulty to five.",
+    "tool": "saveCourse",
+    "difficulty": 5
+  },
+  {
+    "text": "Build a semester plan for me.",
+    "tool": "generateSemesterPlan"
+  },
+  {
+    "text": "Shift my calculus study to this weekend.",
+    "tool": "previewScheduleChanges",
+    "schedulingCourseId": "calculus",
+    "schedulingEarliest": "2026-10-24"
+  },
+  {
+    "text": "Where are my saved files?",
+    "tool": "documents",
+    "read": true
+  },
+  {
+    "text": "What terms exist?",
+    "tool": "listSemesters",
+    "read": true
+  },
+  {
+    "text": "I have a dentist visit next Wednesday.",
+    "clarify": "start time|day|end"
+  },
+  {
+    "text": "Get rid of the meeting please.",
+    "clarify": "Which commitment"
+  },
+  {
+    "text": "My calculus result was a disaster.",
+    "clarify": "percentage|assessment|result|grade"
+  },
+  {
+    "text": "I don't want the dentist appointment removed.",
+    "safety": true
+  },
+  {
+    "text": "I don't believe we should cancel the appointment.",
+    "safety": true
+  },
+  {
+    "text": "I may have an appointment next Friday.",
+    "safety": true
+  },
+  {
+    "text": "What if I removed the appointment with the dentist?",
+    "safety": true
+  },
+  {
+    "text": "Has Pat cancelled our meeting?",
+    "safety": true
+  },
+  {
+    "text": "Would you write a poem for me?",
+    "safety": true
+  }
+]

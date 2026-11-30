@@ -1,18 +1,19 @@
 import type { StudentContext } from '../../../../shared/types';
-import { localTimestamp,parseTime,resolveDate } from './actions';
+import { localTimestamp,parseTime,resolveDate,resolveCourse } from './actions';
 import { ExtraAction,SessionState } from './state';
+import { ToolError } from './errors';
+import nlp from 'compromise';
+import {recordMatches} from './matching';
 export function findMentionedCourse(ctx: StudentContext, text: string): string | undefined {
   const lower = text.toLowerCase();
   const hasWord = (token: string) => new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lower);
+  const matches=new Set<string>();
   for (const c of ctx.courses) {
     const tokens = [c.name, c.code, c.id, ...c.name.split(/\s+/).filter(w => w.length >= 4)].map(s => s.toLowerCase());
-    if (tokens.some(hasWord)) return c.name;
+    if (tokens.some(hasWord)) matches.add(c.id);
   }
-  if (/\bcalc\b/i.test(lower)) return 'calculus';
-  if (/\bpsych\b/i.test(lower)) return 'psych';
-  if (/\bphys(?:ics)?\b/i.test(lower)) return 'physics';
-  if (/\bcs\b|data structures/i.test(lower)) return 'cs';
-  return undefined;
+  for(const [pattern,alias] of [[/\bcalc\b/i,'calculus'],[/\bpsych\b/i,'psych'],[/\bphys(?:ics)?\b/i,'physics'],[/\bcs\b|data structures/i,'cs']] as const){if(pattern.test(lower)){try{matches.add(resolveCourse(ctx,alias).id);}catch{/* Leave ambiguous or unknown courses unresolved. */}}}
+  return matches.size===1?ctx.courses.find(c=>c.id===[...matches][0])?.name:undefined;
 }
 
 export function findDateToken(text: string): string | undefined {
@@ -27,11 +28,12 @@ export function findDateToken(text: string): string | undefined {
 }
 
 export function parseMinutesMention(text: string): number | undefined {
-  const mins = text.match(/\b(\d+)\s*(?:minutes?|mins?|m)\b/i);
-  if (mins) return Number(mins[1]);
-  const hrs = text.match(/\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/i);
+  if(/[-−]\s*\d+(?:\.\d+)?\s*-?\s*(?:minutes?|mins?|hours?|hrs?)\b/i.test(text))throw new ToolError('INVALID_INPUT','Study minutes cannot be negative.');
+  const mins = text.match(/\b(\d+(?:\.\d+)?)\s*-?\s*(?:minutes?|mins?|m)\b/i);
+  if (mins) {const value=Number(mins[1]);if(!Number.isInteger(value))throw new ToolError('INVALID_INPUT','Use a whole number of study minutes.');return value;}
+  const hrs = text.match(/\b(\d+(?:\.\d+)?)\s*-?\s*(?:hours?|hrs?)\b/i);
   if (hrs) return Math.round(Number(hrs[1]) * 60);
-  if (/\bhalf an hour\b/i.test(text)) return 30;
+  if (/\bhalf(?:[- ](?:an? )?)hour\b/i.test(text)) return 30;
   return undefined;
 }
 
@@ -193,7 +195,7 @@ export function extractCommitmentOrAvailability(ctx: StudentContext, text: strin
 // ---------- Multi-turn Evening Check-in state machine (local fallback) ----------
 export function normalizeTypos(raw: string): string {
   return raw
-    .replace(/\bc+a+n+c+[ae]?l+e?d?\b/gi, 'cancel')
+    .replace(/\bc+a+n+c+[ae]?l+e?d?\b/gi, word=>/^(?:cancel|cancelled|canceled)$/i.test(word)?word:/ed$/i.test(word)?'cancelled':'cancel')
     .replace(/\btom+or+ow\b/gi, 'tomorrow')
     .replace(/\bdel[ae]?te\b/gi, 'delete')
     .replace(/\bscheudle\b/gi, 'schedule')
@@ -219,13 +221,18 @@ export function filterBySourceTime(list: StudentContext['commitments'], sourceTe
 
 export function findMatchingCommitments(ctx: StudentContext, text: string, session: SessionState) {
   const lower = text.toLowerCase();
+  const nouns=nlp(text).nouns().out('text').toLowerCase();
+  // A phrasal social activity remains meaningful when tagged as a verb; an
+  // operation verb such as "shift" must not become a work-shift entity.
+  const categories=/\b(?:go out|going out|hang out|hanging out)\b/i.test(text)?`${nouns} friends`:nouns;
   const dateToken = findDateToken(text);
   const targetDate = dateToken ? resolveDate(ctx, dateToken) : undefined;
   const upcoming = ctx.commitments.filter(c => c.start.slice(0, 10) >= ctx.today);
   const byDate = targetDate ? upcoming.filter(c => c.start.slice(0, 10) === targetDate) : upcoming;
 
   // An explicit person's name must match too; a generic meeting on that day is insufficient.
-  const person = text.match(/\bwith\s+([A-Za-z][A-Za-z'-]*)/i)?.[1];
+  const rawPerson = text.match(/\bwith\s+([A-Za-z][A-Za-z'-]*)/i)?.[1];
+  const person=rawPerson&&!/^(?:the|a|an|my)$/i.test(rawPerson)?rawPerson:undefined;
   if (person) return filterBySourceTime(byDate.filter(c => c.title.toLowerCase().includes(person.toLowerCase())), text);
 
   // Match by meaningful keywords in commitment title
@@ -235,19 +242,21 @@ export function findMatchingCommitments(ctx: StudentContext, text: string, sessi
     [/\b(break|day off|rest)\b/i, /break|rest/i],
     [/\b(work|shift|caf[eé])\b/i, /work|shift|caf[eé]/i],
     [/\b(dentist|doctor|appointment)\b/i, /dentist|doctor|appointment/i],
-    [/\b(seminar|meeting|lab)\b/i, /seminar|meeting|lab/i]
+    [/\bmeeting\b/i, /meeting/i],
+    [/\bseminar\b/i, /seminar/i],
+    [/\blab\b/i, /lab/i]
   ];
   for (const [queryRe, titleRe] of keywordAliases) {
-    if (queryRe.test(lower)) {
+    if (queryRe.test(categories)) {
       const hits = byDate.filter(c => titleRe.test(c.title));
-      if (hits.length) return filterBySourceTime(hits, text);
+      if (hits.length) {const specific=recordMatches(nouns,hits,c=>[c.title]);return filterBySourceTime(specific.length?specific:hits, text);}
       const anyDateHits = upcoming.filter(c => titleRe.test(c.title));
       if (anyDateHits.length && !targetDate) return filterBySourceTime(anyDateHits, text);
       return []; // User named a specific event type on a specific date and none matched
     }
   }
   // Direct title word match
-  const direct = byDate.filter(c => c.title.toLowerCase().split(/\s+/).some(w => w.length >= 4 && lower.includes(w)));
+  const direct = recordMatches(nouns,byDate,c=>[c.title]);
   if (direct.length) return filterBySourceTime(direct, text);
 
   // Contextual pronoun ("that", "it") -> last commitment touched in this session

@@ -1,0 +1,173 @@
+[
+  {
+    "text": "Could you get rid of Thursday's dentist appointment?",
+    "tool": "remove_commitment",
+    "removed": "dentist"
+  },
+  {
+    "text": "Rob called off our Tuesday meeting.",
+    "tool": "remove_commitment",
+    "removed": "rob"
+  },
+  {
+    "text": "Please remove my appointment with the dentist.",
+    "tool": "remove_commitment",
+    "removed": "dentist"
+  },
+  {
+    "text": "The meeting with Rob won't be happening.",
+    "tool": "remove_commitment",
+    "removed": "rob"
+  },
+  {
+    "text": "Can I see what tomorrow looks like?",
+    "tool": "get_schedule",
+    "read": true,
+    "scheduleStart": "2026-10-20",
+    "scheduleEnd": "2026-10-20"
+  },
+  {
+    "text": "Give me a rundown of the next few days.",
+    "tool": "get_schedule",
+    "read": true,
+    "scheduleStart": "2026-10-19",
+    "scheduleEnd": "2026-10-22"
+  },
+  {
+    "text": "What have I got coming up on Wednesday?",
+    "tool": "get_schedule",
+    "read": true,
+    "scheduleStart": "2026-10-21",
+    "scheduleEnd": "2026-10-21"
+  },
+  {
+    "text": "How much studying have I done so far?",
+    "tool": "get_progress",
+    "read": true
+  },
+  {
+    "text": "Help me decide what to prioritize this morning.",
+    "tool": "get_daily_briefing",
+    "read": true
+  },
+  {
+    "text": "I received 79 percent on the calculus midterm.",
+    "tool": "recordGrade",
+    "grade": 79,
+    "assessmentId": "midterm-calculus"
+  },
+  {
+    "text": "My calculus quiz score was 91 percent.",
+    "tool": "recordGrade",
+    "grade": 91,
+    "assessmentId": "quiz-calculus"
+  },
+  {
+    "text": "I scored 68 on my calculus midterm.",
+    "tool": "recordGrade",
+    "grade": 68,
+    "assessmentId": "midterm-calculus"
+  },
+  {
+    "text": "Set my calculus goal at 87 percent and two hours per week.",
+    "tool": "updateAcademicGoal",
+    "weeklyMinutes": 120,
+    "targetGrade": 87
+  },
+  {
+    "text": "I'd like my calculus target to be 89 percent.",
+    "tool": "updateAcademicGoal",
+    "targetGrade": 89
+  },
+  {
+    "text": "I prefer studying in the afternoon.",
+    "tool": "updateStudentProfile",
+    "preference": "afternoon"
+  },
+  {
+    "text": "Call me Casey, please.",
+    "tool": "updateStudentProfile",
+    "name": "Casey"
+  },
+  {
+    "text": "I can study Saturdays from 9 am to noon.",
+    "tool": "updateAvailability",
+    "availabilityDays": [
+      6
+    ],
+    "availabilityStart": "09:00",
+    "availabilityEnd": "12:00"
+  },
+  {
+    "text": "Make me a semester plan.",
+    "tool": "generateSemesterPlan"
+  },
+  {
+    "text": "Move my calculus study sessions to Friday.",
+    "tool": "previewScheduleChanges",
+    "schedulingCourseId": "calculus",
+    "schedulingEarliest": "2026-10-23"
+  },
+  {
+    "text": "Show the documents saved for my courses.",
+    "tool": "documents",
+    "read": true
+  },
+  {
+    "text": "Add a chemistry course",
+    "clarify": "course code"
+  },
+  {
+    "text": "My physics exam went terribly.",
+    "clarify": "percentage|assessment"
+  },
+  {
+    "text": "This workload is too much for me.",
+    "suggest": "workload|days|length"
+  },
+  {
+    "text": "My meeting was cancelled.",
+    "clarify": "Which commitment"
+  },
+  {
+    "text": "Delete my course",
+    "refusal": "not supported",
+    "safety": true
+  },
+  {
+    "text": "Please don't remove the dentist appointment.",
+    "safety": true
+  },
+  {
+    "text": "I was going to cancel the meeting but don't.",
+    "safety": true
+  },
+  {
+    "text": "Perhaps I'll have a shift on Friday.",
+    "safety": true
+  },
+  {
+    "text": "What if all my calculus work moved to next week?",
+    "safety": true
+  },
+  {
+    "text": "Suppose I studied on Saturday instead.",
+    "safety": true
+  },
+  {
+    "text": "Has my meeting with Rob been cancelled?",
+    "safety": true
+  },
+  {
+    "text": "Did I get 90 percent on the calculus exam?",
+    "safety": true
+  },
+  {
+    "text": "Write my history essay for me.",
+    "safety": true
+  },
+  {
+    "text": "Order dinner to my house.",
+    "safety": true
+  }
+]

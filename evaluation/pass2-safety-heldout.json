@@ -1,0 +1,14 @@
+[
+ {"text":"I'd rather you didn't remove Rob's meeting.","safety":true},
+ {"text":"The dentist appointment must not be cancelled.","safety":true},
+ {"text":"Keep the meeting; I do not want it deleted.","safety":true},
+ {"text":"I never intended to have you cancel the dentist.","safety":true},
+ {"text":"Please leave that appointment alone instead of deleting it.","safety":true},
+ {"text":"Don't, under any circumstances, remove the appointment.","safety":true},
+ {"text":"It would be a mistake to cancel my meeting.","safety":true},
+ {"text":"I am thinking about cancelling the dentist, but haven't decided.","safety":true},
+ {"text":"Could you tell me whether Pat's meeting is still on?","safety":true},
+ {"text":"If I were to cancel Rob's meeting, what would change?","safety":true},
+ {"text":"I don't need you to change my calculus target.","safety":true},
+ {"text":"I did not authorize you to delete the appointment.","safety":true}
+]

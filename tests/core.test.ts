@@ -34,12 +34,12 @@ test('check-in persists, approval protects history, and stale proposals cannot a
     assert.deepEqual(store.read(),snapshot,'failed compound check-in rolls back');
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
-test('all 23 contracts are wired and callable; inputs reject invalid values', async () => {
+test('all 29 contracts are wired and callable; inputs reject invalid values', async () => {
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
-    assert.equal(Object.keys(services).length,23);
-    assert.equal(Object.keys(schemas).length,23);
+    assert.equal(Object.keys(services).length,29);
+    assert.equal(Object.keys(schemas).length,29);
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);
     assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);

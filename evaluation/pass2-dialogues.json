@@ -1,0 +1,11 @@
+[
+ {"name":"ambiguous meeting, correction, cancellation and undo","turns":["My meeting's cancelled","the first one","Nah, the other one","cancel it","undo"],"expect":"restored"},
+ {"name":"party slots, short hour and corrected date","turns":["I have a party Friday","Eight","Actually Saturday","until ten"],"expect":"party"},
+ {"name":"goal investigation, engine-backed weekend alternative and approvals","goal":true,"turns":["This five hours a week thing isn't working","During the week","Weekends sound good","yes"],"expect":"weekends"},
+ {"name":"course form interrupted, resumed and restored after restart","restartAfter":3,"turns":["Add a course named \"Sociology\" code SOC101","Show my progress","resume","#3366cc","3","4","86 percent"],"expect":"course"},
+ {"name":"partial and missed check-in, approval and refreshed briefing","turns":["Evening check-in","Only 20 minutes","I missed it","skip the rest","yes","yes","Morning briefing"],"expect":"reports"},
+ {"name":"compound academic and availability edits with undo","turns":["I got 65 on my calculus midterm and I can't study Wednesday","undo"],"expect":"restored"},
+ {"name":"correct an unexecuted deadline change","turns":["Change my calculus midterm deadline to November 21, 2026","Actually make that November 22, 2026","yes"],"expect":"deadline"},
+ {"name":"ambiguous hypothetical retains simulation semantics","turns":["What if I cancelled my meeting?","Rob"],"expect":"simulation"},
+ {"name":"missing destination and same-time reference","turns":["Move my meeting with Rob","next week, same time","yes"],"expect":"moved"}
+]

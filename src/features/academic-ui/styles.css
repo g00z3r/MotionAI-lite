@@ -132,6 +132,8 @@ body{background:#faf9fd}.workspace-shell{min-height:100vh;color:#302d3c}.topbar{
 .companion-dock{right:auto;bottom:auto;touch-action:none;user-select:none}
 .companion-dock.is-dragging{z-index:52}
 .companion-bubble-anchor{position:fixed;z-index:48;pointer-events:none}
+.voice-transcript{z-index:49;max-height:220px;overflow:auto}
+.companion-bubble-anchor .companion-bubble.with-transcript{max-height:clamp(160px,calc(100dvh - 340px),460px)}
 .companion-bubble-anchor .companion-bubble{position:static;right:auto;bottom:auto;pointer-events:auto;max-height:min(460px,calc(100dvh - 32px))}
 .companion-bubble-anchor.placement-above .companion-bubble{border-radius:20px 20px 8px 20px}
 .companion-bubble-anchor.placement-below .companion-bubble{border-radius:8px 20px 20px 20px}

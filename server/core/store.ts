@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { StudentContext, Semester } from '../../shared/types';
 import { createSeed, DEMO_MIDTERM_TIMES } from './seed';
 import { ServiceError } from './errors';
-interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext> }
+interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext>; conversations?: Record<string,{expires:number;state:Record<string,unknown>}> }
 export interface Store {
   uploadDirectory: string;
   read(): StudentContext;
@@ -14,6 +14,8 @@ export interface Store {
   create(input: Omit<Semester,'id'>): Promise<Semester>;
   select(id: string): Promise<StudentContext>;
   scope(id?: string): Store;
+  conversation(id:string): Record<string,unknown> | null;
+  saveConversation(id:string,state:Record<string,unknown>): Promise<void>;
 }
 export async function openStore(filename = process.env.DB_PATH || 'data/db.json'): Promise<Store> {
   await mkdir(dirname(filename), { recursive: true });
@@ -41,10 +43,10 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
   }
   if (backfilled) await db.write();
   let queue: Promise<unknown> = Promise.resolve();
-  function transaction<T>(work: (draft: Database) => T): Promise<T> {
+  function transaction<T>(work: (draft: Database) => T, academic = true): Promise<T> {
     const result = queue.then(async () => {
       const next = structuredClone(data()); const output = work(next);
-      next.revision++; next.terms[next.activeId].revision = next.revision;
+      if (academic) { next.revision++; next.terms[next.activeId].revision = next.revision; }
       const previous = db.data; db.data = next;
       try { await db.write(); } catch(e) { db.data = previous; throw e; }
       return structuredClone(output);
@@ -56,14 +58,22 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
       uploadDirectory: resolve(process.env.UPLOAD_DIR || `${dirname(filename)}/uploads`),
       read() { check(data()); return structuredClone({ ...data().terms[data().activeId], revision: data().revision }); },
       mutate: work => transaction(draft => { check(draft); draft.terms[draft.activeId].revision = draft.revision; const result=work(draft.terms[draft.activeId]); for(const term of Object.values(draft.terms))term.profile.name=draft.terms[draft.activeId].profile.name;return result; }),
-      list: () => Object.values(data().terms).map(t => t.semester),
+      list: () => Object.values(data().terms).map(t => structuredClone(t.semester)),
       create: input => transaction(draft => {
+        check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
         draft.terms[semester.id] = { ...createSeed(), semester, profile: { ...current.profile, semesterStart: input.start, semesterEnd: input.end }, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [] };
         return semester;
       }),
-      select: id => transaction(draft => { if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...draft.terms[id], revision: draft.revision+1 }; }),
+      select: id => transaction(draft => { check(draft);if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...draft.terms[id], revision: draft.revision+1 }; }).then(result=>{if(expected)expected=id;return result;}),
       scope: scoped
+      ,conversation(id) { const entry=data().conversations?.[id]; return entry && entry.expires>Date.now()?structuredClone(entry.state):null; }
+      ,saveConversation: (id,state) => transaction(draft=>{
+        const entries=draft.conversations ||= {};
+        for(const [key,value] of Object.entries(entries)) if(value.expires<=Date.now()) delete entries[key];
+        if(!entries[id]&&Object.keys(entries).length>=100) delete entries[Object.keys(entries)[0]];
+        entries[id]={expires:Date.now()+30*60_000,state:structuredClone(state)};
+      },false)
     };
   }
   return scoped();

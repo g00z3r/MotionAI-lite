@@ -12,7 +12,9 @@
     "start": "tsx server/index.ts",
     "test": "tsx --test tests/*.test.ts",
     "eval:nlp": "node evaluation/compare.mjs",
-    "eval:local": "tsx evaluation/local-baseline.ts"
+    "eval:local": "tsx evaluation/local-baseline.ts",
+    "setup:nlp": "node evaluation/setup-model.mjs",
+    "eval:brain": "node evaluation/run-pass2.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.90.11",
@@ -22,7 +24,10 @@
     "pdf-parse": "2.4.5",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@huggingface/transformers": "4.3.2",
+    "compromise": "14.21.0",
+    "fast-fuzzy": "1.12.0"
   },
   "devDependencies": {
     "@types/express": "5.0.5",
@@ -34,11 +39,8 @@
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vite": "7.3.8",
-    "@huggingface/transformers": "4.3.2",
-    "compromise": "14.21.0",
     "wink-nlp": "2.4.0",
     "wink-eng-lite-web-model": "1.8.1",
-    "wink-naive-bayes-text-classifier": "2.2.1",
-    "fast-fuzzy": "1.12.0"
+    "wink-naive-bayes-text-classifier": "2.2.1"
   }
 }

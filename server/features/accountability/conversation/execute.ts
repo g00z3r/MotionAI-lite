@@ -7,7 +7,7 @@ import { advanceCheckIn,startCheckIn } from './checkIn';
 import { durationMinutesBetween,extractTimeRange,findMentionedCourse,formatClockRange,parseMinutesMention } from './entities';
 import { routeLocally } from './interpret';
 import { buildBriefingCard,buildProposalCard,formatReadReply,summarizePendingAction } from './responses';
-import { AssistantResponse,ExtraAction,getSession,recordTurn,VoiceCommandInput } from './state';
+import { AssistantResponse,ExtraAction,getSession,VoiceCommandInput } from './state';
 export async function executeCheckInConfirmation(services: ApplicationServices, tools: Map<string, ToolDefinition>, args: Record<string, unknown>): Promise<AssistantResponse> {
   const mode = 'local';
   const date = String(args.date ?? '');
@@ -60,7 +60,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
     if (input.confirm.tool === 'submit_check_in') {
       const res = await executeCheckInConfirmation(services, tools, input.confirm.args);
       session.checkIn = undefined;
-      recordTurn(session, 'assistant', res.reply);
       return res;
     }
     if (input.confirm.tool === 'remove_commitment' || input.confirm.tool === 'edit_commitment') {
@@ -76,15 +75,12 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
         // No-op guard: never report success or trigger unnecessary rescheduling if nothing actually changed.
         if (nextTitle === existing.title && nextStart === existing.start && nextEnd === existing.end) {
           const reply = `No change was made because "${existing.title}" is already scheduled for ${formatClockRange(existing.start, existing.end)}.`;
-          recordTurn(session, 'assistant', reply);
           return { status: 'done', mode, reply, tool: 'edit_commitment', mutated: false };
         }
       }
 
-      const nextCommitments = input.confirm.tool === 'remove_commitment'
-        ? ctx.commitments.filter(c => c.id !== id)
-        : ctx.commitments.map(c => c.id === id ? { ...c, title: String(input.confirm.args.title ?? c.title), start: String(input.confirm.args.start ?? c.start), end: String(input.confirm.args.end ?? c.end) } : c);
-      await services.updateAvailability({ availability: ctx.availability, commitments: nextCommitments });
+      if(input.confirm.tool==='remove_commitment')await services.removeCommitment({id});
+      else await services.editCommitment({id,title:String(input.confirm.args.title??existing.title),start:String(input.confirm.args.start??existing.start),end:String(input.confirm.args.end??existing.end)});
       if (input.confirm.tool === 'remove_commitment') {
         if (session.lastCommitmentId === id) session.lastCommitmentId = undefined;
       } else {
@@ -110,7 +106,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
         : `Updated "${persisted!.title}" from ${formatClockRange(existing.start, existing.end)} (${durationMinutesBetween(existing.start, existing.end)} min) to ${formatClockRange(persisted!.start, persisted!.end)} (${durationMinutesBetween(persisted!.start, persisted!.end)} min).`;
       const reply = `${actionMsg} ${schedule.message}`;
       const card = buildProposalCard(schedule);
-      recordTurn(session, 'assistant', reply);
       return { status: 'done', mode, reply, tool: input.confirm.tool, mutated: true, schedule, ...(card ? { card } : {}) };
     }
     const tool = tools.get(input.confirm.tool);
@@ -121,12 +116,13 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
       session.lastCommitmentId = (data.saved as { id: string }).id;
     }
     // If the student also asked to push back / clear all flexible work on that commitment's day,
-    // trigger the real scheduling engine with [POSTPONE_DAY:YYYY-MM-DD] so all sessions on that day redistribute!
+    // Structured exclusions go through the shared allocator.
     if (tool.name === 'add_commitment' && postponeDay) {
       const savedDate = (data.saved as { date?: string } | undefined)?.date;
       if (savedDate) {
         const refreshed = await services.previewScheduleChanges({
-          reason: `Protected "${String(toolArgs.title)}" and moved flexible study sessions off ${savedDate} [POSTPONE_DAY:${savedDate}]`
+          reason: `Protected "${String(toolArgs.title)}" and moved flexible study sessions off ${savedDate}`,
+          intent:{excludeDates:[savedDate]}
         });
         const updatedCtx = await services.getStudentContext({});
         const schedule = describeProposal(updatedCtx, refreshed);
@@ -136,7 +132,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
     const schedule = data.schedule as ScheduleSummary | undefined;
     const reply = typeof data.message === 'string' ? data.message : formatReadReply(tool.name, data);
     const card = buildProposalCard(schedule);
-    recordTurn(session, 'assistant', reply);
     return {
       status: 'done',
       mode: 'local',
@@ -149,7 +144,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
     };
   }
 
-  recordTurn(session, 'user', input.text);
 
   // 2a. Local fallback: complete a pending "finished everything" actual-minutes follow-up
   if (session.awaitingFinishMinutes) {
@@ -159,7 +153,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
     if (/\b(just replan|without logging|don't log|no minutes)\b/i.test(lowerReply)) {
       const args = { reason: `Student completed today's academic workload (${ctx.today}) without logging study minutes.` };
       const summary = summarizePendingAction(ctx, 'replan_schedule', 'Re-plan schedule', args);
-      recordTurn(session, 'assistant', summary);
       return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'replan_schedule', mutated: false, pendingAction: { tool: 'replan_schedule', title: 'Re-plan schedule', summary, args } };
     }
     const perSessionMins = parseMinutesMention(input.text);
@@ -172,7 +165,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
         reports: plannedToday.map(s => ({ sessionId: s.id, actualMinutes: perSessionMins ?? s.durationMinutes, status: 'completed' as const }))
       };
       const summary = summarizePendingAction(ctx, 'submit_check_in', 'Save completed study sessions', args);
-      recordTurn(session, 'assistant', summary);
       return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'submit_check_in', mutated: false, pendingAction: { tool: 'submit_check_in', title: 'Save completed study sessions', summary, args } };
     }
   }
@@ -186,7 +178,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
       const nextConf = Math.max(1, course.confidence - 1);
       const args = { date: ctx.today, confidence: { [course.id]: nextConf }, note: `Student is falling behind in ${course.name}; increase academic priority and allocate more study time.`, reports: [] };
       const summary = summarizePendingAction(ctx, 'submit_check_in', `Boost ${course.name} priority`, args);
-      recordTurn(session, 'assistant', summary);
       return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'submit_check_in', mutated: false, pendingAction: { tool: 'submit_check_in', title: `Boost ${course.name} priority`, summary, args } };
     }
   }
@@ -202,22 +193,19 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
         ? { title, date, startTime: tr.startTime, endTime: tr.endTime, ...(postponeDay ? { postponeDay: true } : {}) }
         : { title, date, startTime: '09:00', endTime: '21:00', ...(postponeDay ? { postponeDay: true } : {}) };
       const summary = summarizePendingAction(ctx, 'add_commitment', 'Add commitment', args);
-      recordTurn(session, 'assistant', summary);
       return { status: 'needs_confirmation', mode: 'local', reply: summary, tool: 'add_commitment', mutated: false, pendingAction: { tool: 'add_commitment', title: 'Add commitment', summary, args } };
     }
     if (/^(cancel|never ?mind|no)$/i.test(input.text.trim())) {
       session.personalTime = undefined;
       const reply = 'Okay, I won\'t block off that time.';
-      recordTurn(session, 'assistant', reply);
       return { status: 'done', mode: 'local', reply, mutated: false };
     }
   }
 
   // 2b. Local fallback: continue active multi-turn evening check-in if one is in progress.
-  if (session.checkIn) {
+  if (session.checkIn && !session.checkInPaused) {
     const step = advanceCheckIn(ctx, session, input.text);
     if (step) {
-      recordTurn(session, 'assistant', step.reply);
       return step;
     }
   }
@@ -226,17 +214,14 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
   const routed = routeLocally(ctx, input.text, session);
   if (!routed) {
     const reply = 'I did not catch a specific planner action there. You can ask for your morning briefing, say "I\'m done studying for today" for an evening check-in, ask about your schedule, record a grade, or add a commitment.';
-    recordTurn(session, 'assistant', reply);
     return { status: 'done', mode: 'local', reply, mutated: false };
   }
   if ('startCheckIn' in routed) {
     const res = startCheckIn(ctx, session);
-    recordTurn(session, 'assistant', res.reply);
     return res;
   }
   if ('directCheckIn' in routed) {
     const summary = summarizePendingAction(ctx, 'submit_check_in', routed.directCheckIn.title, routed.directCheckIn.args);
-    recordTurn(session, 'assistant', summary);
     return {
       status: 'needs_confirmation',
       mode: 'local',
@@ -249,7 +234,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
   if ('customAction' in routed) {
     const summary = summarizePendingAction(ctx, routed.customAction.tool, routed.customAction.title, routed.customAction.args);
     session.hasPendingConfirm = true;
-    recordTurn(session, 'assistant', summary);
     return {
       status: 'needs_confirmation',
       mode: 'local',
@@ -260,7 +244,6 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
     };
   }
   if ('conversational' in routed) {
-    recordTurn(session, 'assistant', routed.conversational);
     return { status: 'done', mode: 'local', reply: routed.conversational, mutated: false };
   }
 
@@ -270,12 +253,10 @@ export async function executeVoiceCommand(services: ApplicationServices, input: 
     const data = await tool.run(routed.args);
     const reply = formatReadReply(tool.name, data);
     const card = tool.name === 'get_daily_briefing' ? buildBriefingCard(ctx) : undefined;
-    recordTurn(session, 'assistant', reply);
     return { status: 'done', mode: 'local', reply, tool: tool.name, mutated: false, ...(card ? { card } : {}), data };
   }
   const summary = summarizePendingAction(ctx, tool.name, tool.title, routed.args);
   session.hasPendingConfirm = true;
-  recordTurn(session, 'assistant', summary);
   return {
     status: 'needs_confirmation',
     mode: 'local',

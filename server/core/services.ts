@@ -6,9 +6,16 @@ import type { Store } from './store';
 import { academicServices, previewAfterEdit } from '../features/academic/services';
 import { accountabilityServices } from '../features/accountability/services';
 import { savePlanningAvailability } from '../features/academic/planning';
+import { undoEdit } from './undo';
+import { changeCommitment } from '../features/academic/commitments';
 export function createServices(store: Store): ApplicationServices {
   return { ...editingServices(store), ...academicServices(store), ...accountabilityServices(store),
+    async getConversation({id}) { return store.conversation(id); },
+    saveConversation: ({id,state}) => store.saveConversation(id,state),
+    undoAcademicEdit: ({semesterId,before,after}) => store.scope(semesterId).mutate(state=>undoEdit(state,before,after)),
     async addCommitment(input) { const validated=commitmentInput.parse(input); return store.mutate(state=>{ const commitment={id:randomUUID(),...validated};state.commitments.push(commitment);previewAfterEdit(state,'Commitment added: reconcile study time around fixed commitments');return commitment; }); },
+    editCommitment: input=>store.mutate(state=>changeCommitment(state,input)!),
+    removeCommitment: ({id})=>store.mutate(state=>{changeCommitment(state,{id});return {removed:true};}),
     async getStudentContext() { return store.read(); },
     updateStudentProfile: ({ patch }) => store.mutate(state => {
       Object.assign(state.profile,patch);

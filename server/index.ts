@@ -9,15 +9,17 @@ import { createSeed } from './core/seed';
 import { handleVoiceCommand, voiceCommandInput } from './features/accountability/assistant';
 import { ToolError } from './features/accountability/conversation/actions';
 import type { ServiceName } from '../shared/services';
+import { modelStatus } from './features/accountability/conversation/language';
 
 const store = await openStore();
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
-app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', assistant: 'local' }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', assistant: 'local',nlp:modelStatus }));
 app.post('/api/services/:name', async (req, res, next) => {
   try {
     const name = req.params.name as ServiceName;
+    if (['getConversation','saveConversation','undoAcademicEdit'].includes(name)) throw new ServiceError('NOT_FOUND','Internal assistant service.');
     if (!Object.hasOwn(schemas, name)) throw new ServiceError('NOT_FOUND', 'Unknown service.');
     const input = schemas[name].parse(req.body);
     // The whitelist and per-method schemas validate the runtime HTTP boundary.

@@ -6,6 +6,7 @@ import { adapt,addDays,codeOf,courseName,dayWindows,describeProposal,editAvailab
 
 export { ToolError } from './errors';
 import { ToolError } from './errors';
+import { scheduleIntent } from '../../../core/validation';
 
 export type ToolPayload = Record<string, unknown>;
 export interface ToolDefinition { name: string; title: string; description: string; readOnly: boolean; inputSchema: z.ZodRawShape; run: (args: unknown) => Promise<ToolPayload> }
@@ -55,7 +56,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
       description: `Read the student's Motion academic planner: today's date, courses with current/target grades and confidence, assessments and due dates, weekly study goals, availability, today's study sessions, commitments and pending schedule approvals. Use when the user asks how they are doing, what is coming up, what to study, about a course or deadline, or before acting when you need exact course or assessment names. ${DATE_NOTE}`,
       async handler() {
         const ctx = await services.getStudentContext({});
-        const courses = ctx.courses.map(c => ({ id: c.id, code: c.code, name: c.name, currentGrade: c.currentGrade, targetGrade: c.targetGrade, confidence: c.confidence, difficulty: c.difficulty, weeklyGoalMinutes: ctx.goals.find(g => g.courseId === c.id)?.weeklyMinutes ?? null }));
+        const courses = ctx.courses.map(c => ({ id: c.id, code: c.code, name: c.name, currentGrade: c.currentGrade, targetGrade: c.targetGrade, confidence: c.confidence, difficulty: c.difficulty, weeklyGoalMinutes: ctx.goals.find(g => g.courseId === c.id)?.weeklyMinutes ?? null, studyDays:ctx.goals.find(g=>g.courseId===c.id)?.studyWeekdays?.map(d=>WEEKDAYS[d-1]) }));
         const pending = ctx.proposals.filter(p => p.status === 'pending' && p.sourceRevision === ctx.revision).map(p => describeProposal(ctx, p));
         const today = ctx.sessions.filter(s => s.date === ctx.today);
         const average = courses.length ? Math.round(courses.reduce((n, c) => n + c.currentGrade, 0) / courses.length) : 0;
@@ -145,7 +146,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         const course = remember(before, courseQuery);
         const goal = before.goals.find(g => g.courseId === course.id);
         if (!goal) throw new ToolError('NOT_FOUND', `${course.name} has no goal to update yet.`);
-        const saved = await services.updateAcademicGoal({ goalId: goal.id, targetGrade: targetGrade ?? goal.targetGrade, weeklyMinutes: weeklyMinutes ?? goal.weeklyMinutes });
+        const saved = await services.updateAcademicGoal({ goalId: goal.id, ...(targetGrade!==undefined?{targetGrade}:{}),...(weeklyMinutes!==undefined?{weeklyMinutes}:{}) });
         const { schedule } = await adapt(services, `Goal updated: ${course.name} target ${saved.targetGrade}%, ${saved.weeklyMinutes} min/week`, before);
         return {
           saved: { course: course.name, targetGrade: saved.targetGrade, weeklyMinutes: saved.weeklyMinutes, previous: { targetGrade: goal.targetGrade, weeklyMinutes: goal.weeklyMinutes } },
@@ -224,7 +225,8 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
           return { applied: true, schedule, message: schedule.changes.length ? `${schedule.message} Motion's calendar now shows the new plan.` : 'Approved. There were no session changes to apply.',  };
         } catch (e) {
           if (codeOf(e) !== 'STALE_PROPOSAL') throw e;
-          const { schedule } = await adapt(services, target.reason.startsWith('Refreshed: ') ? target.reason : `Refreshed: ${target.reason}`);
+          if(!target.intent&&/\[(?:POSTPONE_DAY|SKIP_COURSE_DAY):/.test(target.reason))throw new ToolError('AMBIGUOUS','That older proposal is stale and its scheduling directions need clarification. Describe the change again so I can build a structured proposal for fresh approval.');
+          const { schedule } = await adapt(services, target.reason.startsWith('Refreshed: ') ? target.reason : `Refreshed: ${target.reason}`,undefined,target.intent);
           return { applied: schedule.status === 'applied', regenerated: true, schedule, message: `Your plan changed after that proposal was made, so I generated a fresh one. ${schedule.message}${schedule.needsApproval ? ' Confirm again to apply it.' : ''}`,  };
         }
       }
@@ -270,10 +272,10 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
     }),
     defineTool({
       name: 'replan_schedule', title: 'Re-plan schedule', readOnly: false,
-      inputSchema: { reason: z.string().min(1).max(300).describe('Why the student wants a new plan, in their words, e.g. "fell behind in physics".') },
+      inputSchema: { reason: z.string().min(1).max(300).describe('Why the student wants a new plan, in their words, e.g. "fell behind in physics".'),intent:scheduleIntent.optional() },
       description: 'Ask Motion\'s scheduling engine to propose an updated study plan. Nothing moves until approved (minor tweaks may apply automatically). Use when the user asks to reschedule, re-plan, rebalance or catch up on their study plan.',
-      async handler({ reason }) {
-        const { schedule } = await adapt(services, `Voice request: ${reason}`);
+      async handler({ reason,intent }) {
+        const { schedule } = await adapt(services, `Voice request: ${reason}`,undefined,intent);
         return { schedule, message: schedule.message,  };
       }
     })

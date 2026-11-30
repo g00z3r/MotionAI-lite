@@ -210,7 +210,7 @@ export function routeLocally(ctx: StudentContext, raw: string, session: SessionS
         }
       };
     }
-    return { name: 'replan_schedule', args: { reason: `Student is caught up in ${course.name}; reduce or reallocate upcoming study allocations. [SKIP_COURSE_DAY:${course.id}:${ctx.today}]` } };
+    return { name: 'replan_schedule', args: { reason: `Student is caught up in ${course.name}; reduce or reallocate upcoming study allocations.`,intent:{excludeCourseDates:[{courseId:course.id,date:ctx.today}]} } };
   }
 
   // 0b. Finished everything today ("I finished everything I needed to do today")

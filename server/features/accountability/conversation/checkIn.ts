@@ -4,6 +4,7 @@ import { extractCommitmentOrAvailability,findMentionedCourse,parseConfidenceChan
 import { summarizeCheckIn } from './responses';
 import { AssistantResponse,CheckInDraft,ExtraAction,SessionState } from './state';
 export function startCheckIn(ctx: StudentContext, session: SessionState): AssistantResponse {
+  session.checkInPaused=false;
   const planned = ctx.sessions
     .filter(s => s.date === ctx.today && s.status === 'planned')
     .sort((a, b) => (a.mode === 'timed' ? a.start : '~').localeCompare(b.mode === 'timed' ? b.start : '~'))

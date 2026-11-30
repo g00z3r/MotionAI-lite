@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { StudyReport } from '../../../../shared/types';
 import { type ScheduleSummary } from './actions';
 export const voiceCommandInput = z.union([
-  z.object({ text: z.string().trim().min(1).max(2000), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() }),
+  z.object({ text: z.string().trim().min(1).max(2000), requestId:z.string().min(1).max(100).optional(), attachment:z.object({filename:z.string().min(1).max(200),base64:z.string().max(14000000).regex(/^[A-Za-z0-9+/=\r\n]+$/)}).optional(), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() }),
   z.object({ confirm: z.object({ tool: z.string().min(1).max(100), args: z.record(z.string(), z.unknown()) }), sessionId: z.string().min(1).max(100).optional(), conversationId: z.string().min(1).max(100).optional(), semesterId: z.string().min(1).max(100).optional() })
 ]);
 export type VoiceCommandInput = z.infer<typeof voiceCommandInput>;
@@ -65,11 +65,29 @@ export interface PersonalTimeDraft {
   reasonHint?: string;
 }
 export interface SessionState {
+  lastVacatedSlot?:{start:string;end:string};
+  studyMove?:{ids:string[];start:string;end:string};
+  pendingMove?:{id:string;revision:number;expires:number};
+  reviewedProposal?:{id:string;revision:number;expires:number};
+  importReview?:{text:string;filename:string};
+  simulation?:{text:string;ids:string[]};
+  agenda?:string[];
+  receipts?:{id:string;hash?:string;response:AssistantResponse}[];
+  attachment?:{filename:string;base64:string};
+  task?: {service:string;args:Record<string,unknown>;waiting?:string;kind?:string; pendingHour?:{field:'startTime'|'endTime';hour:number}};
+  suspended?: SessionState['task'][];
+  selection?: {ids:string[];index?:number;operation:'cancel'|'edit';text:string;revision?:number};
+  goalDialogue?: {courseId?:string;stage:'subject'|'problem'|'alternative'|'weekendTime'|'weekendCourse'};
+  lastGoalId?:string;
+  lastCourseId?: string;
+  undo?: {before:import('../../../../shared/types').StudentContext;after:import('../../../../shared/types').StudentContext;expires:number};
+  reviewRequested?: boolean;
   touched?: number;
   pending?: { action: PendingVoiceAction; revision: number; expires: number };
   semesterId: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   checkIn?: CheckInDraft;
+  checkInPaused?:boolean;
   personalTime?: PersonalTimeDraft;
   awaitingFinishMinutes?: boolean;
   awaitingBehindCourse?: boolean;
@@ -95,4 +113,7 @@ export function recordTurn(session: SessionState, role: 'user' | 'assistant', co
   if (session.messages.length > 20) session.messages.splice(0, session.messages.length - 20);
 }
 export function clearVoiceSession(sessionId = 'default') { sessions.delete(sessionId); }
+export function rememberReceipt(session:SessionState,id:string,hash:string|undefined,response:AssistantResponse){
+ session.receipts=[...(session.receipts||[]).filter(r=>r.id!==id),{id,hash,response:structuredClone(response)}].slice(-10);
+}
 

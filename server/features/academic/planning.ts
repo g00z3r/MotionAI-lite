@@ -4,7 +4,7 @@ import { ServiceError } from '../../core/errors';
 import { addDays, allocate, priority } from './engine';
 import { previewAfterEdit } from './services';
 
-export function savePlanningAvailability(state: StudentContext, input: Parameters<ApplicationServices['updateAvailability']>[0]) {
+export function savePlanningAvailability(state: StudentContext, input: Parameters<ApplicationServices['updateAvailability']>[0], adapt = true) {
   const {availability,commitments}=input;
   if(new Set(availability.map(a=>a.id)).size!==availability.length) throw new ServiceError('INVALID_INPUT','Availability IDs must be unique.');
   for(const a of availability) if(a.startTime>=a.endTime||availability.some(b=>b.id!==a.id&&b.weekday===a.weekday&&a.startTime<b.endTime&&b.startTime<a.endTime)) throw new ServiceError('INVALID_INPUT','Availability ranges must not overlap and must end after they start.');
@@ -16,7 +16,7 @@ export function savePlanningAvailability(state: StudentContext, input: Parameter
     state.commitments=structuredClone(commitments);
   }
   state.availability=availability;
-  previewAfterEdit(state,'Availability or commitments updated: move conflicts and respect rest days');
+  if(adapt)previewAfterEdit(state,'Availability or commitments updated: move conflicts and respect rest days');
   return availability;
 }
 

@@ -5,11 +5,18 @@ const id = z.string().min(1).max(200);
 const confidence = z.number().int().min(1).max(5);
 const minutes = z.number().int().min(0).max(10080);
 const percent = z.number().min(0).max(100);
+const weekdays=z.array(z.number().int().min(1).max(7)).max(7).refine(days=>new Set(days).size===days.length,'Weekdays must be unique.');
 const range = z.object({ start: date, end: date }).refine(v => v.start <= v.end, 'Start must be before end.');
 const report = z.object({ sessionId: id, actualMinutes: minutes, status: z.enum(['completed','missed']), confidence: confidence.optional() }).refine(v => v.status !== 'missed' || v.actualMinutes === 0, 'Missed sessions must have zero minutes.');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const availabilityWindow=z.object({id,weekday:z.number().int().min(1).max(7),startTime:time,endTime:time}).refine(v=>v.startTime<v.endTime,'End must follow start.');
 export const commitmentInput = z.object({title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start), 'End must be later than start.');
+export const scheduleIntent = z.object({excludeDates:z.array(date).max(100).optional(),excludeCourseDates:z.array(z.object({courseId:id,date})).max(1000).optional(),moves:z.array(z.object({sessionId:id,start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start))).max(50).optional()}).strict();
 export const schemas: Record<ServiceName, z.ZodType> = {
+  editCommitment:z.object({id,title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start),'End must follow start.'),
+  removeCommitment:z.object({id}),
+  getConversation:z.object({id}), saveConversation:z.object({id,state:z.record(z.string(),z.unknown())}),
+  undoAcademicEdit:z.object({semesterId:id,before:z.custom<import('../../shared/types').StudentContext>(),after:z.custom<import('../../shared/types').StudentContext>()}),
   addCommitment: commitmentInput,
   updateSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
   listSemesters: z.object({}),
@@ -27,8 +34,14 @@ export const schemas: Record<ServiceName, z.ZodType> = {
   submitCheckIn: z.object({ date, confidence: z.record(id,confidence), note: z.string().max(2000), reports: z.array(report).max(100) }),
   updateAvailability: z.object({ availability: z.array(z.object({ id, weekday: z.number().int().min(1).max(7), startTime: time, endTime: time }).refine(v => v.startTime < v.endTime, 'End must be after start.')).max(50), commitments: z.array(z.object({id,title:z.string().min(1).max(150),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.start)<Date.parse(v.end),'Commitment end must follow start.')).max(200).optional() }),
   recordGrade: z.object({ assessmentId: id, gradePercent: percent }),
-  updateAcademicGoal: z.object({ goalId: id, targetGrade: percent, weeklyMinutes: minutes }),
-  previewScheduleChanges: z.object({ reason: z.string().min(1).max(500) }),
+  updateAcademicGoal: z.object({ goalId: id, targetGrade: percent.optional(), weeklyMinutes: minutes.optional(),studyWeekdays:weekdays.nullable().optional() }).refine(v=>v.targetGrade!==undefined||v.weeklyMinutes!==undefined||v.studyWeekdays!==undefined,'Specify a target, weekly minutes or study weekdays.'),
+  previewScheduleChanges: z.object({ reason: z.string().min(1).max(500),intent:scheduleIntent.optional() }),
+  simulateScheduleChanges: z.object({ reason: z.string().min(1).max(500),intent:scheduleIntent.optional(),edits:z.array(z.discriminatedUnion('kind',[
+    z.object({kind:z.literal('removeCommitment'),id}),
+    z.object({kind:z.literal('editCommitment'),id,title:z.string().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start)),
+    z.object({kind:z.literal('availability'),availability:z.array(availabilityWindow).max(50)}),
+    z.object({kind:z.literal('goalDays'),goalId:id,days:weekdays})
+  ])).max(10).optional() }),
   applyScheduleChanges: z.object({ proposalId: id, approved: z.boolean() }),
   getDailyBriefing: z.object({ date })
 };

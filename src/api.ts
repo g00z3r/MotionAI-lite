@@ -26,6 +26,7 @@ export type VoiceAssistantCard =
       changes: Array<{ course: string; session: string; from: string; to: string }>;
     };
 export interface VoiceCommandResult {
+  data?:Record<string,unknown>;
   status: 'done' | 'needs_confirmation';
   mode: 'local';
   reply: string;
@@ -35,7 +36,7 @@ export interface VoiceCommandResult {
   schedule?: { proposalId: string; severity: 'minor' | 'major'; status: 'pending' | 'applied'; needsApproval: boolean; message: string; changes: { course: string; session: string; from: string; to: string }[] };
   card?: VoiceAssistantCard;
 }
-export async function sendVoiceCommand(input: { text: string; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }): Promise<VoiceCommandResult> {
+export async function sendVoiceCommand(input: { text: string; requestId?:string; attachment?:{filename:string;base64:string}; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }): Promise<VoiceCommandResult> {
   const response = await fetch('/api/voice/command', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || response.statusText);
@@ -43,6 +44,9 @@ export async function sendVoiceCommand(input: { text: string; sessionId?: string
 }
 // Typed service object shared by frontend and voice adapter. Implementations stay server-side.
 export const services: ApplicationServices = {
+  editCommitment:input=>callService('editCommitment',input),removeCommitment:input=>callService('removeCommitment',input),
+  getConversation:async()=>{throw new Error('Server-only service');},saveConversation:async()=>{throw new Error('Server-only service');},undoAcademicEdit:async()=>{throw new Error('Server-only service');},
+  simulateScheduleChanges:input=>callService('simulateScheduleChanges',input),
   addCommitment: input=>callService("addCommitment",input),
   updateSemester: i=>callService("updateSemester",i), listSemesters: i=>callService("listSemesters",i), createSemester: i=>callService("createSemester",i),selectSemester: i=>callService("selectSemester",i),saveCourse:i=>callService("saveCourse",i),saveAssessment:i=>callService("saveAssessment",i),saveDocument:i=>callService("saveDocument",i),removeDocument:i=>callService("removeDocument",i),
   getStudentContext: input => callService('getStudentContext',input),

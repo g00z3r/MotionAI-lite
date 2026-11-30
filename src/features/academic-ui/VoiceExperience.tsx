@@ -172,6 +172,7 @@ export function VoiceExperience({
   const [listening, setListening] = useState(false);
   const [starting, setStarting] = useState(false);
   const [text, setText] = useState('');
+  const [attachment,setAttachment]=useState<{filename:string;base64:string}|undefined>();
   const [status, setStatus] = useState('Ready');
   const [level, setLevel] = useState(0);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -305,12 +306,13 @@ export function VoiceExperience({
     setError('');
     setResponseOpen(true);
     try {
-      const result = await sendVoiceCommand({ text: command, sessionId: conversationId.current });
+      const result = await sendVoiceCommand({ text: command, requestId:crypto.randomUUID(), ...(attachment?{attachment}:{}), sessionId: conversationId.current });
       if (!alive.current) return;
       setHistory(prev => [...prev.slice(-38), { role: 'user', text: command }, { role: 'assistant', text: result.reply, ...(result.card ? { card: result.card } : {}) }]);
       setResponse(result);
       received(result);
       setText('');
+      setAttachment(undefined);
       if (result.mutated) run(() => Promise.resolve());
     } catch (e) {
       if (!alive.current) return;
@@ -439,6 +441,7 @@ export function VoiceExperience({
   }, [context.today, context.semester.id]);
 
   const pending = processing || busy;
+  const documentLinks = Array.isArray(response?.data?.documents) ? response.data.documents.filter((d:unknown):d is {id:string;title:string}=>!!d&&typeof d==='object'&&typeof (d as {id?:unknown}).id==='string'&&typeof (d as {title?:unknown}).title==='string') : [];
   const needsConfirm = response?.status === 'needs_confirmation' && response.pendingAction;
   const needsApproval = response?.status === 'done' && response.schedule?.needsApproval;
   const companionState: CompanionState = listening
@@ -470,6 +473,13 @@ export function VoiceExperience({
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !pending && !listening && !starting && text.trim()) { e.preventDefault(); void submit(); } }}
         />
         <div className="voice-editor-actions">
+          <label>Attach file <input type="file" disabled={pending} onChange={async e=>{
+            const file=e.target.files?.[0];if(!file)return;
+            if(file.size>10*1024*1024){setError('Choose a file smaller than 10 MB.');return;}
+            const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
+            setAttachment({filename:file.name,base64:btoa(binary)});if(!text.trim())setText(file.name.toLowerCase().endsWith('.pdf')?'Review this syllabus':'Save this document');
+          }}/></label>
+          {attachment&&<small>{attachment.filename} <button type="button" onClick={()=>setAttachment(undefined)}>Remove attachment</button></small>}
           <button disabled={pending || listening || starting || !text.trim()} onClick={() => void submit()}>Send</button>
         </div>
       </section>
@@ -479,7 +489,7 @@ export function VoiceExperience({
         open={responseOpen}
         onToggle={() => setResponseOpen(prev => !prev)}
         bubble={
-          <section hidden={!responseOpen} className="companion-bubble" role="region" aria-label="Mr. Motion response" aria-busy={processing}>
+          <section hidden={!responseOpen} className={`companion-bubble${editorOpen ? ' with-transcript' : ''}`} role="region" aria-label="Mr. Motion response" aria-busy={processing}>
             <div className="voice-window-heading">
               <strong>Mr. Motion</strong>
               <button className="voice-close" aria-label="Close AI response" onClick={() => setResponseOpen(false)}>×</button>
@@ -524,11 +534,8 @@ export function VoiceExperience({
             ) : history.length > 0 ? (
               history.slice(-8).map((turn, i) => (
                 <div key={i} className={`chat-turn ${turn.role}`}>
-                  {turn.card ? (
-                    <StructuredCard card={turn.card} />
-                  ) : (
-                    <p className={turn.role === 'user' ? 'voice-user-turn' : 'voice-reply'}>{turn.text}</p>
-                  )}
+                  <p className={turn.role === 'user' ? 'voice-user-turn' : 'voice-reply'}>{turn.text}</p>
+                  {turn.card && <StructuredCard card={turn.card} />}
                 </div>
               ))
             ) : (
@@ -553,6 +560,10 @@ export function VoiceExperience({
               </button>
             </div>
           )}
+          {!processing && typeof (response?.data?.preview as {text?:unknown}|undefined)?.text==='string' && (
+            <details><summary>Extracted syllabus text</summary><pre style={{whiteSpace:'pre-wrap',maxHeight:220,overflow:'auto'}}>{String((response!.data!.preview as {text:string}).text)}</pre></details>
+          )}
+          {!processing && documentLinks.length>0 && <ul aria-label="Course document downloads">{documentLinks.map(d=><li key={d.id}><a href={`/api/documents/${encodeURIComponent(d.id)}`} target="_blank" rel="noreferrer">{d.title}</a></li>)}</ul>}
 
           {!processing && needsApproval && (
             <div className="voice-response-actions">

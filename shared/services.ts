@@ -9,8 +9,12 @@ export interface ApplicationServices {
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
   updateAvailability(input: { availability: Availability[]; commitments?: import('./types').Commitment[] }): Promise<Availability[]>;
   recordGrade(input: { assessmentId: string; gradePercent: number }): Promise<Assessment>;
-  updateAcademicGoal(input: { goalId: string; targetGrade: number; weeklyMinutes: number }): Promise<AcademicGoal>;
-  previewScheduleChanges(input: { reason: string }): Promise<ScheduleChangeProposal>;
+  updateAcademicGoal(input: { goalId: string; targetGrade?: number; weeklyMinutes?: number;studyWeekdays?:number[]|null }): Promise<AcademicGoal>;
+  previewScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent }): Promise<ScheduleChangeProposal>;
+  simulateScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent; edits?:import('./types').SimulationEdit[] }): Promise<ScheduleChangeProposal>;
+  getConversation(input: {id:string}): Promise<Record<string,unknown> | null>;
+  saveConversation(input: {id:string; state:Record<string,unknown>}): Promise<void>;
+  undoAcademicEdit(input: {semesterId:string; before:StudentContext; after:StudentContext}): Promise<{restored:boolean}>;
   applyScheduleChanges(input: { proposalId: string; approved: boolean }): Promise<ScheduleChangeProposal>;
   getDailyBriefing(input: { date: LocalDate }): Promise<DailyBriefing>;
   getAcademicProgress(input: Record<string, never>): Promise<AcademicProgress>;
@@ -31,4 +35,6 @@ export interface ApplicationServices {
 export interface ApplicationServices { updateSemester(input:{label:string;start:string;end:string}):Promise<import('./types').Semester>; }
 export interface ApplicationServices {
   addCommitment(input: {title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;
+  editCommitment(input: {id:string;title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;
+  removeCommitment(input: {id:string}): Promise<{removed:boolean}>;
 }

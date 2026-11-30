@@ -2,6 +2,7 @@ import { parse } from 'chrono-node';
 import type { ApplicationServices } from '../../../../shared/services';
 import type { Assessment,Availability,Course,ScheduleChangeProposal,StudentContext,StudySession } from '../../../../shared/types';
 import { ToolError } from './errors';
+import { instant } from '../../academic/engine';
 // ---------- formatting and resolution helpers ----------
 export const WEEKDAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 export const GENERIC = new Set(['the','my','a','an','class','course','exam','test','assessment','grade','on','in','for','of']);
@@ -56,13 +57,12 @@ export function resolveDate(ctx: StudentContext, value?: string): string {
   throw new ToolError('INVALID_DATE', `Use "today", "yesterday", "tomorrow", a weekday like "Thursday", or YYYY-MM-DD. The planner's today is ${ctx.today}.`);
 }
 export function localTimestamp(date: string, time: string, timeZone: string): string {
-  try {
-    const fmt = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' });
-    const zone = fmt.formatToParts(new Date(`${date}T${time}:00Z`)).find(p => p.type === 'timeZoneName')?.value ?? 'GMT';
-    const offset = zone === 'GMT' ? 'Z' : zone.replace(/^GMT/, '');
-    if (offset === 'Z' || /^[+-]\d{2}:\d{2}$/.test(offset)) return `${date}T${time}:00${offset}`;
-  } catch { /* fall through to UTC */ }
-  return `${date}T${time}:00Z`;
+  const clock=parseTime(time),value=instant(date,toMin(clock),timeZone);
+  const wall=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const same=(other:number)=>wall.format(other)===wall.format(value);
+  if([30,60,90,120].some(minutes=>same(value+minutes*60_000)||same(value-minutes*60_000)))throw new ToolError('AMBIGUOUS','That local time occurs twice when daylight saving ends. Choose an unambiguous time or enter explicit timestamps through the manual editor.');
+  const zone=new Intl.DateTimeFormat('en-US',{timeZone,timeZoneName:'longOffset'}).formatToParts(value).find(p=>p.type==='timeZoneName')?.value||'GMT';
+  return `${date}T${clock}:00${zone==='GMT'?'Z':zone.replace(/^GMT/,'')}`;
 }
 export function parseTime(value: string): string {
   const m = value.trim().toLowerCase().replace(/\./g, '').match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?$/);
@@ -128,14 +128,14 @@ export function describeProposal(ctx: StudentContext, p: ScheduleChangeProposal)
   return { proposalId: p.id, severity: p.severity, status: p.status, needsApproval, stale, unscheduledMinutes: p.unscheduledMinutes, reason: p.reason, changes, message };
 }
 /** Trigger B's engine after relevant data changed. Minor proposals auto-apply (CONTRACTS); major ones wait for approval. */
-export async function adapt(services: ApplicationServices, reason: string, before?: StudentContext): Promise<{ schedule: ScheduleSummary; ctx: StudentContext }> {
+export async function adapt(services: ApplicationServices, reason: string, before?: StudentContext, intent?: import('../../../../shared/types').ScheduleIntent): Promise<{ schedule: ScheduleSummary; ctx: StudentContext }> {
   // Edits can already persist a preview. Reuse only a new, current proposal from
   // this update; an old pending/applied proposal must never hide new work.
   const current = before ? await services.getStudentContext({}) : undefined;
   const latest = current?.proposals.at(-1);
   const produced = latest && latest.sourceRevision === current!.revision &&
     !before!.proposals.some(p => p.id === latest.id);
-  const proposal = produced ? latest : await services.previewScheduleChanges({ reason: cap(reason, 500) });
+  const proposal = produced && !intent ? latest : await services.previewScheduleChanges({ reason: cap(reason, 500),intent });
   return settleProposal(services,proposal);
 }
 export async function settleProposal(services:ApplicationServices,initial:ScheduleChangeProposal):Promise<{schedule:ScheduleSummary;ctx:StudentContext}>{

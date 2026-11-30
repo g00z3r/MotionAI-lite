@@ -6,6 +6,8 @@ import { requireRecord, ServiceError } from '../../core/errors';
 
 import { allocate, validateSchedule } from './engine';
 import { importSyllabus } from './syllabus';
+import { changeCommitment } from './commitments';
+import { savePlanningAvailability } from './planning';
 
 function minor(changes: ScheduleChange[], today: string): boolean {
   if (!changes.length) return true;
@@ -16,8 +18,8 @@ function minor(changes: ScheduleChange[], today: string): boolean {
   const {start:as,end:ae,...restA}=a, {start:bs,end:be,...restB}=b;
   return shift<=30*60000 && Date.parse(a.end)-Date.parse(a.start)===Date.parse(b.end)-Date.parse(b.start) && JSON.stringify(restA)===JSON.stringify(restB);
 }
-function propose(state: StudentContext, reason: string, start: string, end: string): ScheduleChangeProposal {
-  const result=allocate(state,start,end,reason);
+function propose(state: StudentContext, reason: string, start: string, end: string, intent?: import('../../../shared/types').ScheduleIntent): ScheduleChangeProposal {
+  const result=allocate(state,start,end,intent);
   const changes: ScheduleChange[]=[];
   const next=new Map(result.sessions.map(s=>[s.id,s]));
   for(const before of state.sessions) {
@@ -26,12 +28,21 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
     next.delete(before.id);
   }
   for(const after of next.values()) changes.push({id:randomUUID(),sessionId:after.id,before:null,after:structuredClone(after),reason});
-  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,changes,severity:minor(changes,state.today)?'minor':'major',status:'pending',unscheduledMinutes:result.unscheduledMinutes};
+  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),changes,severity:minor(changes,state.today)?'minor':'major',status:'pending',unscheduledMinutes:result.unscheduledMinutes};
   state.proposals.push(proposal);
   return proposal;
 }
-export function preview(state: StudentContext, reason: string): ScheduleChangeProposal {
-  return propose(state,reason,state.today,state.profile.semesterEnd);
+export function preview(state: StudentContext, reason: string, intent?: import('../../../shared/types').ScheduleIntent): ScheduleChangeProposal {
+  if(intent?.excludeCourseDates?.some(item=>!state.courses.some(c=>c.id===item.courseId)))throw new ServiceError('NOT_FOUND','Course in schedule request not found.');
+  return propose(state,reason,state.today,state.profile.semesterEnd,intent);
+}
+function saveGoal(state:StudentContext,input:Parameters<ApplicationServices['updateAcademicGoal']>[0],adapt=true){
+ const goal=requireRecord(state.goals.find(g=>g.id===input.goalId),'Goal');
+ if(input.targetGrade!==undefined)goal.targetGrade=input.targetGrade;if(input.weeklyMinutes!==undefined)goal.weeklyMinutes=input.weeklyMinutes;
+ if(input.studyWeekdays===null)delete goal.studyWeekdays;else if(input.studyWeekdays!==undefined)goal.studyWeekdays=[...input.studyWeekdays];
+ requireRecord(state.courses.find(c=>c.id===goal.courseId),'Course').targetGrade=goal.targetGrade;
+ if(adapt)previewAfterEdit(state,'Academic goal updated: reconcile future study allocations');
+ return goal;
 }
 // Editing keeps its existing response; consumers discover the preview in context.
 // Empty onboarding workspaces still use explicit initial generation.
@@ -78,7 +89,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   state.sessions=result;
   proposal.status='applied';
   return proposal;
-}export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
+}export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'simulateScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
   return {
     async importSyllabus(input) {
       return importSyllabus(input, store.read());
@@ -101,14 +112,13 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       previewAfterEdit(state,'Grade updated: reconsider course priority and future study demand');
       return assessment;
     }),
-    updateAcademicGoal: ({ goalId, targetGrade, weeklyMinutes }) => store.mutate(state => {
-      const goal = requireRecord(state.goals.find(g => g.id === goalId), 'Goal');
-      Object.assign(goal, { targetGrade, weeklyMinutes });
-      requireRecord(state.courses.find(c => c.id === goal.courseId), 'Course').targetGrade = targetGrade;
-      previewAfterEdit(state,'Academic goal updated: reconcile future study allocations');
-      return goal;
-    }),
-    previewScheduleChanges: ({ reason }) => store.mutate(state => preview(state, reason)),
+    updateAcademicGoal: input => store.mutate(state => saveGoal(state,input)),
+    previewScheduleChanges: ({ reason, intent }) => store.mutate(state => preview(state, reason, intent)),
+    async simulateScheduleChanges({ reason, intent,edits=[] }) {
+      const draft=store.read();
+      for(const edit of edits){if(edit.kind==='availability')savePlanningAvailability(draft,{availability:edit.availability},false);else if(edit.kind==='goalDays'){const goal=requireRecord(draft.goals.find(g=>g.id===edit.goalId),'Goal');saveGoal(draft,{goalId:goal.id,targetGrade:goal.targetGrade,weeklyMinutes:goal.weeklyMinutes,studyWeekdays:edit.days},false);}else changeCommitment(draft,edit,false);}
+      return preview(draft, reason, intent);
+    },
     applyScheduleChanges: ({ proposalId, approved }) => store.mutate(state => apply(state, proposalId, approved)),
     async getAcademicProgress() {
       const state = store.read();

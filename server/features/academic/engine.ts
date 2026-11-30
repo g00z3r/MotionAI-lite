@@ -17,7 +17,7 @@ function localParts(time: number, timezone: string) {
   const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour)*60 + Number(p.minute) };
 }
-function instant(date: string, minutes: number, zone: string) {
+export function instant(date: string, minutes: number, zone: string) {
   const target = Date.parse(`${date}T00:00:00Z`) + minutes*60000;
   let value = target;
   for (let i=0; i<4; i++) {
@@ -95,12 +95,24 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
 }
 
 interface Task { courseId: string; start: string; end: string; remaining: number; assigned: number; score: number; recoveryId?: string }
-export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, reason = '') {
+export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: import('../../../shared/types').ScheduleIntent = {}) {
   const start=[requestedStart,state.today,state.profile.semesterStart].sort().at(-1)!;
   const end=[requestedEnd,state.profile.semesterEnd].sort()[0];
   if(start>end) return {sessions:state.sessions,unscheduledMinutes:0,outstandingCatchUpMinutes:0};
-  const postponeDays = new Set([...reason.matchAll(/\[POSTPONE_DAY:(\d{4}-\d{2}-\d{2})\]/g)].map(m => m[1]));
-  const skipCourseDays = new Set([...reason.matchAll(/\[SKIP_COURSE_DAY:([^:\]]+):(\d{4}-\d{2}-\d{2})\]/g)].map(m => `${m[1]}:${m[2]}`));
+  const postponeDays = new Set(intent.excludeDates || []);
+  const skipCourseDays = new Set((intent.excludeCourseDates || []).map(x => `${x.courseId}:${x.date}`));
+  const allowedDay=(courseId:string,date:string)=>{const days=state.goals.find(g=>g.courseId===courseId)?.studyWeekdays;return !days||days.includes((new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7+1);};
+  const moves=new Map((intent.moves||[]).map(move=>[move.sessionId,move]));
+  if(moves.size!==(intent.moves||[]).length)throw new ServiceError('INVALID_INPUT','A session cannot be moved twice in one request.');
+  const requestedSessions=state.sessions.map(s=>{
+    const move=moves.get(s.id);if(!move)return s;
+    if(s.status!=='planned'||s.date<state.today)throw new ServiceError('HISTORY_PROTECTED','Only current or future planned sessions can move.');
+    const date=localParts(Date.parse(move.start),state.profile.timezone).date;
+    if(date<start||date>end||localParts(Date.parse(move.end)-1,state.profile.timezone).date!==date||Date.parse(move.end)-Date.parse(move.start)!==s.durationMinutes*60000)throw new ServiceError('INVALID_INPUT','Move must preserve session minutes and stay on one available day in the planning range.');
+    if(s.assessmentId&&state.assessments.some(a=>a.id===s.assessmentId&&a.dueDate<date))throw new ServiceError('INVALID_INPUT','Study cannot move beyond its assessment deadline.');
+    return {...s,mode:'timed' as const,date,start:move.start,end:move.end};
+  });
+  if([...moves.keys()].some(id=>!state.sessions.some(s=>s.id===id)))throw new ServiceError('NOT_FOUND','The study session to move no longer exists.');
   const tasks: Task[]=[];
   const surplus=new Map<string,number>();
   for(const log of state.logs) {
@@ -159,8 +171,9 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     }
   }
   const outstandingCatchUpMinutes=tasks.filter(t=>t.recoveryId).reduce((n,t)=>n+t.remaining,0);
-  const editable=state.sessions.filter(s=>s.status==='planned' && s.date>=start && s.date<=end);
-  const kept=state.sessions.filter(s=>!editable.includes(s));
+  const editable=requestedSessions.filter(s=>s.status==='planned' && s.date>=start && s.date<=end);
+  const editableIds=new Set(editable.map(s=>s.id));
+  const kept=state.sessions.filter(s=>!editableIds.has(s.id));
   const generated: StudySession[]=[];
   for(let date=start;date<=end;date=addDays(date,1)) {
     if (postponeDays.has(date)) continue;
@@ -169,13 +182,14 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     for(const s of kept.filter(s=>s.date===date && s.status!=='missed')) {
       if(s.mode==='timed') slots=subtract(slots,Date.parse(s.start),Date.parse(s.end)); else flexible+=s.durationMinutes;
     }
-    const candidates=editable.filter(s=>s.date===date && !skipCourseDays.has(`${s.courseId}:${date}`)).sort((a,b)=>a.mode===b.mode?a.id.localeCompare(b.id):a.mode==='timed'?-1:1);
+    const candidates=editable.filter(s=>s.date===date && allowedDay(s.courseId,date) && !skipCourseDays.has(`${s.courseId}:${date}`)).sort((a,b)=>Number(moves.has(b.id))-Number(moves.has(a.id))||(a.mode===b.mode?a.id.localeCompare(b.id):a.mode==='timed'?-1:1));
     for(let s of candidates) {
-      if(s.title!=='Catch-up study' && s.durationMinutes>state.profile.preferredSessionMinutes) continue;
-      const task=tasks.find(t=>t.courseId===s.courseId && t.start<=date && t.end>=date && t.remaining>=s.durationMinutes && (t.recoveryId ? t.recoveryId===s.id : !recovery.has(s.id)));
-      if(!task || (s.assessmentId && !state.assessments.some(a=>a.id===s.assessmentId && a.dueDate>=date))) continue;
+      const pinned=moves.has(s.id);
+      if(!pinned&&s.title!=='Catch-up study' && s.durationMinutes>state.profile.preferredSessionMinutes) continue;
+      const task=tasks.find(t=>t.courseId===s.courseId && t.start<=date && t.end>=date && (pinned||t.remaining>=s.durationMinutes) && (t.recoveryId ? t.recoveryId===s.id : !recovery.has(s.id)));
+      if(!pinned&&!task || (s.assessmentId && !state.assessments.some(a=>a.id===s.assessmentId && a.dueDate>=date))) continue;
       let next=reserve(slots,s);
-      if(!next && s.mode==='timed') {
+      if(!next && s.mode==='timed'&&!pinned) {
         const duration=s.durationMinutes*60000, old=Date.parse(s.start);
         const options=slots.filter(w=>w.end-w.start>=duration).map(w=>Math.max(w.start,Math.min(old,w.end-duration))).sort((a,b)=>Math.abs(a-old)-Math.abs(b-old)||a-b);
         if(options.length) {
@@ -183,9 +197,9 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
           next=reserve(slots,s);
         }
       }
-      if(!next || total(next)<flexible+(s.mode==='flexible'?s.durationMinutes:0)) continue;
+      if(!next || total(next)<flexible+(s.mode==='flexible'?s.durationMinutes:0)) {if(pinned)throw new ServiceError('INVALID_INPUT','That requested study slot conflicts with fixed commitments, history or availability.');continue;}
       slots=next; if(s.mode==='flexible') flexible+=s.durationMinutes;
-      generated.push(s); task.remaining-=s.durationMinutes; task.assigned+=s.durationMinutes;
+      generated.push(s); if(task){task.remaining=Math.max(0,task.remaining-s.durationMinutes); task.assigned+=s.durationMinutes;}
     }
     const minBlock = Math.min(30, state.profile.preferredSessionMinutes);
     const snapTime = (t: number, lo: number, hi: number, stepMin: number) => {
@@ -202,7 +216,7 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       return assessment.title;
     };
     while(total(slots)>flexible) {
-      const task=tasks.filter(t=>t.start<=date && t.end>=date && t.remaining>0 && !skipCourseDays.has(`${t.courseId}:${date}`) && (!t.recoveryId || (t.remaining<=total(slots)-flexible && !generated.some(s=>s.id===t.recoveryId)))).sort((a,b)=>b.score/(1+b.assigned/state.profile.preferredSessionMinutes)-a.score/(1+a.assigned/state.profile.preferredSessionMinutes) || a.courseId.localeCompare(b.courseId) || (a.recoveryId||'').localeCompare(b.recoveryId||''))[0];
+      const task=tasks.filter(t=>t.start<=date && t.end>=date && t.remaining>0 && allowedDay(t.courseId,date) && !skipCourseDays.has(`${t.courseId}:${date}`) && (!t.recoveryId || (t.remaining<=total(slots)-flexible && !generated.some(s=>s.id===t.recoveryId)))).sort((a,b)=>b.score/(1+b.assigned/state.profile.preferredSessionMinutes)-a.score/(1+a.assigned/state.profile.preferredSessionMinutes) || a.courseId.localeCompare(b.courseId) || (a.recoveryId||'').localeCompare(b.recoveryId||''))[0];
       if(!task) break;
       const capLeft = total(slots) - flexible;
       let desired: number;
@@ -253,6 +267,7 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       task.remaining-=desired; task.assigned+=desired;
     }
   }
+  if([...moves.keys()].some(id=>!generated.some(s=>s.id===id)))throw new ServiceError('INVALID_INPUT','The requested move conflicts with excluded dates or course constraints.');
   return {sessions:[...kept,...generated],unscheduledMinutes:tasks.reduce((n,t)=>n+t.remaining,0),outstandingCatchUpMinutes};
 }
 
