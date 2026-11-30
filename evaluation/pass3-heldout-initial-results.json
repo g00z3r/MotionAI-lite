@@ -1,0 +1,348 @@
+{
+  "note": "Small authored source-based diagnostic; field accuracies count unknown=null as correct where annotated. Recurrence recall covers explicit complete wall-clock schedules. Office count does not establish correct person/time association. Review effort is an edit-count proxy, not observed student usability.",
+  "summary": {
+    "documents": 3,
+    "assessmentPrecision": 0.6521739130434783,
+    "assessmentRecall": 0.9375,
+    "matchedDateAccuracy": 0.3333333333333333,
+    "matchedWeightAccuracy": 0.8666666666666667,
+    "courseIdentification": 0.6666666666666666,
+    "wrongDateAssociations": 2,
+    "predictedDates": 2,
+    "recurrencesFound": 4,
+    "recurrencesExpected": 5,
+    "officeEntriesFound": 4,
+    "officeEntriesExpected": 5,
+    "medianMs": 503.8932999999997
+  },
+  "results": [
+    {
+      "id": "laboratory",
+      "split": "heldout",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "courseCorrect": false,
+      "expected": 2,
+      "extracted": 3,
+      "truePositives": 1,
+      "falsePositives": [
+        {
+          "title": "Achieve a minimum of",
+          "date": null,
+          "weight": 50
+        },
+        {
+          "title": "Presentations: Delivered at beginning of Lab",
+          "date": null,
+          "weight": 70
+        }
+      ],
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "actualDate": null,
+          "expectedWeight": 30,
+          "actualWeight": null
+        }
+      ],
+      "dateAssociations": 0,
+      "wrongDateAssociations": 0,
+      "recurrences": [
+        {
+          "kind": "officeHours",
+          "days": [
+            2,
+            4
+          ],
+          "start": "12:30",
+          "end": "13:30",
+          "found": true
+        }
+      ],
+      "officeEntries": {
+        "expected": 2,
+        "found": 2
+      },
+      "review": {
+        "flagged": 5,
+        "missingFields": 4,
+        "extraRowsToExclude": 2
+      },
+      "milliseconds": 4060.4546,
+      "source": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf"
+    },
+    {
+      "id": "biochemistry",
+      "split": "heldout",
+      "sha256": "12cb3b1781a4892cdc938bf0e47743b15f9162cb3f10cc3021399e7a3deda16a",
+      "courseCorrect": true,
+      "expected": 9,
+      "extracted": 9,
+      "truePositives": 9,
+      "falsePositives": [],
+      "fields": [
+        {
+          "label": "Quiz 1",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-09-16",
+          "actualDate": null,
+          "expectedWeight": 1,
+          "actualWeight": 1
+        },
+        {
+          "label": "Quiz 2",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-09-25",
+          "actualDate": null,
+          "expectedWeight": 1.5,
+          "actualWeight": 1.5
+        },
+        {
+          "label": "Quiz 3",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-10-08",
+          "actualDate": null,
+          "expectedWeight": 1.5,
+          "actualWeight": 1.5
+        },
+        {
+          "label": "Quiz 4",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-10-28",
+          "actualDate": null,
+          "expectedWeight": 1.5,
+          "actualWeight": 1.5
+        },
+        {
+          "label": "Quiz 5",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-11-08",
+          "actualDate": null,
+          "expectedWeight": 1.5,
+          "actualWeight": 1.5
+        },
+        {
+          "label": "Quiz 6",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-11-25",
+          "actualDate": null,
+          "expectedWeight": 1.5,
+          "actualWeight": 1.5
+        },
+        {
+          "label": "Midterm 1",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": "2024-10-09",
+          "actualDate": null,
+          "expectedWeight": null,
+          "actualWeight": 30
+        },
+        {
+          "label": "Midterm assignment",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2024-11-11",
+          "actualDate": null,
+          "expectedWeight": 11.5,
+          "actualWeight": 11.5
+        },
+        {
+          "label": "Final exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "expectedDate": null,
+          "actualDate": null,
+          "expectedWeight": 50,
+          "actualWeight": 50
+        }
+      ],
+      "dateAssociations": 0,
+      "wrongDateAssociations": 0,
+      "recurrences": [
+        {
+          "kind": "officeHours",
+          "days": [
+            1
+          ],
+          "start": "09:30",
+          "end": "11:00",
+          "found": true
+        },
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            3
+          ],
+          "start": "08:30",
+          "end": "09:20",
+          "found": true
+        },
+        {
+          "kind": "lecture",
+          "days": [
+            5
+          ],
+          "start": "10:30",
+          "end": "11:20",
+          "found": true
+        }
+      ],
+      "officeEntries": {
+        "expected": 2,
+        "found": 2
+      },
+      "review": {
+        "flagged": 15,
+        "missingFields": 9,
+        "extraRowsToExclude": 0
+      },
+      "milliseconds": 503.8932999999997,
+      "source": "https://biochem.healthsci.mcmaster.ca/wp-content/uploads/2024/09/BIOCHEM-4E03-F2024-updated-Aug-26.pdf"
+    },
+    {
+      "id": "history769",
+      "split": "heldout",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "courseCorrect": true,
+      "expected": 5,
+      "extracted": 11,
+      "truePositives": 5,
+      "falsePositives": [
+        {
+          "title": "First Presentations (papers",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "title": "Second/Final Presentations (papers",
+          "date": "2020-12-10",
+          "weight": null
+        },
+        {
+          "title": "of your course grade. Submit each of your analysis papers to the appropriate dropbox on",
+          "date": null,
+          "weight": 30
+        },
+        {
+          "title": "participants you may receive a failing grade for participation. Your participation is",
+          "date": null,
+          "weight": 18
+        },
+        {
+          "title": "and your first paper is",
+          "date": null,
+          "weight": null
+        },
+        {
+          "title": "and the second paper",
+          "date": null,
+          "weight": null
+        }
+      ],
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "expectedDate": null,
+          "actualDate": null,
+          "expectedWeight": 30,
+          "actualWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "expectedDate": null,
+          "actualDate": null,
+          "expectedWeight": 18,
+          "actualWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "expectedDate": null,
+          "actualDate": null,
+          "expectedWeight": 12,
+          "actualWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2020-10-29",
+          "actualDate": null,
+          "expectedWeight": 18,
+          "actualWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "expectedDate": "2020-12-10",
+          "actualDate": null,
+          "expectedWeight": 22,
+          "actualWeight": 22
+        }
+      ],
+      "dateAssociations": 2,
+      "wrongDateAssociations": 2,
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": false
+        }
+      ],
+      "officeEntries": {
+        "expected": 1,
+        "found": 0
+      },
+      "review": {
+        "flagged": 11,
+        "missingFields": 13,
+        "extraRowsToExclude": 6
+      },
+      "milliseconds": 222.63370000000032,
+      "source": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf"
+    }
+  ]
+}

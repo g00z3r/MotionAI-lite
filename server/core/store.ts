@@ -27,6 +27,13 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
     await db.write();
   }
   const data = () => db.data as Database;
+  // Additive academic schema v1. Never rebuild or replace existing domain records.
+  let migrated=false;
+  for(const term of Object.values(data().terms)) if(term.academicVersion!==1){
+    term.academicActivities ||= []; term.academicExceptions ||= []; term.syllabusImports ||= [];
+    term.academicVersion=1; migrated=true;
+  }
+  if(migrated){data().revision++;for(const term of Object.values(data().terms))term.revision=data().revision;await db.write();}
   // Non-destructively backfill known demo midterm times on existing demo-student records only.
   // Never fabricate times for imported syllabuses or alter progress, commitments, or study history.
   let backfilled = false;
@@ -62,7 +69,7 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
       create: input => transaction(draft => {
         check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
-        draft.terms[semester.id] = { ...createSeed(), semester, profile: { ...current.profile, semesterStart: input.start, semesterEnd: input.end }, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [] };
+        draft.terms[semester.id] = { ...createSeed(), semester, profile: { ...current.profile, semesterStart: input.start, semesterEnd: input.end }, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
         return semester;
       }),
       select: id => transaction(draft => { check(draft);if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...draft.terms[id], revision: draft.revision+1 }; }).then(result=>{if(expected)expected=id;return result;}),

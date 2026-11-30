@@ -11,23 +11,9 @@ const uuid = (key: string) => {
   return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;
 };
 
-// Local wall-clock conversion uses the profile's IANA zone, including DST.
-function localParts(time: number, timezone: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(time);
-  const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour)*60 + Number(p.minute) };
-}
-export function instant(date: string, minutes: number, zone: string) {
-  const target = Date.parse(`${date}T00:00:00Z`) + minutes*60000;
-  let value = target;
-  for (let i=0; i<4; i++) {
-    const p = localParts(value, zone);
-    const actual = Date.parse(`${p.date}T00:00:00Z`) + p.minutes*60000;
-    if (actual === target) return value;
-    value += target-actual;
-  }
-  throw new ServiceError('INVALID_INPUT', 'Availability falls in a daylight-saving clock gap.');
-}
+import { instant, localParts } from '../../../shared/calendarTime';
+export { instant } from '../../../shared/calendarTime';
+import { academicOccurrences } from '../../../shared/academicCalendar';
 type Slot = { start: number; end: number };
 function subtract(slots: Slot[], start: number, end: number): Slot[] {
   return slots.flatMap(s => end <= s.start || start >= s.end ? [s] : [
@@ -44,7 +30,9 @@ function capacity(state: StudentContext, date: string): Slot[] {
     const last=slots.at(-1);
     if(last && s.start<=last.end) last.end=Math.max(last.end,s.end); else slots.push(s);
   }
-  const afterCommitments = state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), slots);
+  const protectedActivities=academicOccurrences(state,date,date).filter(a=>a.confirmed&&!a.optional);
+  const afterClasses=protectedActivities.reduce((s,a)=>subtract(s,Date.parse(a.start),Date.parse(a.end)),slots);
+  const afterCommitments = state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), afterClasses);
   return state.assessments.reduce((s,a)=>a.start && a.end ? subtract(s,Date.parse(a.start),Date.parse(a.end)) : s, afterCommitments);
 }
 const total = (slots: Slot[]) => slots.reduce((n,s)=>n+(s.end-s.start)/60000,0);

@@ -186,7 +186,7 @@ test('conversational PDF review is repeatable, preserves unknown facts and saves
  const before=f.store.read();const preview=await command(f.services,{text:'Review this syllabus',sessionId:f.sessionId,attachment:{filename:'syllabus.pdf',base64:samplePdf()}});
  assert.equal(preview.tool,'importSyllabus');assert.match(String((preview.data?.preview as {text:string}).text),/Biology/);assert.deepEqual(f.store.read(),before);
  await f.talk('calculus');assert.equal((await f.talk('Show me the extracted text')).tool,'import_review');
- const saved=await f.talk('Reviewed syllabus');assert.equal(saved.mutated,true,saved.reply);assert.equal(f.store.read().documents.at(-1)?.filename,'syllabus.pdf');
+ const saved=await f.talk('Reviewed syllabus');assert.equal(saved.mutated,false,saved.reply);assert.equal(f.store.read().documents.length,before.documents.length,'Pass 3 retains review until explicit course-structure confirmation');
  assert.deepEqual(f.store.read().courses,before.courses);assert.deepEqual(f.store.read().assessments,before.assessments);
  }finally{await f.cleanup();}
 });

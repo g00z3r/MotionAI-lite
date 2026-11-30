@@ -3,7 +3,8 @@ import { sendVoiceCommand, type VoiceAssistantCard, type VoiceCommandResult } fr
 import { CompanionDock, type CompanionState } from './Companion';
 import type { SessionRequest } from './StudySession';
 import type { ApplicationServices } from '../../../shared/services';
-import type { StudentContext } from '../../../shared/types';
+import type { StudentContext, SyllabusResult } from '../../../shared/types';
+import { SyllabusReview } from './SyllabusReview';
 
 export interface Recognition {
   continuous: boolean;
@@ -187,6 +188,7 @@ export function VoiceExperience({
     } catch {}
     return { id: crypto.randomUUID(), history: [] };
   });
+  const importSource=useRef<{filename:string;base64:string}|null>(null);
   const [response, setResponse] = useState<VoiceCommandResult | null>(memory.response || null);
   const [history, setHistory] = useState<ChatTurn[]>(memory.history);
   const [error, setError] = useState('');
@@ -308,6 +310,7 @@ export function VoiceExperience({
     try {
       const result = await sendVoiceCommand({ text: command, requestId:crypto.randomUUID(), ...(attachment?{attachment}:{}), sessionId: conversationId.current });
       if (!alive.current) return;
+      if(attachment&&result.tool==='importSyllabus')importSource.current=attachment;
       setHistory(prev => [...prev.slice(-38), { role: 'user', text: command }, { role: 'assistant', text: result.reply, ...(result.card ? { card: result.card } : {}) }]);
       setResponse(result);
       received(result);
@@ -563,6 +566,7 @@ export function VoiceExperience({
           {!processing && typeof (response?.data?.preview as {text?:unknown}|undefined)?.text==='string' && (
             <details><summary>Extracted syllabus text</summary><pre style={{whiteSpace:'pre-wrap',maxHeight:220,overflow:'auto'}}>{String((response!.data!.preview as {text:string}).text)}</pre></details>
           )}
+          {!processing&&importSource.current&&!!(response?.data?.preview as SyllabusResult|undefined)?.draft&&<details className="chat-syllabus-review"><summary>Review & confirm course structure</summary><SyllabusReview key={JSON.stringify((response!.data!.preview as SyllabusResult).draft)} s={context} preview={response!.data!.preview as SyllabusResult} source={importSource.current} save={async work=>{await work();run(()=>Promise.resolve());}} onSaved={()=>{importSource.current=null;setHistory(v=>[...v,{role:'assistant',text:'Reviewed course structure saved. Check the planner for a schedule proposal.'}]);setResponse(null);}}/></details>}
           {!processing && documentLinks.length>0 && <ul aria-label="Course document downloads">{documentLinks.map(d=><li key={d.id}><a href={`/api/documents/${encodeURIComponent(d.id)}`} target="_blank" rel="noreferrer">{d.title}</a></li>)}</ul>}
 
           {!processing && needsApproval && (

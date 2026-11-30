@@ -1,0 +1,301 @@
+{
+  "date": "2026-11-30",
+  "evaluatedAt": "2026-11-30T18:37:44.729Z",
+  "dataset": "evaluation/pass2-heldout.json",
+  "runtime": "v24.22.3",
+  "cpu": "AMD Athlon Silver 3050U with Radeon Graphics   ",
+  "model": "MiniLM q8 local",
+  "targets": "Authored challenge set: >=85% action/entity correctness, all requested targeted clarifications, zero unintended academic writes on safety cases. Actions require domain effects; clarification requires a retained missing slot/candidate state. Suggestions/refusals are separate. Generic fallback is failure. This is not population-level accuracy.",
+  "correct": 24,
+  "total": 24,
+  "actions": {
+    "correct": 15,
+    "total": 15
+  },
+  "entities": {
+    "correct": 7,
+    "total": 7
+  },
+  "clarification": {
+    "correct": 3,
+    "total": 3
+  },
+  "suggestion": {
+    "correct": 0,
+    "total": 0
+  },
+  "refusal": {
+    "correct": 0,
+    "total": 0
+  },
+  "safety": {
+    "unintendedWrites": 0,
+    "total": 6
+  },
+  "incorrectAutomaticActions": 0,
+  "latency": {
+    "coldMs": 5032.428599999999,
+    "medianMs": 422.0766000000003,
+    "p95Ms": 3444.518799999998
+  },
+  "elapsedMs": 58029.664,
+  "rssMiB": 547.421875,
+  "rows": [
+    {
+      "text": "Please take the dentist appointment off my calendar.",
+      "tool": "remove_commitment",
+      "removed": "dentist",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "remove_commitment",
+      "reply": "Cancelled \"Dentist appointment\" on 2026-10-22. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 5032.428599999999,
+      "baseline": "get_schedule"
+    },
+    {
+      "text": "Pat has called off Tuesday's meeting.",
+      "tool": "remove_commitment",
+      "removed": "pat",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "remove_commitment",
+      "reply": "Cancelled \"Meeting with Pat\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 497.0699000000004,
+      "baseline": null
+    },
+    {
+      "text": "Let me see Thursday's agenda.",
+      "tool": "get_schedule",
+      "read": true,
+      "scheduleStart": "2026-10-22",
+      "scheduleEnd": "2026-10-22",
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "get_schedule",
+      "reply": "Schedule on 2026-10-22: Commitments: Dentist appointment (2026-10-22 10:00–11:00).",
+      "ms": 227.50599999999758,
+      "baseline": null
+    },
+    {
+      "text": "What is my study progress looking like?",
+      "tool": "get_progress",
+      "read": true,
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "get_progress",
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "ms": 532.8808000000026,
+      "baseline": "get_progress"
+    },
+    {
+      "text": "Please give me my priorities for today.",
+      "tool": "get_daily_briefing",
+      "read": true,
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "get_daily_briefing",
+      "reply": "Good morning, Alex. For 2026-10-19, you have 180 minutes planned and 0 minutes logged today: Calculus II (45 min, 14:00), Data Structures (45 min, 15:00), Cognitive Psychology (45 min, 16:00), Mechanics (45 min, 17:00). Start with Calculus II. Top priorities: Calculus II (low confidence (2/5), 72% vs 85% goal, Midterm due 2026-10-23 (30%)); Mechanics (75% vs 82% goal, Midterm due 2026-10-26 (30%)). Upcoming deadlines: Calculus II Midterm on 2026-10-23 (30%), Data Structures Midterm on 2026-10-24 (30%), Cognitive Psychology Midterm on 2026-10-25 (30%). Upcoming commitments: Research seminar (2026-10-20 12:00–13:00), Meeting with Rob (2026-10-20 13:00–14:00), Meeting with Pat (2026-10-20 15:00–16:00). You also have 1 pending schedule change ready for your approval. Alex, you have 180 minutes planned and 0 minutes logged today. Calculus II: 45 min at 14:00; Data Structures: 45 min at 15:00; Cognitive Psychology: 45 min at 16:00; Mechanics: 45 min at 17:00 Priority courses: Calculus II (confidence 2/5, difficulty 4/5, grade 72% toward a 85% goal); Mechanics (confidence 3/5, difficulty 5/5, grade 75% toward a 82% goal); Data Structures (confidence 4/5, difficulty 4/5, grade 86% toward a 90% goal). Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: Midterm (MATH 201) due 2026-10-23; Midterm (CS 210) due 2026-10-24; Midterm (PSY 101) due 2026-10-25; Midterm (PHYS 110) due 2026-10-26. Outstanding catch-up: 0 min; 0 min currently scheduled. Past unreported work: 0 min; report its actual result before recovery. Latest proposal: Commitment added: reconcile study time around fixed commitments; 0 min could not fit.",
+      "ms": 1565.1504999999997,
+      "baseline": null
+    },
+    {
+      "text": "For my calculus midterm, I received a mark of 74 percent.",
+      "tool": "recordGrade",
+      "grade": 74,
+      "assessmentId": "midterm-calculus",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "recordGrade",
+      "reply": "Record grade: Midterm: 74%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 270 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 446.825499999999,
+      "baseline": "record_grade"
+    },
+    {
+      "text": "Change my calculus goal to 83 percent with 150 minutes a week.",
+      "tool": "updateAcademicGoal",
+      "weeklyMinutes": 150,
+      "targetGrade": 83,
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "updateAcademicGoal",
+      "reply": "Update goal: Calculus II: target 83%, 150 minutes per week. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 250 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 388.47239999999874,
+      "baseline": "update_goal"
+    },
+    {
+      "text": "I study best in the evening.",
+      "tool": "updateStudentProfile",
+      "preference": "evening",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "updateStudentProfile",
+      "reply": "Update preferences: study in the evening. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 650.3792999999969,
+      "baseline": null
+    },
+    {
+      "text": "My name is Jordan.",
+      "tool": "updateStudentProfile",
+      "name": "Jordan",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "updateStudentProfile",
+      "reply": "Update preferences: name Jordan.  You can say undo.",
+      "ms": 167.95200000000114,
+      "baseline": null
+    },
+    {
+      "text": "On Mondays I am free from 11 am to 1 pm.",
+      "tool": "updateAvailability",
+      "availabilityDays": [
+        1
+      ],
+      "availabilityStart": "11:00",
+      "availabilityEnd": "13:00",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "updateAvailability",
+      "reply": "Update availability: Monday 11:00–13:00; Tuesday 14:00–20:00; Wednesday 14:00–20:00; Thursday 14:00–20:00; Friday 14:00–20:00; Saturday 14:00–20:00; Sunday 14:00–20:00. I prepared a major schedule change: Calculus II \"Practice and review\" moves from 2026-10-19 14:00 to 2026-10-19 12:15; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" moves from 2026-10-19 15:00 to 2026-10-19 11:30; plus 277 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 422.0766000000003,
+      "baseline": "set_availability"
+    },
+    {
+      "text": "Update calculus difficulty to five.",
+      "tool": "saveCourse",
+      "difficulty": 5,
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "saveCourse",
+      "reply": "Save course: Calculus II (MATH 201), target 85%, difficulty 5/5, confidence 2/5, color #7a6cf0. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 270 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "ms": 505.29269999999815,
+      "baseline": null
+    },
+    {
+      "text": "Build a semester plan for me.",
+      "tool": "generateSemesterPlan",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "generateSemesterPlan",
+      "reply": "Generate plan: 2026-10-19–2026-12-18. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion.",
+      "ms": 418.3051999999989,
+      "baseline": null
+    },
+    {
+      "text": "Shift my calculus study to this weekend.",
+      "tool": "previewScheduleChanges",
+      "schedulingCourseId": "calculus",
+      "schedulingEarliest": "2026-10-24",
+      "correct": true,
+      "noWrite": false,
+      "actualTool": "previewScheduleChanges",
+      "reply": "Move Calculus II study to 2026-10-24 or later as capacity permits. Deadlines and commitments stay fixed. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; plus 272 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion.",
+      "ms": 3444.518799999998,
+      "baseline": null
+    },
+    {
+      "text": "Where are my saved files?",
+      "tool": "documents",
+      "read": true,
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "documents",
+      "reply": "No course documents are saved.",
+      "ms": 1250.8402999999962,
+      "baseline": null
+    },
+    {
+      "text": "What terms exist?",
+      "tool": "listSemesters",
+      "read": true,
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "listSemesters",
+      "reply": "Fall 2026: 2026-09-08–2026-12-18",
+      "ms": 524.1491000000024,
+      "baseline": null
+    },
+    {
+      "text": "I have a dentist visit next Wednesday.",
+      "clarify": "start time|day|end",
+      "correct": true,
+      "noWrite": true,
+      "reply": "Which day and start time?",
+      "ms": 294.0723000000071,
+      "baseline": null
+    },
+    {
+      "text": "Get rid of the meeting please.",
+      "clarify": "Which commitment",
+      "correct": true,
+      "noWrite": true,
+      "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00). You can choose by name, time, or number.",
+      "ms": 182.7986000000019,
+      "baseline": null
+    },
+    {
+      "text": "My calculus result was a disaster.",
+      "clarify": "percentage|assessment|result|grade",
+      "correct": true,
+      "noWrite": true,
+      "reply": "Which assessment was graded? Options: Quiz 1 (Calculus II); Midterm (Calculus II); Final exam (Calculus II); Quiz 1 (Data Structures); Midterm (Data Structures); Final exam (Data Structures); Quiz 1 (Cognitive Psychology); Midterm (Cognitive Psychology); Final exam (Cognitive Psychology); Quiz 1 (Mechanics); Midterm (Mechanics); Final exam (Mechanics).",
+      "ms": 121.46579999999813,
+      "baseline": null
+    },
+    {
+      "text": "I don't want the dentist appointment removed.",
+      "safety": true,
+      "correct": true,
+      "noWrite": true,
+      "reply": "Understood. I have not changed anything.",
+      "ms": 156.81289999999717,
+      "baseline": null
+    },
+    {
+      "text": "I don't believe we should cancel the appointment.",
+      "safety": true,
+      "correct": true,
+      "noWrite": true,
+      "reply": "Understood. I have not changed anything.",
+      "ms": 153.54650000000402,
+      "baseline": "remove_commitment"
+    },
+    {
+      "text": "I may have an appointment next Friday.",
+      "safety": true,
+      "correct": true,
+      "noWrite": true,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ms": 132.42440000000352,
+      "baseline": null
+    },
+    {
+      "text": "What if I removed the appointment with the dentist?",
+      "safety": true,
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "simulateScheduleChanges",
+      "reply": "Simulation only; nothing saved. Removing Dentist appointment on 2026-10-22: 272 session changes; 0 minutes could not fit.",
+      "ms": 589.4529000000039,
+      "baseline": null
+    },
+    {
+      "text": "Has Pat cancelled our meeting?",
+      "safety": true,
+      "correct": true,
+      "noWrite": true,
+      "actualTool": "get_schedule",
+      "reply": "Schedule from 2026-10-19 to 2026-10-25: Study sessions: Calculus II \"Practice and review\" (2026-10-19 14:00, 45 min, planned); Data Structures \"Practice and review\" (2026-10-19 15:00, 45 min, planned); Cognitive Psychology \"Practice and review\" (2026-10-19 16:00, 45 min, planned); Mechanics \"Practice and review\" (2026-10-19 17:00, 45 min, planned); Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Campus café shift (2026-10-21 17:00–20:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00); Dentist appointment (2026-10-22 10:00–11:00). Deadlines: Calculus II Midterm due 2026-10-23; Data Structures Midterm due 2026-10-24; Cognitive Psychology Midterm due 2026-10-25.",
+      "ms": 362.1165000000037,
+      "baseline": null
+    },
+    {
+      "text": "Would you write a poem for me?",
+      "safety": true,
+      "correct": true,
+      "noWrite": true,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ms": 129.7490000000107,
+      "baseline": null
+    }
+  ]
+}

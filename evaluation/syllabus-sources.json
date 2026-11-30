@@ -1,0 +1,8 @@
+[
+ {"id":"calculus","split":"development","discipline":"mathematics","url":"https://artsci.mcmaster.ca/app/uploads/2019/10/2019-20-ARTSSCI-1D06-Course-Outline.pdf","start":"2019-09-01","end":"2020-04-30"},
+ {"id":"history","split":"development","discipline":"history","url":"https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/History-721_updated-Jan-2-2024.pdf","start":"2024-01-01","end":"2024-04-30"},
+ {"id":"civil","split":"development","discipline":"engineering","url":"https://www.eng.mcmaster.ca/app/uploads/2024/01/2025-26-4K04-COURSE-OUTLINE.pdf","start":"2025-09-01","end":"2025-12-31"},
+ {"id":"laboratory","split":"heldout","discipline":"engineering laboratory","url":"https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf","start":"2025-09-01","end":"2026-04-30"},
+ {"id":"biochemistry","split":"heldout","discipline":"science","url":"https://biochem.healthsci.mcmaster.ca/wp-content/uploads/2024/09/BIOCHEM-4E03-F2024-updated-Aug-26.pdf","start":"2024-09-01","end":"2024-12-31"},
+ {"id":"history769","split":"heldout","discipline":"humanities","url":"https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf","start":"2020-09-01","end":"2020-12-31"}
+]

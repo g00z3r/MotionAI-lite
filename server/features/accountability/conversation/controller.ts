@@ -12,6 +12,7 @@ import { say } from './responses';
 import { understand } from './language';
 import { simulate } from './simulation';
 import { capabilities } from './capabilities';
+import { academicDialogue, importSummary } from './academicDialogue';
 const queues = new Map<string, Promise<unknown>>();
 export async function handleVoiceCommand(rawServices: ApplicationServices, rawInput: VoiceCommandInput): Promise<AssistantResponse> {
     let input = voiceCommandInput.parse(rawInput);
@@ -153,7 +154,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                         if (/\b(?:save|log|check.?in)\b/i.test(text))
                             session.checkIn = undefined;
                     }
-                    result = say(meaning.negative ? 'Understood. I have not changed anything.' : 'That sounds uncertain. I have not saved anything. Tell me when the details are definite.');
+                    result = session.syllabusReview&&/don.t add.*readings|exclude.*readings/i.test(text)?(await academicDialogue(services,text,ctx,session,meaning))!:say(meaning.negative ? 'Understood. I have not changed anything.' : 'That sounds uncertain. I have not saved anything. Tell me when the details are definite.');
                 }
                 else if (meaning.hypothetical && !compound || session.simulation) {
                     result = await simulate(services, text, ctx, session, meaning) || await dialogue(services, text, ctx, session, meaning) || await executeVoiceCommand(services, { text, sessionId: key });
@@ -164,9 +165,10 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                         if (/\bsyllabus\b/i.test(text)) {
                             const preview = await services.importSyllabus({ filename: input.attachment.filename, pdfBase64: input.attachment.base64 });
                             session.importReview = { text: preview.text, filename: input.attachment.filename };
-                            session.task = { kind: 'document', service: 'saveDocument', args: { filename: input.attachment.filename, base64: input.attachment.base64 }, waiting: 'courseId' };
+                            session.syllabusReview={preview,source:input.attachment};
+                            session.task = undefined;
                             session.attachment = undefined;
-                            result = say(`I extracted the PDF text for review. ${preview.warnings.join(' ')} No course or assessment facts have been inferred. Which existing course is this syllabus for? You can add a course first, then resume this upload.`, { tool: 'importSyllabus', data: { preview } });
+                            result = importSummary(session);
                         }
                         else {
                             if (session.task?.kind === 'document') {
@@ -184,7 +186,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                         for (let i = 0; i < Math.min(parts.length, 5); i++) {
                             const part = parts[i], current = await services.getStudentContext({});
                             const partMeaning = parts.length === 1 ? meaning : await understand(part, current);
-                            const activeDialogue = session.task || session.selection || session.goalDialogue || session.personalTime || session.checkIn && !session.checkInPaused || session.studyMove || session.pendingMove || session.awaitingBehindCourse || session.awaitingFinishMinutes || /^(?:undo\b|resume\b|continue\b|back to\b)/i.test(part);
+                            const activeDialogue = session.academicCreate || session.academicSuggestion || session.academicEdit || session.syllabusReview || session.task || session.selection || session.goalDialogue || session.personalTime || session.checkIn && !session.checkInPaused || session.studyMove || session.pendingMove || session.awaitingBehindCourse || session.awaitingFinishMinutes || /^(?:undo\b|resume\b|continue\b|back to\b)/i.test(part);
                             const effectWord = /\b(?:cancel|delete|remove|move|save|record|apply|add)\b/i.test(part);
                             const unlicensed = !partMeaning.actionAuthorized && !partMeaning.dissatisfied && !partMeaning.question && (!activeDialogue || effectWord) && (['cancel', 'add', 'move', 'grade', 'goal', 'course', 'assessment', 'semester', 'profile', 'document', 'availability', 'study', 'plan'].includes(partMeaning.intent) || effectWord);
                             const activeLegacy = !session.task && (session.checkIn && !session.checkInPaused || session.personalTime || session.awaitingFinishMinutes || session.awaitingBehindCourse) && !/\b(?:what|show|briefing|progress|calendar)\b/i.test(part);
@@ -230,7 +232,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                     delete (session as unknown as Record<string, unknown>)[field];
                 Object.assign(session, { semesterId: after.semester.id, messages: [] });
             }
-            if (result.mutated && result.tool !== 'undo' && after.semester.id === ctx.semester.id && !['log_study', 'submit_check_in', 'evening_check_in', 'logStudySession', 'approve_schedule_change', 'applyScheduleChanges'].includes(result.tool || '') && ['profile', 'courses', 'assessments', 'goals', 'availability', 'commitments', 'documents'].some(k => JSON.stringify(ctx[k as keyof typeof ctx]) !== JSON.stringify(after[k as keyof typeof after]))) {
+            if (result.mutated && result.tool !== 'undo' && after.semester.id === ctx.semester.id && !['log_study', 'submit_check_in', 'evening_check_in', 'logStudySession', 'approve_schedule_change', 'applyScheduleChanges', 'confirmSyllabus'].includes(result.tool || '') && ['profile', 'courses', 'assessments', 'goals', 'availability', 'commitments', 'documents', 'academicActivities', 'academicExceptions'].some(k => JSON.stringify(ctx[k as keyof typeof ctx]) !== JSON.stringify(after[k as keyof typeof after]))) {
                 session.undo = { before: ctx, after, expires: Date.now() + 10 * 60000 };
                 if (!result.reply.includes('undo'))
                     result.reply += ' You can say undo.';

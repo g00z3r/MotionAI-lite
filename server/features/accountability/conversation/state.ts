@@ -65,6 +65,10 @@ export interface PersonalTimeDraft {
   reasonHint?: string;
 }
 export interface SessionState {
+  syllabusReview?:{preview:import('../../../../shared/types').SyllabusResult;source:{filename:string;base64:string};courseId?:string};
+  academicSuggestion?:{activityId:string;date:string;revision:number;expires:number};
+  academicEdit?:{id:string;scope?:'one'|'future'|'all';date:string;patch:import('../../../../shared/types').ActivityPatch};
+  academicCreate?:{kind:import('../../../../shared/types').ActivityKind;courseId?:string;weekdays?:number[];startTime?:string;endTime?:string;date?:string};
   lastVacatedSlot?:{start:string;end:string};
   studyMove?:{ids:string[];start:string;end:string};
   pendingMove?:{id:string;revision:number;expires:number};

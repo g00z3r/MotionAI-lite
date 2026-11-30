@@ -34,12 +34,12 @@ test('check-in persists, approval protects history, and stale proposals cannot a
     assert.deepEqual(store.read(),snapshot,'failed compound check-in rolls back');
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
-test('all 29 contracts are wired and callable; inputs reject invalid values', async () => {
+test('all current contracts are wired and callable; inputs reject invalid values', async () => {
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
-    assert.equal(Object.keys(services).length,29);
-    assert.equal(Object.keys(schemas).length,29);
+    assert.equal(Object.keys(services).length,33);
+    assert.deepEqual(Object.keys(services).sort(),Object.keys(schemas).sort());
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);
     assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);
@@ -271,7 +271,7 @@ test('openStore non-destructively backfills demo midterm times on existing DB wi
 
     const store = await openStore(dbPath);
     const ctx = store.read();
-    assert.equal(ctx.revision, 7);
+    assert.equal(ctx.revision, 8, 'additive academic schema migration invalidates old reviews once');
     assert.ok(ctx.commitments.some(c => c.id === 'custom-c'), 'existing commitments preserved');
     assert.equal(ctx.assessments.find(a => a.id === 'midterm-calculus')?.start, '2026-10-23T10:00:00-04:00');
     assert.equal(ctx.assessments.find(a => a.id === 'midterm-cs')?.start, '2026-10-24T13:00:00-04:00');

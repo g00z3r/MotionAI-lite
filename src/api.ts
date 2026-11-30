@@ -44,6 +44,7 @@ export async function sendVoiceCommand(input: { text: string; requestId?:string;
 }
 // Typed service object shared by frontend and voice adapter. Implementations stay server-side.
 export const services: ApplicationServices = {
+  confirmSyllabus:i=>callService('confirmSyllabus',i),saveAcademicActivity:i=>callService('saveAcademicActivity',i),editAcademicActivity:i=>callService('editAcademicActivity',i),attendAcademicOpportunity:i=>callService('attendAcademicOpportunity',i),
   editCommitment:input=>callService('editCommitment',input),removeCommitment:input=>callService('removeCommitment',input),
   getConversation:async()=>{throw new Error('Server-only service');},saveConversation:async()=>{throw new Error('Server-only service');},undoAcademicEdit:async()=>{throw new Error('Server-only service');},
   simulateScheduleChanges:input=>callService('simulateScheduleChanges',input),

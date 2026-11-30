@@ -8,6 +8,7 @@ import { allocate, validateSchedule } from './engine';
 import { importSyllabus } from './syllabus';
 import { changeCommitment } from './commitments';
 import { savePlanningAvailability } from './planning';
+import { academicOccurrences } from '../../../shared/academicCalendar';
 
 function minor(changes: ScheduleChange[], today: string): boolean {
   if (!changes.length) return true;
@@ -101,7 +102,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
     }),
     async getSchedule({ start, end }) {
       const state = store.read();
-      return { sessions: state.sessions.filter(s => s.date >= start && s.date <= end), assessments: state.assessments.filter(a => a.dueDate >= start && a.dueDate <= end), commitments: state.commitments.filter(c => c.start.slice(0,10) <= end && c.end.slice(0,10) >= start) };
+      return { sessions: state.sessions.filter(s => s.date >= start && s.date <= end), assessments: state.assessments.filter(a => a.dueDate >= start && a.dueDate <= end), commitments: state.commitments.filter(c => c.start.slice(0,10) <= end && c.end.slice(0,10) >= start), activities:academicOccurrences(state,start,end) };
     },
     recordGrade: ({ assessmentId, gradePercent }) => store.mutate(state => {
       const assessment = requireRecord(state.assessments.find(a => a.id === assessmentId), 'Assessment');

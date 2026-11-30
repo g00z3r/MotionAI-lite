@@ -1,5 +1,9 @@
 import type { AcademicGoal, AcademicProgress, Assessment, Availability, CheckInInput, CheckInResult, DailyBriefing, LocalDate, Schedule, ScheduleChangeProposal, StudentContext, StudentProfile, StudyLog, StudyReport, SyllabusImport, SyllabusResult } from './types';
 export interface ApplicationServices {
+  confirmSyllabus(input:import('./types').ConfirmSyllabusInput):Promise<{courseId:string;documentId:string;assessments:number;activities:number;reused:boolean}>;
+  saveAcademicActivity(input:{activity:Omit<import('./types').AcademicActivity,'id'> & {id?:string}}):Promise<import('./types').AcademicActivity>;
+  editAcademicActivity(input:{id:string;scope:'one'|'future'|'all';date:string;patch:import('./types').ActivityPatch}):Promise<import('./types').AcademicActivity>;
+  attendAcademicOpportunity(input:{activityId:string;date:string}):Promise<import('./types').Commitment>;
   getStudentContext(input: Record<string, never>): Promise<StudentContext>;
   updateStudentProfile(input: { patch: Partial<Pick<StudentProfile, 'name' | 'preferredSessionMinutes' | 'studyPreference'>> }): Promise<StudentProfile>;
   importSyllabus(input: SyllabusImport): Promise<SyllabusResult>;
@@ -27,7 +31,7 @@ export interface ApplicationServices {
   listSemesters(input: Record<string, never>): Promise<import('./types').Semester[]>;
   createSemester(input: {label:string;start:string;end:string}): Promise<import('./types').Semester>;
   selectSemester(input: {id:string}): Promise<StudentContext>;
-  saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number;currentGrade?:number}): Promise<import('./types').Course>;
+  saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number;currentGrade?:number;details?:import('./types').CourseDetails}): Promise<import('./types').Course>;
   saveAssessment(input: {id?:string;courseId:string;title:string;dueDate:string;start?:string;end?:string;weightPercent:number}): Promise<Assessment>;
   saveDocument(input: {id?:string;courseId:string;title:string;filename?:string;base64?:string}): Promise<import('./types').CourseDocument>;
   removeDocument(input: {id:string}): Promise<{removed:boolean}>;

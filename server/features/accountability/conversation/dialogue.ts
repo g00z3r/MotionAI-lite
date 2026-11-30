@@ -15,6 +15,7 @@ import type { AssistantResponse, SessionState } from './state';
 import { routeLocally } from './interpret';
 import nlp from 'compromise';
 import { planningIntent } from './planningIntent';
+import { academicDialogue } from './academicDialogue';
 const yes = (s: string) => /^(?:yes|yeah|yep|sure|ok(?:ay)?|go ahead|do it|save it|confirm|cancel it|remove it|move it|apply it)[.! ]*$/i.test(s.trim());
 function queryRange(text: string, m: Meaning, ctx: StudentContext): Record<string, unknown> {
     if (m.dates.length >= 2)
@@ -112,6 +113,7 @@ async function moveCommitment(services: ApplicationServices, ctx: StudentContext
 }
 export async function dialogue(services: ApplicationServices, text: string, ctx: StudentContext, session: SessionState, meaning?: Meaning): Promise<AssistantResponse | null> {
     const m = meaning || await understand(text, ctx), lower = text.toLowerCase();
+    const academic=await academicDialogue(services,text,ctx,session,m);if(academic)return academic;
     if (session.importReview && /\b(?:show|read|see)\b.+\b(?:extracted text|upload review|syllabus text|source text)\b/i.test(text))
         return say(`Extracted text from ${session.importReview.filename}. Unknown course and assessment details remain for you to enter.`, { tool: 'import_review', data: { preview: session.importReview } });
     if (/\bcopy\b.*\bmonday\b.*\bweekdays\b/i.test(text)) {

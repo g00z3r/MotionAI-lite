@@ -52,11 +52,11 @@ function cleanTaskTitle(title: string): string {
     .replace(/^Weekly study$/i, 'Concept review');
 }
 
-export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] }) {
+export function HourlyCalendar({ s, days, showOpportunities=false }: { s: StudentContext; days: string[];showOpportunities?:boolean }) {
   const scroll = useRef<HTMLDivElement>(null);
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
 
-  const dayBlocks = useMemo(() => days.map(day => ({ day, blocks: timedBlocks(s, day) })), [s, days]);
+  const dayBlocks = useMemo(() => days.map(day => ({ day, blocks: timedBlocks(s, day,showOpportunities) })), [s, days,showOpportunities]);
 
   const earliestMinute = useMemo(
     () => dayBlocks.flatMap(d => d.blocks).reduce((min, b) => Math.min(min, b.start), Infinity),
@@ -157,7 +157,8 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
               {blocks.map(x => {
                 const isCommitment = x.kind === 'Commitment';
                 const isAssessment = x.kind === 'Assessment';
-                const isFixed = isCommitment || isAssessment;
+                const isAcademicClass = !['Study','Opportunity','Commitment','Assessment'].includes(x.kind);
+                const isFixed = x.kind!=='Study'&&x.kind!=='Opportunity';
                 const session = !isFixed ? s.sessions.find(item => item.id === x.id) : undefined;
                 const assessment = isAssessment ? s.assessments.find(item => item.id === x.id) : undefined;
                 const course = s.courses.find(c => c.id === x.courseId);
@@ -175,11 +176,11 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                 const heightPx = Math.max(14, (duration / 60) * 64 - 2);
                 const tier = duration < 20 ? 'micro' : duration < 30 ? 'short' : duration < 60 ? 'medium' : 'long';
                 const theme = isCommitment ? { bg: '#f2f3f6', accent: '#8e95a8', ink: '#3b404d' } : courseTheme(x.courseId, course?.color);
-                const taskLabel = isCommitment ? x.title : isAssessment ? x.title : cleanTaskTitle(x.title);
+                const taskLabel = x.kind!=='Study' ? `${x.kind}: ${x.title}` : cleanTaskTitle(x.title);
                 const primaryLabel = isCommitment ? x.title : (course?.name || taskLabel);
                 const timeRange = `${fmtMin(x.start)}–${fmtMin(x.end)}`;
                 const weightLabel = assessment ? `${assessment.weightPercent}%` : '';
-                const tooltip = isCommitment
+                const tooltip = isAcademicClass ? `${course?.name||''} · ${x.kind}: ${x.title} · ${timeRange} · Protected class` : x.kind==='Opportunity' ? `${x.title} · ${timeRange} · Optional opportunity, availability is not reserved` : isCommitment
                   ? `${x.title} · ${timeRange} (${duration} min) · Protected commitment`
                   : isAssessment
                     ? `🔒 ${course?.name || ''} (${course?.code || ''}) · ${x.title} · ${timeRange} · ${weightLabel} · Fixed assessment`
@@ -189,7 +190,7 @@ export function HourlyCalendar({ s, days }: { s: StudentContext; days: string[] 
                   <article
                     data-motion-id={`${x.kind}:${x.id}`}
                     data-motion-version={JSON.stringify([x.title, x.start, x.end, session?.status, session?.date, assessment?.weightPercent])}
-                    className={`positioned-event ${isFixed ? 'event-fixed' : 'event-adaptive'} ${isAssessment ? 'event-assessment' : ''} tier-${tier} state-${state}`}
+                    className={`positioned-event ${isFixed ? 'event-fixed' : 'event-adaptive'} ${isAssessment ? 'event-assessment' : ''} ${isAcademicClass?'event-class':x.kind==='Opportunity'?'event-opportunity':''} tier-${tier} state-${state}`}
                     key={`${x.kind}-${x.id}`}
                     style={{
                       top: (x.start / 60) * 64 + 1,

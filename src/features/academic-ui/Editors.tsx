@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentContext, Course, Assessment, SyllabusResult } from '../../../shared/types';
 import { services } from '../../api';
+import { SyllabusReview } from './SyllabusReview';
+import { AcademicActivities } from './AcademicActivities';
 export type EditorProps={s:StudentContext;save:(work:()=>Promise<unknown>)=>Promise<void>;dirty:(value:boolean)=>void};
 export function Courses({s,save,dirty}:EditorProps){
  const [course,setCourse]=useState<Partial<Course>|null>(null);const [assessment,setAssessment]=useState<Partial<Assessment>|null>(null);
@@ -11,7 +13,7 @@ export function Courses({s,save,dirty}:EditorProps){
  <div className="courses">{s.courses.map(c=><article className="card course" key={c.id}><span style={{color:c.color}}>{c.code}</span><h3>{c.name}</h3><div className="grade"><strong>{c.currentGrade}%</strong><span>Target {c.targetGrade}%</span></div><div className="bar"><i style={{width:`${c.currentGrade}%`,background:c.color}}/></div><p>Confidence {c.confidence}/5</p>{s.goals.find(g=>g.courseId===c.id)?.studyWeekdays&&<p>Study days: {s.goals.find(g=>g.courseId===c.id)!.studyWeekdays!.map(d=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d-1]).join(', ')||'None'}</p>}<button className="text-button" disabled={!!course||!!assessment} onClick={()=>openCourse(c)}>Edit course</button><button className="text-button" onClick={()=>setSelected(c.id)}>Assignments</button></article>)}</div>
  {!s.courses.length?<section className="card empty"><h2>Your semester starts here</h2><p>Add your first course, then assignments and documents.</p></section>:<section className="card"><div className="section-heading"><h2>Assignments</h2><select aria-label="Assignment course" value={selected||s.courses[0].id} onChange={e=>setSelected(e.target.value)}>{s.courses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><button disabled={!!course||!!assessment} onClick={()=>setAssessment({courseId:selected||s.courses[0].id,title:'',dueDate:s.today,weightPercent:10})}>+ Add assignment</button></div>
  {assessment&&<form className="edit-form" onChange={()=>dirty(true)} onSubmit={async e=>{e.preventDefault();try{await save(()=>services.saveAssessment(assessment as Parameters<typeof services.saveAssessment>[0]));dirty(false);setAssessment(null);}catch{}}}><label>Title<input required value={assessment.title} onChange={e=>setAssessment({...assessment,title:e.target.value})}/></label><label>Deadline<input required type="date" min={s.semester.start} max={s.semester.end} value={assessment.dueDate} onChange={e=>setAssessment({...assessment,dueDate:e.target.value})}/></label><label>Weight (%)<input required type="number" min="0" max="100" value={assessment.weightPercent} onChange={e=>setAssessment({...assessment,weightPercent:Number(e.target.value)})}/></label><button>Save assignment</button></form>}
- {s.assessments.filter(a=>a.courseId===(selected||s.courses[0].id)).map(a=><div className="session" key={a.id}><div><strong>{a.title}</strong><p>{a.dueDate} · {a.weightPercent}%</p></div><button className="text-button" disabled={!!course||!!assessment} onClick={()=>setAssessment(a)}>Edit</button></div>)}</section>}</>;
+ {s.assessments.filter(a=>a.courseId===(selected||s.courses[0].id)).map(a=><div className="session" key={a.id}><div><strong>{a.title}</strong><p>{a.dueDate} · {a.weightPercent}%</p></div><button className="text-button" disabled={!!course||!!assessment} onClick={()=>setAssessment(a)}>Edit</button></div>)}</section>}<AcademicActivities s={s} save={save} dirty={dirty}/></>;
 }
 export function Profile({s,save,dirty}:EditorProps){
  const [profile,setProfile]=useState(s.profile);const [availability,setAvailability]=useState(s.availability);
@@ -25,46 +27,7 @@ export function Documents({s,save,dirty}:EditorProps){
 }
 
 export function SetupUpload({s,save,dirty}:EditorProps){
- const [file,setFile]=useState<File|null>(null);const [preview,setPreview]=useState<SyllabusResult|null>(null);
- const [name,setName]=useState('');const [code,setCode]=useState('');const [busy,setBusy]=useState(false);const [notice,setNotice]=useState('');
- type Row={title:string;dueDate:string;weightPercent:string;include:boolean};
- const [rows,setRows]=useState<Row[]>([]);const base64=useRef('');
- function accept(result:SyllabusResult){setPreview(result);setName(result.draft?.courseName??result.course.name);setCode(result.draft?.courseCode??result.course.code);setRows((result.draft?.assessments??result.assessments).map(a=>({title:a.title,dueDate:a.dueDate??'',weightPercent:a.weightPercent===null?'':String(a.weightPercent),include:true})));dirty(true);}
- // Retain saved IDs after a partial failure so retrying does not duplicate confirmed records.
- const saved=useRef<{courseId?:string;assessments:Record<number,string>;documentId?:string}>({assessments:{}});
- function edit(index:number,patch:Partial<Row>){setRows(v=>v.map((r,i)=>i===index?{...r,...patch}:r));dirty(true);}
- return <form className="card edit-form" onChange={()=>dirty(true)} onSubmit={async e=>{
-  e.preventDefault();if(busy)return;setBusy(true);setNotice('');
-  try{
-   if(!preview){
-    if(!file||file.size>10*1024*1024)throw new Error('Choose a syllabus PDF under 10 MB.');
-    base64.current=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(new Error('Could not read PDF.'));r.readAsDataURL(file);});
-    accept(await services.importSyllabus({filename:file.name,pdfBase64:base64.current}));
-    dirty(true);
-   }else{
-    // Validate the whole review before the first write. Out-of-semester dates stay unchanged.
-    const included=rows.filter(r=>r.include);
-    if(!name.trim()||!code.trim())throw new Error('Enter the course name and code.');
-    for(const r of included)if(!r.title.trim()||!r.dueDate||r.dueDate<s.semester.start||r.dueDate>s.semester.end||r.weightPercent===''||!Number.isFinite(Number(r.weightPercent))||Number(r.weightPercent)<0||Number(r.weightPercent)>100)throw new Error('Correct included assessment titles, dates and weights, or uncheck those rows. Dates must be within the active semester.');
-    await save(async()=>{
-     const course=await services.saveCourse({id:saved.current.courseId,name:name.trim(),code:code.trim(),color:preview.course.color,difficulty:preview.course.difficulty,confidence:preview.course.confidence,targetGrade:preview.course.targetGrade});
-     saved.current.courseId=course.id;
-     for(const [i,r] of rows.entries())if(r.include){const a=await services.saveAssessment({id:saved.current.assessments[i],courseId:course.id,title:r.title.trim(),dueDate:r.dueDate,weightPercent:Number(r.weightPercent)});saved.current.assessments[i]=a.id;}
-     const doc=await services.saveDocument({id:saved.current.documentId,courseId:course.id,title:'Syllabus',filename:file!.name,base64:base64.current});saved.current.documentId=doc.id;
-    });
-    dirty(false);setPreview(null);setFile(null);base64.current='';saved.current={assessments:{}};setNotice('Course, assessments and syllabus saved. The course has a 240 min/week goal. Review availability, then generate a semester plan.');
-   }
-  }catch(error){setNotice((saved.current.courseId?'Some records are already saved. Keep this review open and retry to finish without duplicates. ':'')+(error instanceof Error?error.message:'Could not import syllabus.')); }finally{setBusy(false);}
- }}><h2>Upload a syllabus</h2><p className="quiet">Read the extracted text, enter course and assessment details, then review and confirm before saving. All processing stays local.</p>
- {notice&&<p role="status">{notice}</p>}
- {!preview?<label className="dropzone"><span className="upload-symbol">+</span><strong>{file?.name||'Choose a syllabus PDF'}</strong><span>Text-based PDF / up to 10 MB</span><input disabled={busy} type="file" aria-label="Upload syllabus PDF" accept="application/pdf,.pdf" onChange={e=>{setFile(e.target.files?.[0]??null);setNotice('');dirty(true);}}/></label>:<>
- <h3>Review syllabus</h3><details open><summary>Extracted PDF text</summary><pre style={{whiteSpace:"pre-wrap",maxHeight:300,overflow:"auto"}}>{preview.text}</pre></details><button type="button" className="secondary" onClick={()=>{setRows(v=>[...v,{title:"",dueDate:"",weightPercent:"",include:true}]);dirty(true);}}>+ Assessment</button>{preview.warnings.map((w,i)=><p className="quiet" key={i}>{w}</p>)}
- <p>Active semester: {s.semester.start} to {s.semester.end}. Missing dates and weights are blank. Correct them or explicitly exclude the assessment.</p>
- <label>Course name<input disabled={busy} required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label><label>Course code<input disabled={busy} required maxLength={30} value={code} onChange={e=>setCode(e.target.value)}/></label>
- {rows.map((r,i)=><fieldset key={i} disabled={busy||!!saved.current.assessments[i]}><legend>Assessment {i+1}{saved.current.assessments[i]?' (saved; edit later in Courses)':''}</legend><label><input type="checkbox" checked={r.include} onChange={e=>edit(i,{include:e.target.checked})}/>Include this assessment</label>{r.include&&<div className="form-grid"><label>Title<input required maxLength={150} value={r.title} onChange={e=>edit(i,{title:e.target.value})}/></label><label>Deadline<input type="date" required min={s.semester.start} max={s.semester.end} value={r.dueDate} onChange={e=>edit(i,{dueDate:e.target.value})}/></label><label>Weight (%)<input type="number" required min="0" max="100" step="any" value={r.weightPercent} onChange={e=>edit(i,{weightPercent:e.target.value})}/></label></div>}</fieldset>)}
- <p>Defaults: target {preview.course.targetGrade}%, confidence {preview.course.confidence}/5, difficulty {preview.course.difficulty}/5. Edit these in Courses after confirming.</p>
- {!saved.current.courseId&&<button type="button" className="secondary" disabled={busy} onClick={()=>{setPreview(null);dirty(false);}}>Discard extraction</button>}
- </>}
- <button disabled={busy||!file}>{busy?(preview?'Saving confirmed information...':'Reading PDF...'):(preview?'Confirm & save course':'Read PDF for review')}</button>
- </form>;
+ const [file,setFile]=useState<File|null>(null),[preview,setPreview]=useState<SyllabusResult|null>(null),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ if(preview)return <section className="card"><SyllabusReview s={s} preview={preview} source={{filename:file!.name,base64:source}} save={save} dirty={dirty} onSaved={()=>{setPreview(null);setFile(null);setNotice('Reviewed academic records and source saved. Generate or review the schedule proposal.');}}/><button className="secondary" onClick={()=>{setPreview(null);dirty(false);}}>Discard review</button></section>;
+ return <form className="card edit-form" onSubmit={async e=>{e.preventDefault();if(!file)return;setBusy(true);setNotice('');try{if(file.size>10*1024*1024)throw new Error('Choose a PDF under 10 MB.');const base64=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});const result=await services.importSyllabus({filename:file.name,pdfBase64:base64});setSource(base64);setPreview(result);dirty(true);}catch(e){setNotice(e instanceof Error?e.message:'Could not read PDF.');}finally{setBusy(false);}}}><h2>Let Mr. Motion read your syllabus</h2><p>Extract assessments, classes and optional academic opportunities locally, then review the evidence before saving.</p><input aria-label="Upload syllabus PDF" type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>setFile(e.target.files?.[0]||null)}/>{notice&&<p role="status">{notice}</p>}<button disabled={busy||!file}>{busy?'Reading syllabus…':'Read PDF for review'}</button></form>;
 }

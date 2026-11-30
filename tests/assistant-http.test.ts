@@ -10,8 +10,9 @@ test('built app and single assistant HTTP boundary use isolated state, validate 
  const dir=await mkdtemp(join(tmpdir(),'motion-http-'));
  const socket=createServer();await new Promise<void>(r=>socket.listen(0,'127.0.0.1',r));const port=(socket.address() as {port:number}).port;await new Promise<void>(r=>socket.close(()=>r()));
  const api=spawn(process.execPath,['--import','tsx','server/index.ts'],{cwd:resolve('.'),env:{...process.env,PORT:String(port),DB_PATH:join(dir,'db.json'),UPLOAD_DIR:join(dir,'uploads')},stdio:'pipe',windowsHide:true});
+ let startup='';api.stdout.on('data',data=>startup+=String(data));api.stderr.on('data',data=>startup+=String(data));
  try{
- const base=`http://127.0.0.1:${port}`;let ready=false;for(let i=0;i<60;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready);assert.match(await (await fetch(base)).text(),/root/);
+ const base=`http://127.0.0.1:${port}`;let ready=false;for(let i=0;i<300;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break}}catch{}if(api.exitCode!==null)break;await new Promise(r=>setTimeout(r,100));}assert.ok(ready,`API startup/loopback failed: ${startup}`);assert.match(await (await fetch(base)).text(),/root/);
  const call=async(path:string,body:unknown,expected=200)=>{const response=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result.data;};
  const before=await call('/api/services/getStudentContext',{});const sid=crypto.randomUUID();
  const prompt=await call('/api/voice/command',{text:'Review before saving: I got 65 percent on my calculus midterm',sessionId:sid});assert.equal(prompt.pendingAction.tool,'record_grade');

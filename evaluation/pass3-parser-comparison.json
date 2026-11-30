@@ -1,0 +1,95 @@
+{
+  "note": "pdf-parse getText and getTable were run sequentially, followed by PDF.js geometry extraction; timings include first-process cold work and are not isolated controlled benchmarks. PDF.js header-group counts do not claim complete table reconstruction.",
+  "results": [
+    {
+      "id": "calculus",
+      "split": "development",
+      "pages": 6,
+      "pdfParse": {
+        "textChars": 9403,
+        "tables": 0,
+        "milliseconds": 1819.1822000000002
+      },
+      "layout": {
+        "rows": 168,
+        "tables": 0,
+        "milliseconds": 129.46060000000034
+      }
+    },
+    {
+      "id": "history",
+      "split": "development",
+      "pages": 8,
+      "pdfParse": {
+        "textChars": 14484,
+        "tables": 0,
+        "milliseconds": 195.10319999999956
+      },
+      "layout": {
+        "rows": 231,
+        "tables": 0,
+        "milliseconds": 61.06919999999991
+      }
+    },
+    {
+      "id": "civil",
+      "split": "development",
+      "pages": 7,
+      "pdfParse": {
+        "textChars": 19126,
+        "tables": 0,
+        "milliseconds": 556.7336999999998
+      },
+      "layout": {
+        "rows": 282,
+        "tables": 3,
+        "milliseconds": 201.19510000000082
+      }
+    },
+    {
+      "id": "laboratory",
+      "split": "heldout",
+      "pages": 6,
+      "pdfParse": {
+        "textChars": 17030,
+        "tables": 0,
+        "milliseconds": 527.3339000000014
+      },
+      "layout": {
+        "rows": 240,
+        "tables": 0,
+        "milliseconds": 320.8173000000006
+      }
+    },
+    {
+      "id": "biochemistry",
+      "split": "heldout",
+      "pages": 8,
+      "pdfParse": {
+        "textChars": 21436,
+        "tables": 0,
+        "milliseconds": 753.8287
+      },
+      "layout": {
+        "rows": 346,
+        "tables": 1,
+        "milliseconds": 254.10570000000007
+      }
+    },
+    {
+      "id": "history769",
+      "split": "heldout",
+      "pages": 5,
+      "pdfParse": {
+        "textChars": 13817,
+        "tables": 0,
+        "milliseconds": 175.6955999999991
+      },
+      "layout": {
+        "rows": 190,
+        "tables": 0,
+        "milliseconds": 98.3734999999997
+      }
+    }
+  ]
+}

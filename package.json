@@ -14,7 +14,9 @@
     "eval:nlp": "node evaluation/compare.mjs",
     "eval:local": "tsx evaluation/local-baseline.ts",
     "setup:nlp": "node evaluation/setup-model.mjs",
-    "eval:brain": "node evaluation/run-pass2.mjs"
+    "eval:brain": "node evaluation/run-pass2.mjs",
+    "eval:syllabus": "tsx evaluation/evaluate-syllabus.ts --all",
+    "probe:syllabus": "tsx evaluation/probe-syllabus.ts --all"
   },
   "dependencies": {
     "@tanstack/react-query": "5.90.11",
@@ -22,6 +24,7 @@
     "express": "5.1.0",
     "lowdb": "7.0.1",
     "pdf-parse": "2.4.5",
+    "pdfjs-dist": "5.4.296",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "zod": "4.6.7",

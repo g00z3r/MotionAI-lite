@@ -8,8 +8,10 @@ import { accountabilityServices } from '../features/accountability/services';
 import { savePlanningAvailability } from '../features/academic/planning';
 import { undoEdit } from './undo';
 import { changeCommitment } from '../features/academic/commitments';
+import { activityServices } from '../features/academic/activities';
+import { syllabusServices } from '../features/academic/syllabusReview';
 export function createServices(store: Store): ApplicationServices {
-  return { ...editingServices(store), ...academicServices(store), ...accountabilityServices(store),
+  return { ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store),
     async getConversation({id}) { return store.conversation(id); },
     saveConversation: ({id,state}) => store.saveConversation(id,state),
     undoAcademicEdit: ({semesterId,before,after}) => store.scope(semesterId).mutate(state=>undoEdit(state,before,after)),

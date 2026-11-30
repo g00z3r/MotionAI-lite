@@ -54,8 +54,9 @@ async function load() {
                 if (createHash('sha256').update(bytes).digest('hex').toUpperCase() !== asset.sha256)
                     throw new Error('Encoder asset mismatch');
             }
-            const { pipeline } = await import('@huggingface/transformers');
-            const embed = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { dtype: 'q8', local_files_only: true, cache_dir: cache }) as unknown as Encoder;
+            const { pipeline, env } = await import('@huggingface/transformers');
+            env.allowRemoteModels=false;
+            const embed = await pipeline('feature-extraction', resolve(cache,'Xenova','all-MiniLM-L6-v2'), { dtype: 'q8', local_files_only: true }) as unknown as Encoder;
             const rows = Object.entries(examples).flatMap(([intent, texts]) => texts.map(text => ({ intent, text })));
             const vectors = (await embed(rows.map(r => r.text), { pooling: 'mean', normalize: true })).tolist();
             modelStatus = 'MiniLM q8 local';
@@ -125,7 +126,7 @@ export async function understand(text: string, ctx: StudentContext): Promise<Mea
     const deniedAction = effect.test(negativeRoots) || /\bdo\b/i.test(negativeRoots) && effect.test(allRoots);
     const caughtUp = /\b(?:caught up|ahead of schedule|finished early)\b/i.test(text) && !effect.test(allRoots);
     const deniedDesire = !caughtUp && /\b(?:want|need|intend|mean|going|plan|suppose|think|believe|ask|expect|allow|permit|agree|authorize)\b/i.test(negativeRoots);
-    const question = /^(?:what|where|when|how|who|did|do i|is|are|was|were|has|have i)\b/i.test(text) || /\b(?:tell|show|know|check|ask|see|find out|remember)\b.{0,30}\b(?:if|whether|when|what|who|why)\b/i.test(text);
+    const question = /^(?:what|which|where|when|how|who|did|do i|is|are|was|were|has|have i|can i|could i)\b/i.test(text) || /\b(?:tell|show|know|check|ask|see|find out|remember)\b.{0,30}\b(?:if|whether|when|what|who|why)\b/i.test(text);
     const past = allVerbs.some(row => row.verb?.grammar?.tense === 'PastTense');
     // A small authorization vocabulary complements imperfect imperative tagging;
     // it neither selects an intent nor supplies a target or any missing fields.

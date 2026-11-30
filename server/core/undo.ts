@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import type { StudentContext } from '../../shared/types';
 import { ServiceError } from './errors';
 import { savePlanningAvailability } from '../features/academic/planning';
+import { validateClassConflicts } from '../features/academic/activities';
 // Compare only fields touched by the original edit; unrelated later edits survive.
 export function undoEdit(state: StudentContext, before: StudentContext, after: StudentContext) {
     if (state.semester.id !== before.semester.id || state.semester.id !== after.semester.id)
@@ -14,13 +15,13 @@ export function undoEdit(state: StudentContext, before: StudentContext, after: S
             Object.assign(state.profile, { [key]: before.profile[key] });
         }
     }
-    for (const key of ['courses', 'assessments', 'goals', 'commitments', 'documents', 'availability'] as const) {
-        const old = new Map(before[key].map(r => [r.id, r])), next = new Map(after[key].map(r => [r.id, r]));
+    for (const key of ['courses', 'assessments', 'goals', 'commitments', 'documents', 'availability', 'academicActivities', 'academicExceptions'] as const) {
+        const old = new Map((before[key]||[]).map(r => [r.id, r])), next = new Map((after[key]||[]).map(r => [r.id, r]));
         for (const id of new Set([...old.keys(), ...next.keys()])) {
             const a = old.get(id), b = next.get(id);
             if (equal(a, b))
                 continue;
-            const current = state[key].find(r => r.id === id);
+            const current = state[key]?.find(r => r.id === id);
             if (!equal(current, b))
                 conflict();
             // Undo must not erase records that acquired dependent history after creation.
@@ -39,11 +40,12 @@ export function undoEdit(state: StudentContext, before: StudentContext, after: S
             if (a && index >= 0)
                 list[index] = structuredClone(a);
             else if (a)
-                list.splice(Math.min(before[key].findIndex(r => r.id === id), list.length), 0, structuredClone(a));
+                list.splice(Math.min((before[key]||[]).findIndex(r => r.id === id), list.length), 0, structuredClone(a));
             else if (index >= 0)
                 list.splice(index, 1);
         }
     }
+    validateClassConflicts(state);
     savePlanningAvailability(state, { availability: state.availability });
     return { restored: true };
 }

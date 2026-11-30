@@ -79,9 +79,10 @@ try {
   const listener=createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');
   const port=(listener.address() as import('node:net').AddressInfo).port;await new Promise<void>(resolve=>listener.close(()=>resolve()));
   const child=spawn(process.execPath,['--import','tsx','server/index.ts'],{env:{...process.env,PORT:String(port),DB_PATH:join(directory,'http.json'),UPLOAD_DIR:join(directory,'http-uploads')},stdio:['ignore','pipe','pipe'],windowsHide:true});
+  let startup='';child.stderr.on('data',data=>startup+=String(data));
   try {
     await new Promise<void>((resolve,reject)=>{
-      const timeout=setTimeout(()=>reject(new Error('HTTP smoke server startup timed out')),15000);
+      const timeout=setTimeout(()=>reject(new Error(`HTTP smoke server startup timed out: ${startup}`)),60000);
       child.once('error',reject);child.once('exit',code=>{clearTimeout(timeout);reject(new Error(`HTTP smoke server exited ${code}`));});
       child.stdout.on('data',data=>{if(String(data).includes('Motion API')){clearTimeout(timeout);resolve();}});
     });

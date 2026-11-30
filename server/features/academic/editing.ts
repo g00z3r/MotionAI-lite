@@ -9,7 +9,7 @@ import { previewAfterEdit } from './services';
 export function editingServices(store: Store): Pick<ApplicationServices,'updateSemester'|'listSemesters'|'createSemester'|'selectSemester'|'saveCourse'|'saveAssessment'|'saveDocument'|'removeDocument'> {
  const uploadDirectory=store.uploadDirectory;
  return {
-  updateSemester: input=>store.mutate(s=>{if(s.assessments.some(a=>a.dueDate<input.start||a.dueDate>input.end)||s.sessions.some(a=>a.date<input.start||a.date>input.end))throw new ServiceError('INVALID_DATE','Dates must include existing assignments and study history.');s.today=s.today<input.start?input.start:s.today>input.end?input.end:s.today;s.semester={...s.semester,...input};s.profile.semesterStart=input.start;s.profile.semesterEnd=input.end;return s.semester;}),
+  updateSemester: input=>store.mutate(s=>{if(s.assessments.some(a=>a.dueDate<input.start||a.dueDate>input.end)||s.sessions.some(a=>a.date<input.start||a.date>input.end)||(s.academicActivities||[]).some(a=>[a.schedule,...(a.changes||[]).map(c=>c.patch.schedule)].some(r=>r&&(r.startDate<input.start||r.endDate>input.end)))||(s.academicExceptions||[]).some(a=>a.startDate<input.start||a.endDate>input.end))throw new ServiceError('INVALID_DATE','Dates must include existing assignments and study history.');s.today=s.today<input.start?input.start:s.today>input.end?input.end:s.today;s.semester={...s.semester,...input};s.profile.semesterStart=input.start;s.profile.semesterEnd=input.end;return s.semester;}),
   async listSemesters(){return store.list();}, createSemester: input=>store.create(input), selectSemester:({id})=>store.select(id),
   saveCourse: input=>store.mutate(s=>{
     let course=input.id ? requireRecord(s.courses.find(c=>c.id===input.id),'Course') : undefined;
