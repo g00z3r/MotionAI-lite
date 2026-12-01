@@ -42,3 +42,5 @@ export interface ApplicationServices {
   editCommitment(input: {id:string;title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;
   removeCommitment(input: {id:string}): Promise<{removed:boolean}>;
 }
+
+export interface ApplicationServices { inspectDocument(input:{id:string;question?:string}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];partial:boolean;ai:{used:boolean;model?:string;detail?:string}}>; }

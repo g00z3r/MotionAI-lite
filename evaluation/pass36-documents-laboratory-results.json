@@ -1,0 +1,684 @@
+{
+  "note": "Existing annotated real PDFs: these are regressions, not new held-out documents. Full-document extraction uses 32K context and 3000 output tokens; integrated extraction uses 8K tasks plus source validation and generic source notes. Fields are scored only against supplied annotations; false positives may need human source review. Source text is not committed.",
+  "rows": [
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "deterministic",
+      "milliseconds": 1,
+      "preprocessMs": 1003.3143000000002,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": []
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "full-document",
+      "milliseconds": 14531,
+      "preprocessMs": 1003.3143000000002,
+      "tasks": 1,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2025-11-14",
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2025-11-28",
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": [
+        {
+          "titleHash": "bb7b38a1c60f32fddeebef0b974540834db55ae1dba370990e1ffb00163a0cb8",
+          "date": "2025-11-21",
+          "weight": 10
+        }
+      ],
+      "metrics": {
+        "contextTokens": 32768,
+        "promptTokens": 3876,
+        "outputTokens": 146,
+        "loadMs": 12932.7274,
+        "promptMs": 894.224,
+        "generationMs": 605.369,
+        "stop": "stop"
+      }
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "integrated",
+      "milliseconds": 45706,
+      "preprocessMs": 1003.3143000000002,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 0,
+      "expected": 2,
+      "falsePositives": [],
+      "error": "Error: Inference was incomplete or returned unexpected tools."
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "deterministic",
+      "milliseconds": 0,
+      "preprocessMs": 133.96820000000298,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": []
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "full-document",
+      "milliseconds": 8091,
+      "preprocessMs": 133.96820000000298,
+      "tasks": 1,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2025-09-02",
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2025-09-16",
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": [
+        {
+          "titleHash": "507b68cee2c33bcbcedf10b716863cb3cac1b82f4296107bf47c9f4e0d3a1bea",
+          "date": "2025-09-09",
+          "weight": 30
+        }
+      ],
+      "metrics": {
+        "contextTokens": 32768,
+        "promptTokens": 3833,
+        "outputTokens": 126,
+        "loadMs": 6437.368,
+        "promptMs": 743.772,
+        "generationMs": 895.207,
+        "stop": "stop"
+      }
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "integrated",
+      "milliseconds": 28312,
+      "preprocessMs": 133.96820000000298,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 0,
+      "expected": 2,
+      "falsePositives": [],
+      "error": "Error: Inference was incomplete or returned unexpected tools."
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "deterministic",
+      "milliseconds": 0,
+      "preprocessMs": 93.75139999999374,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": []
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "full-document",
+      "milliseconds": 21235,
+      "preprocessMs": 93.75139999999374,
+      "tasks": 1,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2025-09-05",
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2025-12-05",
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": [
+        {
+          "titleHash": "507b68cee2c33bcbcedf10b716863cb3cac1b82f4296107bf47c9f4e0d3a1bea",
+          "date": "2025-09-05",
+          "weight": 30
+        }
+      ],
+      "metrics": {
+        "contextTokens": 32768,
+        "promptTokens": 3876,
+        "outputTokens": 154,
+        "loadMs": 18655.4756,
+        "promptMs": 705.288,
+        "generationMs": 1850.597,
+        "stop": "stop"
+      }
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "laboratory",
+      "url": "https://www.eng.mcmaster.ca/app/uploads/2025/08/Course-Outline-2025-2026-ME4P03-CHING-2025-08-06.pdf",
+      "sha256": "b05fce7fae8f4d8cef981de2132bba09c8b8c86d0732cc735e26dff237bf6109",
+      "pages": 6,
+      "characters": 16939,
+      "variant": "integrated",
+      "milliseconds": 99831,
+      "preprocessMs": 93.75139999999374,
+      "tasks": 20,
+      "knowledgeCount": 72,
+      "fields": [
+        {
+          "label": "Combined prelab presentation and postlab assignment",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 70,
+          "expectedWeight": 70
+        },
+        {
+          "label": "Full lab reports",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        }
+      ],
+      "found": 2,
+      "expected": 2,
+      "falsePositives": [
+        {
+          "titleHash": "e3e2216fd5a4d966121841e7fbd0887cdf9340b7c0a504b5793e6a5fcd70f85f",
+          "date": null,
+          "weight": null
+        },
+        {
+          "titleHash": "42374a6a55e2a5bfc60c84949acfd077fdfe99481ff4a620903f1d541073b8c9",
+          "date": null,
+          "weight": null
+        },
+        {
+          "titleHash": "c682278f9dd87903ae725b6c4fdcce0bceeb33feae314c4131bb710a3fd3d18c",
+          "date": null,
+          "weight": null
+        },
+        {
+          "titleHash": "3bcd0cb593ff52c7211e25081e98ab3931ebbf3eec30c1047fd3d925eeff9828",
+          "date": null,
+          "weight": null
+        },
+        {
+          "titleHash": "0ee86d5f5043795f1204aee21e131c6d965ce9caeb7396739478f9a22264c4a3",
+          "date": null,
+          "weight": null
+        },
+        {
+          "titleHash": "044e6071a2190514684042379737fed8fdeeab40e5374dc32a066596bb5346f7",
+          "date": null,
+          "weight": null
+        },
+        {
+          "titleHash": "5fb822f8a12965d9e7ec9642cb93b361336803b3ef053abeed4c428d1dfbb095",
+          "date": null,
+          "weight": null
+        }
+      ],
+      "metrics": [
+        {
+          "task": "syllabus.metadata",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 21261,
+          "loadMs": 18738.2391,
+          "promptMs": 383.59,
+          "generationMs": 2116.176,
+          "promptTokens": 1918,
+          "outputTokens": 169,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 336,
+          "loadMs": 8.2727,
+          "promptMs": 166.527,
+          "generationMs": 134.804,
+          "promptTokens": 822,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 10679,
+          "loadMs": 6.1494,
+          "promptMs": 139.536,
+          "generationMs": 10512.815,
+          "promptTokens": 998,
+          "outputTokens": 877,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 11516,
+          "loadMs": 7.7133,
+          "promptMs": 172.245,
+          "generationMs": 11299.209,
+          "promptTokens": 893,
+          "outputTokens": 945,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 14397,
+          "loadMs": 5.6974,
+          "promptMs": 177.882,
+          "generationMs": 14186.954,
+          "promptTokens": 949,
+          "outputTokens": 1183,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1786,
+          "loadMs": 6.6884,
+          "promptMs": 135.501,
+          "generationMs": 1600.703,
+          "promptTokens": 846,
+          "outputTokens": 135,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1865,
+          "loadMs": 6.2034,
+          "promptMs": 180.288,
+          "generationMs": 1554.877,
+          "promptTokens": 772,
+          "outputTokens": 131,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 2632,
+          "loadMs": 6.2457,
+          "promptMs": 122.504,
+          "generationMs": 2460.82,
+          "promptTokens": 745,
+          "outputTokens": 203,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1579,
+          "loadMs": 6.2499,
+          "promptMs": 180.61,
+          "generationMs": 1344.78,
+          "promptTokens": 718,
+          "outputTokens": 112,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 397,
+          "loadMs": 6.7468,
+          "promptMs": 192.497,
+          "generationMs": 139.14,
+          "promptTokens": 873,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 2623,
+          "loadMs": 8.4019,
+          "promptMs": 108.467,
+          "generationMs": 2470.216,
+          "promptTokens": 680,
+          "outputTokens": 204,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 341,
+          "loadMs": 5.6558,
+          "promptMs": 171.017,
+          "generationMs": 131.027999,
+          "promptTokens": 852,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1958,
+          "loadMs": 6.2847,
+          "promptMs": 182.517,
+          "generationMs": 1740.408,
+          "promptTokens": 977,
+          "outputTokens": 146,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3164,
+          "loadMs": 6.1995,
+          "promptMs": 213.443,
+          "generationMs": 2924.05,
+          "promptTokens": 1116,
+          "outputTokens": 245,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 4508,
+          "loadMs": 6.2141,
+          "promptMs": 191.749,
+          "generationMs": 4290.96,
+          "promptTokens": 1115,
+          "outputTokens": 355,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3894,
+          "loadMs": 5.6504,
+          "promptMs": 162.314,
+          "generationMs": 3702.643,
+          "promptTokens": 944,
+          "outputTokens": 301,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 4153,
+          "loadMs": 7.2484,
+          "promptMs": 244.047,
+          "generationMs": 3876.74,
+          "promptTokens": 1252,
+          "outputTokens": 313,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 4139,
+          "loadMs": 7.2498,
+          "promptMs": 253.713,
+          "generationMs": 3816.662,
+          "promptTokens": 1270,
+          "outputTokens": 313,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 4140,
+          "loadMs": 6.1706,
+          "promptMs": 365.357,
+          "generationMs": 3744.991,
+          "promptTokens": 1318,
+          "outputTokens": 313,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 4206,
+          "loadMs": 5.6387,
+          "promptMs": 317.004,
+          "generationMs": 3857.964,
+          "promptTokens": 1299,
+          "outputTokens": 313,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    }
+  ]
+}

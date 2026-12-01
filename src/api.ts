@@ -1,8 +1,8 @@
 import type { ApplicationServices, ServiceInput, ServiceName, ServiceOutput } from '../shared/services';
 let activeSemester = "";
 export function setActiveSemester(id:string){activeSemester=id;}
-export async function callService<K extends ServiceName>(name: K, input: ServiceInput<K>): Promise<ServiceOutput<K>> {
-  const response = await fetch(`/api/services/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+export async function callService<K extends ServiceName>(name: K, input: ServiceInput<K>, signal?:AbortSignal): Promise<ServiceOutput<K>> {
+  const response = await fetch(`/api/services/${name}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
   const result = await response.json();
   if (!response.ok) throw new Error(`${result.error?.code || 'REQUEST_FAILED'}: ${result.error?.message || response.statusText}`);
   return result.data;
@@ -44,6 +44,7 @@ export async function sendVoiceCommand(input: { text: string; requestId?:string;
 }
 // Typed service object shared by frontend and voice adapter. Implementations stay server-side.
 export const services: ApplicationServices = {
+  inspectDocument:input=>callService('inspectDocument',input),
   confirmSyllabus:i=>callService('confirmSyllabus',i),saveAcademicActivity:i=>callService('saveAcademicActivity',i),editAcademicActivity:i=>callService('editAcademicActivity',i),attendAcademicOpportunity:i=>callService('attendAcademicOpportunity',i),
   editCommitment:input=>callService('editCommitment',input),removeCommitment:input=>callService('removeCommitment',input),
   getConversation:async()=>{throw new Error('Server-only service');},saveConversation:async()=>{throw new Error('Server-only service');},undoAcademicEdit:async()=>{throw new Error('Server-only service');},

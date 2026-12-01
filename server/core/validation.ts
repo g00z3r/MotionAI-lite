@@ -14,6 +14,7 @@ const availabilityWindow=z.object({id,weekday:z.number().int().min(1).max(7),sta
 export const commitmentInput = z.object({title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start), 'End must be later than start.');
 export const scheduleIntent = z.object({excludeDates:z.array(date).max(100).optional(),excludeCourseDates:z.array(z.object({courseId:id,date})).max(1000).optional(),moves:z.array(z.object({sessionId:id,start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start))).max(50).optional()}).strict();
 export const schemas: Record<ServiceName, z.ZodType> = {
+  inspectDocument:z.object({id,question:z.string().min(1).max(2000).optional()}).strict(),
   confirmSyllabus:confirmSyllabusSchema,
   saveAcademicActivity:z.object({activity:activitySchema}),
   editAcademicActivity:editActivitySchema,

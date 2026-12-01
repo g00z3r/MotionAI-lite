@@ -156,6 +156,7 @@ export function VoiceExperience({
   run,
   busy,
   onClose,
+  onNavigate,
   active = true,
   sessionRequest,
   onSessionComplete,
@@ -166,6 +167,7 @@ export function VoiceExperience({
   run: (work: () => Promise<unknown>) => void;
   busy: boolean;
   onClose: () => void;
+  onNavigate?: (panel:string) => void;
   active?: boolean;
   sessionRequest?: SessionRequest | null;
   onSessionComplete?: () => void;
@@ -317,6 +319,8 @@ export function VoiceExperience({
       setHistory(prev => [...prev.slice(-38), { role: 'user', text: command }, { role: 'assistant', text: result.reply, ...(result.card ? { card: result.card } : {}) }]);
       setResponse(result);
       received(result);
+      const navigation=result.data?.navigation as {panel?:string}|undefined;
+      if(navigation?.panel && ['calendar','courses','settings','documents'].includes(navigation.panel))onNavigate?.(navigation.panel);
       setText('');
       setAttachment(undefined);
       if (result.mutated) run(() => Promise.resolve());
@@ -441,6 +445,8 @@ export function VoiceExperience({
         setResponse(result);
         setHistory(prev => [...prev, { role: 'assistant', text: result.reply, ...(result.card ? { card: result.card } : {}) }]);
         received(result);
+      const navigation=result.data?.navigation as {panel?:string}|undefined;
+      if(navigation?.panel && ['calendar','courses','settings','documents'].includes(navigation.panel))onNavigate?.(navigation.panel);
         try { localStorage.setItem(key, 'shown'); } catch {}
       })
       .catch(e => { if (alive.current) setError(e instanceof Error ? e.message : 'Could not load your briefing.'); })
@@ -484,7 +490,7 @@ export function VoiceExperience({
             const file=e.target.files?.[0];if(!file)return;
             if(file.size>10*1024*1024){setError('Choose a file smaller than 10 MB.');return;}
             const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
-            setAttachment({filename:file.name,base64:btoa(binary)});if(!text.trim())setText(file.name.toLowerCase().endsWith('.pdf')?'Review this syllabus':'Save this document');
+            setAttachment({filename:file.name,base64:btoa(binary)});if(!text.trim())setText(file.name.toLowerCase().endsWith('.pdf')?'Review this academic document':'Save this document');
           }}/></label>
           {attachment&&<small>{attachment.filename} <button type="button" onClick={()=>setAttachment(undefined)}>Remove attachment</button></small>}
           <button disabled={pending || listening || starting || !text.trim()} onClick={() => void submit()}>Send</button>
@@ -551,7 +557,7 @@ export function VoiceExperience({
             <div ref={conversationBottom} />
           </div>
           {processing&&!rescheduling&&inferenceRequest.current&&<button className="text-button" onClick={()=>inferenceRequest.current?.abort()}>Stop waiting</button>}
-          {!processing&&!!response?.data?.intelligence&&<small className="quiet" role="status">{(response.data.intelligence as {used?:boolean;fallback?:boolean}).fallback?'Local AI fallback · deterministic assistant':(response.data.intelligence as {used?:boolean}).used?'Local AI · verified application results':''}</small>}
+          {!processing&&!!response?.data?.intelligence&&<small className="quiet" role="status">{(response.data.intelligence as {used?:boolean;fallback?:boolean}).fallback?'Local AI fallback · deterministic assistant':(response.data.intelligence as {used?:boolean}).used?response?.tool==='conversation'?'Local conversation · no planner changes':'Local AI · checked application results':''}</small>}
 
           {!processing && needsConfirm && (
             <div className="voice-response-actions">

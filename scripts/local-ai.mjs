@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs';
+import models from '../shared/localModels.json' with {type:'json'};
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 if (existsSync('.env')) process.loadEnvFile('.env');
-const model = process.env.MOTION_AI_MODEL || 'qwen2.5:7b';
+const model = process.env.MOTION_AI_MODEL || models.default;
 const origin = new URL(process.env.MOTION_AI_URL || 'http://127.0.0.1:11434');
 if (origin.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname) || origin.pathname !== '/' || origin.username || origin.password || origin.search || origin.hash) throw new Error('MOTION_AI_URL must be an HTTP loopback origin.');
-if (/cloud|\//i.test(model)) throw new Error('Select a downloaded local model.');
+if (!models.approved.includes(model)) throw new Error(`Choose an approved local model: ${models.approved.join(', ')}`);
 const windowsExecutable = join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe');
 let executable = process.platform === 'win32' && existsSync(windowsExecutable) ? windowsExecutable : 'ollama';
 const run = (cmd, args) => new Promise((resolve, reject) => {

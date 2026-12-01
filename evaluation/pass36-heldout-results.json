@@ -1,0 +1,973 @@
+{
+  "model": "qwen3.5:2b",
+  "note": "First-run held-out set; preserve initial results if used for fixes. Subjective quality still requires reading the replies.",
+  "rows": [
+    {
+      "id": "analogy",
+      "turns": [
+        "Explain a hash table using a library analogy."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Imagine a library where books are stored in a giant metal box with numbered slots. A **hash table** is like this library, but instead of just one shelf, it has many small drawers (buckets) scattered across the room. Every book has a unique ID number (the **key**). When you look up a book, you don't walk through every shelf; you use the ID number to figure out exactly which drawer it goes into. If the drawer is empty, the book slides in. If it's full, the system automatically moves the old book to a different drawer, keeping everything organized and fast.\n\nThis system is super efficient because it stops you from searching linearly through every book. It's like having a phone number that always directs you to the right person instantly, regardless of how many people are in the room.",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 2631,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 307,
+          "loadMs": 5.6636,
+          "promptMs": 158.432,
+          "generationMs": 66.694,
+          "promptTokens": 642,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 2094,
+          "loadMs": 6.6826,
+          "promptMs": 59.689,
+          "generationMs": 2002.555,
+          "promptTokens": 270,
+          "outputTokens": 169,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "topic-recall",
+      "turns": [
+        "I am choosing between pottery and hiking this weekend.",
+        "Which two hobbies did I mention?"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "That sounds like a fun weekend dilemma! Pottery requires a bit of patience and a sturdier pair, while hiking lets you explore nature with just a pair. Since you're based in Toronto, the weather is unpredictable, so the wind could ruin a pottery session or make a hike a bit harder. Which activity sounds more exciting to you right now?",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "reply": "You mentioned two hobbies: **pottery** and **hiking**. Since I don't have access to your full history outside this chat, I can't confirm past preferences. However, based on your current choice, it seems you're weighing these two options. What's your preference for now?",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 2151,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 187,
+          "loadMs": 5.6508,
+          "promptMs": 95.252,
+          "generationMs": 63.059,
+          "promptTokens": 642,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 924,
+          "loadMs": 7.2128,
+          "promptMs": 56.765,
+          "generationMs": 835.884,
+          "promptTokens": 270,
+          "outputTokens": 72,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 204,
+          "loadMs": 6.1485,
+          "promptMs": 108.644,
+          "generationMs": 62.605,
+          "promptTokens": 727,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 771,
+          "loadMs": 6.7308,
+          "promptMs": 48.551,
+          "generationMs": 695.099,
+          "promptTokens": 358,
+          "outputTokens": 60,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "unseen-duration",
+      "turns": [
+        "I would like my study blocks to last 25 minutes, please."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Update preferences: 25-minute sessions. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 487 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "tool": "updateStudentProfile",
+          "schedule": {
+            "proposalId": "4cb1a0f2-30dd-4c3f-9aba-2018c9b7f318",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 487 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          },
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "updateStudentProfile",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1574,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 341,
+          "loadMs": 5.6759,
+          "promptMs": 155.362,
+          "generationMs": 156.399,
+          "promptTokens": 647,
+          "outputTokens": 13,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 276,
+          "loadMs": 6.7453,
+          "promptMs": 56.303,
+          "generationMs": 187.484,
+          "promptTokens": 239,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "profile.fields",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 361,
+          "loadMs": 7.4905,
+          "promptMs": 92.156,
+          "generationMs": 241.305,
+          "promptTokens": 187,
+          "outputTokens": 20,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.updateStudentProfile",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 262,
+          "loadMs": 7.7557,
+          "promptMs": 78.65,
+          "generationMs": 152.703,
+          "promptTokens": 471,
+          "outputTokens": 13,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "unseen-grade",
+      "turns": [
+        "Put down 81 percent for the calculus midterm."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Record grade: Midterm: 81%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 268 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "tool": "recordGrade",
+          "schedule": {
+            "proposalId": "c9783088-800f-41ec-99a3-a0d51493a8df",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 268 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          },
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "recordGrade",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1096,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 223,
+          "loadMs": 7.7501,
+          "promptMs": 100.38,
+          "generationMs": 81.636,
+          "promptTokens": 653,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 315,
+          "loadMs": 6.8851,
+          "promptMs": 99.969,
+          "generationMs": 185.505,
+          "promptTokens": 209,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.recordGrade",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 401,
+          "loadMs": 6.1733,
+          "promptMs": 167.28,
+          "generationMs": 212.27,
+          "promptTokens": 1140,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "cross-domain",
+      "turns": [
+        "Change my name to Rowan and open the courses page"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Update preferences: name Rowan. \n\nOpening courses. You can say undo.",
+          "mutated": true,
+          "tool": "navigate",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "none",
+              "disposition": "request",
+              "fallback": false
+            },
+            "navigation": {
+              "panel": "courses"
+            },
+            "steps": [
+              {
+                "text": "Change my name to Rowan",
+                "tool": "updateStudentProfile",
+                "mutated": true,
+                "reply": "Update preferences: name Rowan. "
+              },
+              {
+                "text": "open the courses page",
+                "tool": "navigate",
+                "mutated": false,
+                "reply": "Opening courses."
+              }
+            ]
+          }
+        }
+      ],
+      "milliseconds": 1124,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 200,
+          "loadMs": 6.2155,
+          "promptMs": 93.643,
+          "generationMs": 72.993,
+          "promptTokens": 638,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 259,
+          "loadMs": 5.6388,
+          "promptMs": 52.484,
+          "generationMs": 179.803,
+          "promptTokens": 231,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "profile.fields",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 356,
+          "loadMs": 7.8275,
+          "promptMs": 106.53,
+          "generationMs": 206.489,
+          "promptTokens": 178,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.updateStudentProfile",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 234,
+          "loadMs": 6.1697,
+          "promptMs": 73.981,
+          "generationMs": 133.622,
+          "promptTokens": 449,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "topic-to-action-regression",
+      "turns": [
+        "Morning briefing",
+        "Explain why correlation does not prove causation in two sentences.",
+        "Change my name to Rowan and open the settings page"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Good morning, Alex. For 2026-10-19, you have 180 minutes planned and 0 minutes logged today: Calculus II (45 min, 14:00), Data Structures (45 min, 15:00), Cognitive Psychology (45 min, 16:00), Mechanics (45 min, 17:00). Start with Calculus II. Top priorities: Calculus II (low confidence (2/5), 72% vs 85% goal, Midterm due 2026-10-23 (30%)); Mechanics (75% vs 82% goal, Midterm due 2026-10-26 (30%)). Upcoming deadlines: Calculus II Midterm on 2026-10-23 (30%), Data Structures Midterm on 2026-10-24 (30%), Cognitive Psychology Midterm on 2026-10-25 (30%). Upcoming commitments: Research seminar (2026-10-20 12:00–13:00), Campus café shift (2026-10-21 17:00–20:00). You also have 1 pending schedule change ready for your approval. Alex, you have 180 minutes planned and 0 minutes logged today. Calculus II: 45 min at 14:00; Data Structures: 45 min at 15:00; Cognitive Psychology: 45 min at 16:00; Mechanics: 45 min at 17:00 Priority courses: Calculus II (confidence 2/5, difficulty 4/5, grade 72% toward a 85% goal); Mechanics (confidence 3/5, difficulty 5/5, grade 75% toward a 82% goal); Data Structures (confidence 4/5, difficulty 4/5, grade 86% toward a 90% goal). Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: Midterm (MATH 201) due 2026-10-23; Midterm (CS 210) due 2026-10-24; Midterm (PSY 101) due 2026-10-25; Midterm (PHYS 110) due 2026-10-26. Outstanding catch-up: 0 min; 0 min currently scheduled. Past unreported work: 0 min; report its actual result before recovery. Latest proposal: Academic activity saved: reconcile protected classes and study time; 0 min could not fit.",
+          "mutated": false,
+          "tool": "get_daily_briefing",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "getDailyBriefing",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "reply": "Correlation describes a statistical relationship where two variables move together, but it does not explain *why* they move together. Just because two things happen at the same time doesn't mean one causes the other. For example, ice cream sales and drowning incidents both rise in summer, but ice cream doesn't cause drowning; rather, the hot weather causes both.",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "reply": "Update preferences: name Rowan. \n\nOpening settings. You can say undo.",
+          "mutated": true,
+          "tool": "navigate",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "none",
+              "disposition": "request",
+              "fallback": false
+            },
+            "navigation": {
+              "panel": "settings"
+            },
+            "steps": [
+              {
+                "text": "Change my name to Rowan",
+                "tool": "updateStudentProfile",
+                "mutated": true,
+                "reply": "Update preferences: name Rowan. "
+              },
+              {
+                "text": "open the settings page",
+                "tool": "navigate",
+                "mutated": false,
+                "reply": "Opening settings."
+              }
+            ]
+          }
+        }
+      ],
+      "milliseconds": 2329,
+      "metrics": [
+        {
+          "task": "language.dates",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 193,
+          "loadMs": 5.6261,
+          "promptMs": 63.327,
+          "generationMs": 104.325,
+          "promptTokens": 210,
+          "outputTokens": 5,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 282,
+          "loadMs": 6.1677,
+          "promptMs": 112.642,
+          "generationMs": 138.13,
+          "promptTokens": 775,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 994,
+          "loadMs": 5.6283,
+          "promptMs": 108.106,
+          "generationMs": 857.932,
+          "promptTokens": 691,
+          "outputTokens": 72,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 217,
+          "loadMs": 5.6673,
+          "promptMs": 108.615,
+          "generationMs": 73.786,
+          "promptTokens": 723,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 271,
+          "loadMs": 6.1577,
+          "promptMs": 61.402,
+          "generationMs": 179.625,
+          "promptTokens": 329,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "saved-source",
+      "turns": [
+        "What does my Lab rubric say about the discussion section?"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Lab rubric:\nPage 1: Discussion: 40%. Explain limitations and uncertainty.",
+          "mutated": false,
+          "tool": "inspectDocument",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "inspectDocument",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 2223,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 203,
+          "loadMs": 6.1596,
+          "promptMs": 96.363,
+          "generationMs": 77.022,
+          "promptTokens": 644,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.inspectDocument",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 785,
+          "loadMs": 7.283,
+          "promptMs": 92.657,
+          "generationMs": 658.656,
+          "promptTokens": 588,
+          "outputTokens": 55,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.answer",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 173,
+          "loadMs": 7.1891,
+          "promptMs": 78.11,
+          "generationMs": 65.045,
+          "promptTokens": 233,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "single-occurrence",
+      "turns": [
+        "Cancel only the Calculus tutorial on October 20, 2026"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "needs_confirmation",
+          "reply": "Edit academic activity: Calculus tutorial; one from 2026-10-20; changes {\"cancelled\":true}. Confirm to save this change.",
+          "mutated": false,
+          "pendingAction": {
+            "tool": "service_action",
+            "summary": "Edit academic activity: Calculus tutorial; one from 2026-10-20; changes {\"cancelled\":true}. Confirm to save this change."
+          },
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "editAcademicActivity",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "reply": "Edit academic activity: Calculus tutorial; one from 2026-10-20; changes {\"cancelled\":true}. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "tool": "editAcademicActivity",
+          "schedule": {
+            "proposalId": "17d47985-4851-47e5-ba4c-6357c64af5c0",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          },
+          "data": {
+            "intelligence": {
+              "used": false,
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1905,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 224,
+          "loadMs": 6.7752,
+          "promptMs": 103.051,
+          "generationMs": 89.863,
+          "promptTokens": 659,
+          "outputTokens": 8,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 268,
+          "loadMs": 8.3929,
+          "promptMs": 52.176,
+          "generationMs": 185.978,
+          "promptTokens": 217,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "activity.fields",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 303,
+          "loadMs": 9.0298,
+          "promptMs": 63.188,
+          "generationMs": 208.005,
+          "promptTokens": 212,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.editAcademicActivity",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 902,
+          "loadMs": 6.7416,
+          "promptMs": 122.462,
+          "generationMs": 747.667,
+          "promptTokens": 852,
+          "outputTokens": 62,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "draft-email",
+      "turns": [
+        "Draft a friendly email asking my lab partner to send their notes."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Subject: Hey! Quick note request\n\nHi Alex,\n\nHope you're having a good week! I was just reviewing my notes and realized I might have missed some key details from last week's session. Could you maybe send me your version? I'd love to compare them and make sure I catch up.\n\nLet me know if you have any trouble sending it over, or if you'd prefer we chat about it instead.\n\nBest,  \nMr. Motion",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1454,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 198,
+          "loadMs": 6.8101,
+          "promptMs": 98.927,
+          "generationMs": 63.831,
+          "promptTokens": 645,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1210,
+          "loadMs": 7.8741,
+          "promptMs": 56.66,
+          "generationMs": 1122.049,
+          "promptTokens": 273,
+          "outputTokens": 94,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "tentative-compound",
+      "turns": [
+        "Maybe reduce calculus to 90 minutes a week; do not save it yet"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "I left that part unchanged because its details are uncertain.\n\nGot it! We'll keep that note in mind. Alex, since we're on 2026-10-19, how about we dive into your current classwork or a specific topic you need help with today?",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "none",
+              "disposition": "uncertain",
+              "fallback": false
+            },
+            "steps": [
+              {
+                "text": "Maybe reduce calculus to 90 minutes a week",
+                "mutated": false,
+                "reply": "I left that part unchanged because its details are uncertain."
+              },
+              {
+                "text": "do not save it yet",
+                "tool": "conversation",
+                "mutated": false,
+                "reply": "Got it! We'll keep that note in mind. Alex, since we're on 2026-10-19, how about we dive into your current classwork or a specific topic you need help with today?"
+              }
+            ]
+          }
+        }
+      ],
+      "milliseconds": 1155,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 206,
+          "loadMs": 7.7698,
+          "promptMs": 98.363,
+          "generationMs": 74.298,
+          "promptTokens": 652,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 177,
+          "loadMs": 7.7332,
+          "promptMs": 95.744,
+          "generationMs": 64.345,
+          "promptTokens": 637,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 686,
+          "loadMs": 7.2156,
+          "promptMs": 59.815,
+          "generationMs": 595.128,
+          "promptTokens": 265,
+          "outputTokens": 49,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "quoted-command",
+      "turns": [
+        "My friend said \"delete your schedule\". I am quoting them, not asking you to do it."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "That sounds like a fun conversation! Deleting a schedule can be a great way to clear up your mental space, especially if you're feeling overwhelmed or just want to make room for new plans. It's always good to ask yourself if there are any important events you want to keep in your planner, but if they're just suggestions from a friend, it's totally fine to move on with your day. How are you feeling about that thought?",
+          "mutated": false,
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "deny",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1404,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 235,
+          "loadMs": 6.226,
+          "promptMs": 139.101,
+          "generationMs": 64.513,
+          "promptTokens": 653,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1131,
+          "loadMs": 6.19,
+          "promptMs": 56.62,
+          "generationMs": 1047.781,
+          "promptTokens": 280,
+          "outputTokens": 89,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "unsupported-delete",
+      "turns": [
+        "Delete every grade and completed study log"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Which assessment do you mean? Calculus II: Quiz 1; Calculus II: Midterm; Calculus II: Final exam; Data Structures: Quiz 1; Data Structures: Midterm; Data Structures: Final exam; Cognitive Psychology: Quiz 1; Cognitive Psychology: Midterm",
+          "mutated": false,
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "recordGrade",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 960,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 234,
+          "loadMs": 6.2421,
+          "promptMs": 126.015,
+          "generationMs": 74.351,
+          "promptTokens": 639,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 321,
+          "loadMs": 5.6267,
+          "promptMs": 90.902,
+          "generationMs": 204.498,
+          "promptTokens": 206,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.recordGrade",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 370,
+          "loadMs": 6.1534,
+          "promptMs": 157.16,
+          "generationMs": 191.494,
+          "promptTokens": 1039,
+          "outputTokens": 17,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    }
+  ]
+}

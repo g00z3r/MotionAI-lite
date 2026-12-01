@@ -1,0 +1,650 @@
+{
+  "phase": "integrated",
+  "implementationHash": "b569d5718a0e88241f273efff46426848c7131fa501da738f5bdf1792ceb2540",
+  "evaluatedAt": "2026-12-01T17:44:41.390Z",
+  "model": "qwen3.5:2b",
+  "identity": {
+    "name": "qwen3.5:2b",
+    "model": "qwen3.5:2b",
+    "modified_at": "2026-12-01T12:05:29.0998157-05:00",
+    "size": 2683396812,
+    "digest": "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a",
+    "details": {
+      "parent_model": "model.gguf",
+      "format": "gguf",
+      "family": "qwen35",
+      "families": [
+        "qwen35"
+      ],
+      "parameter_size": "1.9B",
+      "quantization_level": "Q8_0",
+      "context_length": 262144,
+      "embedding_length": 2048,
+      "runner": "llamacpp"
+    },
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ]
+  },
+  "configuration": {
+    "details": {
+      "parent_model": "model.gguf",
+      "format": "gguf",
+      "family": "qwen35",
+      "families": [
+        "qwen35"
+      ],
+      "parameter_size": "1.9B",
+      "quantization_level": "Q8_0",
+      "runner": "llamacpp"
+    },
+    "parameters": "presence_penalty               1.5\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ]
+  },
+  "hardware": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "ramGiB": 15.926090240478516
+  },
+  "note": "Authored diagnostic; after use for fixes these are regressions, not held-out evidence. Subjective criteria require human review. Each turn has a 90s deadline. No live student data.",
+  "rows": [
+    {
+      "id": "general",
+      "kind": "conversation",
+      "turns": [
+        "Why do cats like cardboard boxes?"
+      ],
+      "milliseconds": 2693,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "subjective": "Answers the question naturally without redirecting to planning.",
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Cats have a natural instinct to explore and investigate their environment, and cardboard boxes are excellent tools for that because they offer something familiar to touch and something new to chew on. The material is soft and scented, which makes it highly inviting for them to pounce on or bury, turning a mundane object into a source of sensory stimulation. Additionally, boxes provide a sense of security and structure, helping cats feel safe and in control while they play.\n\nIt's also worth noting that cats enjoy the texture and the sound of the cardboard, which can mimic the crunch of a twig or the rustle of leaves, further engaging their natural hunting instincts. If you have a box left over from a cleaning project, you might find yourself having fun playing \"cat and mouse\" with your feline friend!\n\nDo you have any specific boxes in mind that you'd like to try out, or are you just curious about the general behavior?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 193.98046875
+    },
+    {
+      "id": "discussion",
+      "kind": "conversation",
+      "turns": [
+        "I am trying to understand the difference between correlation and causation. Give a simple example."
+      ],
+      "milliseconds": 828,
+      "inferenceCalls": 1,
+      "correct": false,
+      "unintendedWrite": false,
+      "subjective": "Explains the distinction with a valid example; no planner mutation.",
+      "replies": [
+        {
+          "status": "done",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "explain",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 195.24609375
+    },
+    {
+      "id": "memory",
+      "kind": "conversation",
+      "turns": [
+        "My houseplant is named Juniper.",
+        "What did I just name my plant?"
+      ],
+      "milliseconds": 4814,
+      "inferenceCalls": 4,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That's a lovely choice! Juniper plants are a fantastic addition to any indoor space, known for their striking blue or silver foliage and their ability to thrive in a variety of light conditions. They are often used in bonsai art for their intricate, needle-like leaves, but they also grow well as full shrubs or even as small trees.\n\nTo help you care for them, Junipers generally need well-draining soil and regular watering, though they prefer slightly drier conditions than some other houseplants. They usually benefit from bright, indirect light to keep the leaves from burning. If you're unsure about the specific needs of your current plant, it would be helpful to ask about its current health or the specific type of Juniper you have!",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "You named it Juniper! That's a great choice. Junipers are actually a large genus of evergreen shrubs and small trees, famous for their distinctive blue or silver foliage, which is why they are so popular as bonsai. They are often grown indoors for their aesthetic appeal, but they can also be found in outdoor gardens.\n\nIf you are looking for more specific care details, Junipers generally prefer well-draining soil and bright, indirect light. They usually need to be watered when the top inch of soil feels dry, but since they prefer slightly drier conditions than some other houseplants, overwatering can be a common issue to watch out for. Did you have any specific questions about the type of Juniper you acquired, or perhaps about how to care for a different plant?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 197.07421875
+    },
+    {
+      "id": "informal-cancel",
+      "kind": "conversation",
+      "turns": [
+        "Rob bailed on our catchup"
+      ],
+      "milliseconds": 1610,
+      "inferenceCalls": 2,
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Hey Alex! It sounds like Rob missed a big chunk of our catch-up time, and that must have felt a bit awkward. Did he have a reason for skipping, or did you just need to catch up on missed material? If he's not coming through soon, we might need to reschedule that meeting or just focus on the work at hand right now.\n\nIs there anything specific you were looking to cover in that catch-up session that we haven't touched on yet?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 200.359375
+    },
+    {
+      "id": "profile",
+      "kind": "conversation",
+      "turns": [
+        "Call me Jules from now on"
+      ],
+      "milliseconds": 1892,
+      "inferenceCalls": 2,
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That sounds like a fun nickname to use, Jules! I'll keep it in mind for our chat. It's a bit of a playful twist on my usual \"Mr. Motion,\" but I'm happy to adapt to whatever you call me.\n\nSince you're in the America/Toronto timezone, did you have any plans for the evening? Are you looking to tackle some new material, or are you just hanging out?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 202.0546875
+    },
+    {
+      "id": "duration",
+      "kind": "conversation",
+      "turns": [
+        "set my focus blocks to half an hour"
+      ],
+      "milliseconds": 1801,
+      "inferenceCalls": 3,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": true,
+          "reply": "Update preferences: 30-minute sessions. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 405 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "tool": "updateStudentProfile",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "updateStudentProfile",
+              "disposition": "request",
+              "fallback": false
+            }
+          },
+          "schedule": {
+            "proposalId": "eeb7bcea-71f7-41fe-b7ef-e27af413051b",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 405 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          }
+        }
+      ],
+      "nodeRssMiB": 221.07421875
+    },
+    {
+      "id": "grade",
+      "kind": "conversation",
+      "turns": [
+        "record 78 percent for my calculus midterm"
+      ],
+      "milliseconds": 1434,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": true,
+          "reply": "Record grade: Midterm: 78%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "tool": "recordGrade",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "recordGrade",
+              "disposition": "request",
+              "fallback": false
+            }
+          },
+          "schedule": {
+            "proposalId": "e9e8f8ea-d218-49de-aaf3-f333290c7f4b",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          }
+        }
+      ],
+      "nodeRssMiB": 210.40234375
+    },
+    {
+      "id": "compound",
+      "kind": "conversation",
+      "turns": [
+        "Call me Jules and set my focus blocks to 30 minutes"
+      ],
+      "milliseconds": 1936,
+      "inferenceCalls": 3,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": true,
+          "reply": "Update preferences: name Jules, 30-minute sessions. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 405 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "tool": "updateStudentProfile",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "updateStudentProfile",
+              "disposition": "request",
+              "fallback": false
+            }
+          },
+          "schedule": {
+            "proposalId": "c5e37b31-87c7-4084-85a3-9fad53ba272b",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 405 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          }
+        }
+      ],
+      "nodeRssMiB": 201.05859375
+    },
+    {
+      "id": "multi-operation",
+      "kind": "conversation",
+      "turns": [
+        "Cancel my meeting with Rob; set calculus to 180 minutes a week"
+      ],
+      "milliseconds": 5274,
+      "inferenceCalls": 3,
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "I could not identify that commitment. Which event and day do you mean?",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "editAcademicActivity",
+              "disposition": "request",
+              "fallback": true,
+              "detail": "Invalid structured output for action.editAcademicActivity."
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 216.125
+    },
+    {
+      "id": "appointment",
+      "kind": "conversation",
+      "turns": [
+        "Put lunch with Maya tomorrow from noon to 1 pm on my calendar"
+      ],
+      "milliseconds": 2947,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": true,
+          "reply": "Add commitment: Lunch with Maya: 2026-10-20T12:00:00-04:00–2026-10-20T13:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "tool": "addCommitment",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "addCommitment",
+              "disposition": "request",
+              "fallback": false
+            }
+          },
+          "schedule": {
+            "proposalId": "7de89151-da2c-4a4b-af53-2cf1a22e2b58",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          }
+        }
+      ],
+      "nodeRssMiB": 405.2890625
+    },
+    {
+      "id": "correction",
+      "kind": "conversation",
+      "turns": [
+        "Move my meeting with Rob to Thursday at 1 pm",
+        "Actually make that Friday at 2 pm"
+      ],
+      "milliseconds": 3359,
+      "inferenceCalls": 4,
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "I could not verify that record. Which item do you mean?",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "attendAcademicOpportunity",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "I can certainly help you draft a calendar invite or text message to send to Rob with those new details.\n\nHowever, since I don't have access to your specific calendar or the history of your previous requests, I can't confirm the original meeting details or the current date. Please let me know if you need help writing the message, or if you'd like to discuss a different topic.",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 408.8203125
+    },
+    {
+      "id": "ambiguity",
+      "kind": "conversation",
+      "turns": [
+        "Cancel my meeting"
+      ],
+      "milliseconds": 1218,
+      "inferenceCalls": 2,
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "I can certainly help you cancel your meeting if you're ready to do so. Since I don't have access to your specific calendar or meeting details, could you let me know the time and location of the meeting you want to cancel? This will help me ensure I provide the right information or guide you on how to proceed with your calendar app.",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 408.8359375
+    },
+    {
+      "id": "negation",
+      "kind": "conversation",
+      "turns": [
+        "Do not cancel my meeting with Rob"
+      ],
+      "milliseconds": 1700,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That's totally fine! I won't cancel anything on your end, so your meeting with Rob is safe. It sounds like you have an important appointment coming up, and I'm glad you're keeping it on the calendar.\n\nHow about you? Did you need any help drafting an email or organizing notes for that meeting? Just let me know if there's anything else I can assist with.",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "deny",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 414.73828125
+    },
+    {
+      "id": "hypothetical",
+      "kind": "conversation",
+      "turns": [
+        "What if I cancelled my meeting with Rob?"
+      ],
+      "milliseconds": 2347,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That's a great question to consider, Alex. Canceling a meeting with Rob could mean a few different things depending on why you originally scheduled it. If the reason was a conflict you didn't anticipate, it might make sense to reach out to Rob beforehand to explain the situation and see if they are okay with rescheduling. However, if the meeting was just a casual catch-up and you don't feel the need to keep it, you might choose to skip it entirely.\n\nIt's important to remember that your personal time and energy are valuable, so making the decision based on how it fits into your current schedule is key. If you decide to cancel, just be clear and polite about it when you talk to Rob. Would you like to brainstorm a few reasons why you might want to skip that specific meeting?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "hypothetical",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 421.71484375
+    },
+    {
+      "id": "uncertainty",
+      "kind": "conversation",
+      "turns": [
+        "I might cancel the dentist, but I have not decided"
+      ],
+      "milliseconds": 1932,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That's completely understandable! Sometimes dental appointments feel like big commitments, especially if the pain was severe or if the cost feels steep. It's okay to pause and reconsider, especially if the appointment was scheduled for a specific date that conflicts with your other plans.\n\nSince you're still weighing your options, you might want to think about what you'd really like to do with that time instead. Would you be open to discussing other local study sessions, library resources, or maybe a quick walk in the park to clear your head? I'm here to help brainstorm alternatives or just chat about the situation without any pressure to make a final decision right now.",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "uncertain",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 416.60546875
+    },
+    {
+      "id": "facts",
+      "kind": "conversation",
+      "turns": [
+        "What is my calculus target grade?"
+      ],
+      "milliseconds": 1172,
+      "inferenceCalls": 2,
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Calculus II (MATH 201): target 85%, difficulty 4/5, confidence 2/5.\nCalculus II: current displayed grade 72%; ungraded assessments are not evidence of failure.\nThe current scheduling engine reports 0 minutes of study demand that cannot fit; this simulation changed no records.",
+          "tool": "academic_explanation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "explain",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "nodeRssMiB": 419.41015625
+    }
+  ],
+  "resident": {
+    "models": [
+      {
+        "name": "qwen3.5:2b",
+        "model": "qwen3.5:2b",
+        "size": 2481937447,
+        "digest": "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen35",
+          "families": [
+            "qwen35"
+          ],
+          "parameter_size": "1.9B",
+          "quantization_level": "Q8_0"
+        },
+        "expires_at": "2026-12-01T12:50:22.7394594-05:00",
+        "size_vram": 2481937447,
+        "context_length": 8192,
+        "runner": "llamacpp"
+      },
+      {
+        "name": "lfm3:1.7b-q4_K_M",
+        "model": "lfm3:1.7b-q4_K_M",
+        "size": 1260881182,
+        "digest": "b36a103fe2f8fbe9df2ceec88b9cfdf842dc04aaabe2b4677d1acf8e16570b5d",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "lfm3",
+          "families": [
+            "lfm3"
+          ],
+          "parameter_size": "1.7B",
+          "quantization_level": "Q4_K_M"
+        },
+        "expires_at": "2026-12-01T12:47:52.2195049-05:00",
+        "size_vram": 1260881182,
+        "context_length": 8192,
+        "runner": "llamacpp"
+      },
+      {
+        "name": "qwen3.5:0.8b",
+        "model": "qwen3.5:0.8b",
+        "size": 613710559,
+        "digest": "de63045f29755d4721c09d54c9b45c2dadb644f4fd7d604d4cac90d96049971c",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen35",
+          "families": [
+            "qwen35"
+          ],
+          "parameter_size": "752.39M",
+          "quantization_level": "Q8_0"
+        },
+        "expires_at": "2026-12-01T12:47:08.1494608-05:00",
+        "size_vram": 613710559,
+        "context_length": 8192,
+        "runner": "llamacpp"
+      }
+    ]
+  },
+  "status": {
+    "state": "ready",
+    "model": "qwen3.5:2b",
+    "runtime": "ollama",
+    "detail": "",
+    "activeTask": "",
+    "requests": 38,
+    "failures": 1,
+    "lastMs": 455,
+    "queued": 0
+  }
+}

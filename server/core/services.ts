@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inspectDocument } from '../features/academic/documentIntelligence';
 import { commitmentInput } from './validation';
 import { editingServices } from '../features/academic/editing';
 import type { ApplicationServices } from '../../shared/services';
@@ -11,7 +12,7 @@ import { changeCommitment } from '../features/academic/commitments';
 import { activityServices } from '../features/academic/activities';
 import { syllabusServices } from '../features/academic/syllabusReview';
 export function createServices(store: Store): ApplicationServices {
-  return { ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store),
+  return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store),
     async getConversation({id}) { return store.conversation(id); },
     saveConversation: ({id,state}) => store.saveConversation(id,state),
     undoAcademicEdit: ({semesterId,before,after}) => store.scope(semesterId).mutate(state=>undoEdit(state,before,after)),

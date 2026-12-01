@@ -69,7 +69,7 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
   if(!state.academicExceptions?.some(e=>e.courseId===course!.id&&e.startDate===row.startDate&&e.endDate===row.endDate&&e.title===row.title))(state.academicExceptions||=[]).push({...row,id:randomUUID(),courseId:course.id});
  }
  validateClassConflicts(state);
- const document={id:randomUUID(),courseId:course.id,title:'Reviewed syllabus',filename:input.filename,size,uploadedAt:new Date().toISOString(),blob};state.documents.push(document);
+ const document={id:randomUUID(),courseId:course.id,title:input.filename.replace(/\.pdf$/i,''),filename:input.filename,size,uploadedAt:new Date().toISOString(),blob,knowledge:draft.knowledge?.filter(f=>f.include!==false)};state.documents.push(document);
  (state.syllabusImports||=[]).push({key:input.importKey,courseId:course.id,documentId:document.id});
  previewAfterEdit(state,'Reviewed syllabus saved: reconcile course priorities and confirmed academic activities');
  return {courseId:course.id,documentId:document.id,assessments:assessmentCount,activities:activityCount,reused:false};

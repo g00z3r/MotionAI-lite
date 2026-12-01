@@ -38,7 +38,7 @@ test('all current contracts are wired and callable; inputs reject invalid values
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
-    assert.equal(Object.keys(services).length,33);
+    assert.equal(Object.keys(services).length,34);
     assert.deepEqual(Object.keys(services).sort(),Object.keys(schemas).sort());
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);

@@ -1,0 +1,1127 @@
+{
+  "note": "Existing annotated real PDFs: these are regressions, not new held-out documents. Full-document extraction uses 32K context and 3000 output tokens; integrated extraction uses 8K tasks plus source validation and generic source notes. Fields are scored only against supplied annotations; false positives may need human source review. Source text is not committed.",
+  "rows": [
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "biochemistry",
+      "error": "Source missing; not scored"
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "deterministic",
+      "milliseconds": 1,
+      "preprocessMs": 958.9075000000003,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [
+        {
+          "titleHash": "75c766e2e2530d5f255954f3de784ef5997643200ac2b19c0b465cfd08247aa3",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": null
+        }
+      ]
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "full-document",
+      "milliseconds": 12504,
+      "preprocessMs": 958.9075000000003,
+      "tasks": 1,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-12-10",
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 4,
+      "expected": 5,
+      "falsePositives": [],
+      "metrics": {
+        "contextTokens": 32768,
+        "promptTokens": 3255,
+        "outputTokens": 196,
+        "loadMs": 11171.1023,
+        "promptMs": 459.136,
+        "generationMs": 821.536,
+        "stop": "stop"
+      }
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "integrated",
+      "milliseconds": 29722,
+      "preprocessMs": 958.9075000000003,
+      "tasks": 17,
+      "knowledgeCount": 18,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-12-10",
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [],
+      "metrics": [
+        {
+          "task": "syllabus.metadata",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 3830,
+          "loadMs": 2614.5797,
+          "promptMs": 267.788,
+          "generationMs": 920.297,
+          "promptTokens": 2188,
+          "outputTokens": 208,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 1338,
+          "loadMs": 6.2233,
+          "promptMs": 86.486,
+          "generationMs": 1218.675,
+          "promptTokens": 930,
+          "outputTokens": 297,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 3065,
+          "loadMs": 6.1857,
+          "promptMs": 84.031,
+          "generationMs": 2948.215,
+          "promptTokens": 811,
+          "outputTokens": 716,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 1378,
+          "loadMs": 6.2277,
+          "promptMs": 94.211,
+          "generationMs": 1239.323,
+          "promptTokens": 919,
+          "outputTokens": 302,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 2859,
+          "loadMs": 5.6624,
+          "promptMs": 83.726,
+          "generationMs": 2733.251,
+          "promptTokens": 818,
+          "outputTokens": 732,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 3801,
+          "loadMs": 6.1949,
+          "promptMs": 141.497,
+          "generationMs": 3615.614,
+          "promptTokens": 1548,
+          "outputTokens": 829,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 2417,
+          "loadMs": 7.7275,
+          "promptMs": 89.766,
+          "generationMs": 2105.089,
+          "promptTokens": 930,
+          "outputTokens": 534,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 2230,
+          "loadMs": 6.7292,
+          "promptMs": 215.072,
+          "generationMs": 1971.997,
+          "promptTokens": 2501,
+          "outputTokens": 453,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 916,
+          "loadMs": 6.1444,
+          "promptMs": 123.437,
+          "generationMs": 735.258,
+          "promptTokens": 1118,
+          "outputTokens": 183,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 1649,
+          "loadMs": 7.1979,
+          "promptMs": 145.638,
+          "generationMs": 1469.286,
+          "promptTokens": 1317,
+          "outputTokens": 357,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 393,
+          "loadMs": 6.25,
+          "promptMs": 155.556,
+          "generationMs": 203.152,
+          "promptTokens": 1075,
+          "outputTokens": 24,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 306,
+          "loadMs": 6.2106,
+          "promptMs": 108.856,
+          "generationMs": 169.238,
+          "promptTokens": 604,
+          "outputTokens": 17,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 400,
+          "loadMs": 6.8739,
+          "promptMs": 167.04,
+          "generationMs": 206.006,
+          "promptTokens": 1201,
+          "outputTokens": 29,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 447,
+          "loadMs": 6.1971,
+          "promptMs": 156.623,
+          "generationMs": 259.63,
+          "promptTokens": 1180,
+          "outputTokens": 30,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 2361,
+          "loadMs": 6.6626,
+          "promptMs": 212.144,
+          "generationMs": 2112.627,
+          "promptTokens": 1766,
+          "outputTokens": 374,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 584,
+          "loadMs": 7.2383,
+          "promptMs": 194.625,
+          "generationMs": 350.52,
+          "promptTokens": 1204,
+          "outputTokens": 36,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:0.8b",
+          "queueMs": 0,
+          "totalMs": 1628,
+          "loadMs": 13.8818,
+          "promptMs": 217.088,
+          "generationMs": 1360.073,
+          "promptTokens": 1223,
+          "outputTokens": 227,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "biochemistry",
+      "error": "Source missing; not scored"
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "deterministic",
+      "milliseconds": 0,
+      "preprocessMs": 70.1143000000011,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [
+        {
+          "titleHash": "75c766e2e2530d5f255954f3de784ef5997643200ac2b19c0b465cfd08247aa3",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": null
+        }
+      ]
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "full-document",
+      "milliseconds": 11047,
+      "preprocessMs": 70.1143000000011,
+      "tasks": 1,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-09-15T08:30:00",
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-09-15T08:30:00",
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-09-29",
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-10-27T12:00:00",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-12-08T12:00:00",
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [],
+      "metrics": {
+        "contextTokens": 32768,
+        "promptTokens": 3152,
+        "outputTokens": 218,
+        "loadMs": 9079.8989,
+        "promptMs": 546.37,
+        "generationMs": 1408.379,
+        "stop": "stop"
+      }
+    },
+    {
+      "model": "lfm3:1.7b-q4_K_M",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "integrated",
+      "milliseconds": 46753,
+      "preprocessMs": 70.1143000000011,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": "2020-10-29",
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": "2020-12-10",
+          "expectedWeight": 22
+        }
+      ],
+      "found": 0,
+      "expected": 5,
+      "falsePositives": [],
+      "error": "Error: Inference was incomplete or returned unexpected tools."
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "biochemistry",
+      "error": "Source missing; not scored"
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "deterministic",
+      "milliseconds": 0,
+      "preprocessMs": 35.526900000011665,
+      "tasks": 0,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [
+        {
+          "titleHash": "75c766e2e2530d5f255954f3de784ef5997643200ac2b19c0b465cfd08247aa3",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": null
+        }
+      ]
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "full-document",
+      "milliseconds": 19569,
+      "preprocessMs": 35.526900000011665,
+      "tasks": 1,
+      "knowledgeCount": 0,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": "2020-09-22",
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-12-10",
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [],
+      "metrics": {
+        "contextTokens": 32768,
+        "promptTokens": 3255,
+        "outputTokens": 225,
+        "loadMs": 16709.433,
+        "promptMs": 591.727,
+        "generationMs": 2251.895,
+        "stop": "stop"
+      }
+    },
+    {
+      "model": "qwen3.5:2b",
+      "source": "history769",
+      "url": "https://history.humanities.mcmaster.ca/wp-content/uploads/sites/8/2024/08/HIS-769.pdf",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "pages": 5,
+      "characters": 13732,
+      "variant": "integrated",
+      "milliseconds": 82958,
+      "preprocessMs": 35.526900000011665,
+      "tasks": 17,
+      "knowledgeCount": 32,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-12-10",
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "found": 5,
+      "expected": 5,
+      "falsePositives": [],
+      "metrics": [
+        {
+          "task": "syllabus.metadata",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 9786,
+          "loadMs": 7329.2247,
+          "promptMs": 313.799,
+          "generationMs": 2119.981,
+          "promptTokens": 2188,
+          "outputTokens": 207,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 7689,
+          "loadMs": 5.6962,
+          "promptMs": 161.039,
+          "generationMs": 7493.092,
+          "promptTokens": 930,
+          "outputTokens": 742,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 6837,
+          "loadMs": 6.2185,
+          "promptMs": 114.841,
+          "generationMs": 6693.113,
+          "promptTokens": 811,
+          "outputTokens": 616,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3125,
+          "loadMs": 7.2357,
+          "promptMs": 191.842,
+          "generationMs": 2900.37,
+          "promptTokens": 919,
+          "outputTokens": 235,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 6922,
+          "loadMs": 6.6627,
+          "promptMs": 176.123,
+          "generationMs": 6704.52,
+          "promptTokens": 818,
+          "outputTokens": 523,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 6061,
+          "loadMs": 6.1484,
+          "promptMs": 278.111,
+          "generationMs": 5744.502,
+          "promptTokens": 1548,
+          "outputTokens": 537,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3098,
+          "loadMs": 6.2112,
+          "promptMs": 114.715,
+          "generationMs": 2946.409,
+          "promptTokens": 930,
+          "outputTokens": 291,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 5058,
+          "loadMs": 6.1772,
+          "promptMs": 335.626,
+          "generationMs": 4691.564,
+          "promptTokens": 2501,
+          "outputTokens": 408,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.activities",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 10966,
+          "loadMs": 6.7964,
+          "promptMs": 164.365,
+          "generationMs": 10758.009,
+          "promptTokens": 1118,
+          "outputTokens": 945,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "syllabus.assessments",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 2854,
+          "loadMs": 7.1909,
+          "promptMs": 217.726,
+          "generationMs": 2601.403,
+          "promptTokens": 1317,
+          "outputTokens": 247,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3124,
+          "loadMs": 6.1535,
+          "promptMs": 194.679,
+          "generationMs": 2899.398,
+          "promptTokens": 1075,
+          "outputTokens": 281,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1098,
+          "loadMs": 5.65,
+          "promptMs": 138.68,
+          "generationMs": 935.821,
+          "promptTokens": 604,
+          "outputTokens": 92,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3705,
+          "loadMs": 7.1655,
+          "promptMs": 198.549,
+          "generationMs": 3483.051,
+          "promptTokens": 1201,
+          "outputTokens": 300,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 2761,
+          "loadMs": 6.7092,
+          "promptMs": 192.87,
+          "generationMs": 2538.622,
+          "promptTokens": 1180,
+          "outputTokens": 225,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 3488,
+          "loadMs": 5.6458,
+          "promptMs": 270.436,
+          "generationMs": 3189.149,
+          "promptTokens": 1766,
+          "outputTokens": 263,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1982,
+          "loadMs": 6.1895,
+          "promptMs": 205.348,
+          "generationMs": 1749.466,
+          "promptTokens": 1204,
+          "outputTokens": 163,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.knowledge",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 4284,
+          "loadMs": 6.1767,
+          "promptMs": 209.08,
+          "generationMs": 4048.359,
+          "promptTokens": 1223,
+          "outputTokens": 368,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    }
+  ]
+}

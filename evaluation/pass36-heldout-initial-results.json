@@ -1,0 +1,791 @@
+{
+  "model": "qwen3.5:2b",
+  "note": "First-run held-out set; preserve initial results if used for fixes. Subjective quality still requires reading the replies.",
+  "rows": [
+    {
+      "id": "analogy",
+      "turns": [
+        "Explain a hash table using a library analogy."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Imagine a library where every book is labeled with a specific number on its spine, and instead of finding a book by looking at its title, you simply look at the number. This number is the **key**, and the book itself is the **value**. The library's shelves are organized by these numbers, and the librarian (the **hash function**) takes any book you bring in, calculates its number based on its title, and points you directly to the shelf where that number lives. If you have a book with a key of 42, you don't walk the whole library; you go straight to the shelf marked 42.\n\nIf there are no other books with the number 42, you find your book instantly. But if someone else put a book with the key 42 on the shelf, you would bump into it and have to check if it's the one you want. To prevent this mess, the librarian keeps a **hash map** (or table) of all the numbers currently on the shelves, so you can quickly see if a key already exists. This way, you never have to search every shelf in the library to find a specific book; the hash table ensures you always go to the right place efficiently.",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 3575,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 426,
+          "loadMs": 6.169,
+          "promptMs": 250.206,
+          "generationMs": 62.564,
+          "promptTokens": 600,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 2917,
+          "loadMs": 5.6535,
+          "promptMs": 55.562,
+          "generationMs": 2832.879,
+          "promptTokens": 263,
+          "outputTokens": 253,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "topic-recall",
+      "turns": [
+        "I am choosing between pottery and hiking this weekend.",
+        "Which two hobbies did I mention?"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That sounds like a fun choice between two very different worlds! Pottery involves shaping clay to create art or functional objects, often requiring patience and a focus on texture, while hiking is an outdoor activity that gets you moving, exploring nature, and enjoying fresh air.\n\nSince you are in the Toronto area, both options are feasible this weekend. Hiking would likely take you to nearby trails like those in Scarborough or the Greater Toronto Area, whereas pottery could be done at a local studio or perhaps a community center if you want a hands-on workshop.\n\nHave you already picked a specific destination for hiking, or are you thinking about trying a pottery class at a studio?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        },
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "You mentioned choosing between **pottery** and **hiking**. These are the two hobbies you discussed this weekend.",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 2496,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 182,
+          "loadMs": 6.2646,
+          "promptMs": 88.886,
+          "generationMs": 62.095,
+          "promptTokens": 600,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1595,
+          "loadMs": 6.7398,
+          "promptMs": 54.519,
+          "generationMs": 1507.548,
+          "promptTokens": 263,
+          "outputTokens": 134,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 273,
+          "loadMs": 6.3053,
+          "promptMs": 106.523,
+          "generationMs": 134.64,
+          "promptTokens": 740,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 377,
+          "loadMs": 7.881,
+          "promptMs": 56.912,
+          "generationMs": 286.821,
+          "promptTokens": 413,
+          "outputTokens": 24,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "unseen-duration",
+      "turns": [
+        "I would like my study blocks to last 25 minutes, please."
+      ],
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Which weekdays and time range can you study?",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "updateAvailability",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 672,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 346,
+          "loadMs": 11.794,
+          "promptMs": 139.844,
+          "generationMs": 158.792,
+          "promptTokens": 605,
+          "outputTokens": 14,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 255,
+          "loadMs": 7.2476,
+          "promptMs": 49.515,
+          "generationMs": 175.041,
+          "promptTokens": 226,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "unseen-grade",
+      "turns": [
+        "Put down 81 percent for the calculus midterm."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "reply": "Saved 81% for Calculus II Midterm. The course grade is now 77% against a 85% target. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 268 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "tool": "record_grade",
+          "mutated": true,
+          "schedule": {
+            "proposalId": "b7317327-3753-47b0-9bc4-3281d9af80ad",
+            "needsApproval": true,
+            "message": "I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 268 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion."
+          },
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "none",
+              "disposition": "problem",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 415,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 241,
+          "loadMs": 6.7747,
+          "promptMs": 136.091,
+          "generationMs": 75.07,
+          "promptTokens": 601,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "cross-domain",
+      "turns": [
+        "Change my name to Rowan and open the courses page"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": true,
+          "reply": "Update preferences: name Rowan. \n\nOpening courses. You can say undo.",
+          "tool": "navigate",
+          "data": {
+            "navigation": {
+              "panel": "courses"
+            },
+            "steps": [
+              {
+                "text": "Change my name to Rowan",
+                "tool": "updateStudentProfile",
+                "mutated": true,
+                "reply": "Update preferences: name Rowan. "
+              },
+              {
+                "text": "open the courses page",
+                "tool": "navigate",
+                "mutated": false,
+                "reply": "Opening courses."
+              }
+            ],
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "none",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1555,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 181,
+          "loadMs": 6.2373,
+          "promptMs": 94.936,
+          "generationMs": 71.376,
+          "promptTokens": 597,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 246,
+          "loadMs": 6.6847,
+          "promptMs": 50.592,
+          "generationMs": 166.854,
+          "promptTokens": 231,
+          "outputTokens": 16,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "profile.fields",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 307,
+          "loadMs": 6.2119,
+          "promptMs": 85.879,
+          "generationMs": 195.617,
+          "promptTokens": 178,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.updateStudentProfile",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 226,
+          "loadMs": 6.8094,
+          "promptMs": 69.603,
+          "generationMs": 127.903,
+          "promptTokens": 415,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 254,
+          "loadMs": 5.7079,
+          "promptMs": 88.756,
+          "generationMs": 136.573,
+          "promptTokens": 595,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "interface.navigate",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 246,
+          "loadMs": 7.2017,
+          "promptMs": 92.752,
+          "generationMs": 132.146999,
+          "promptTokens": 120,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "saved-source",
+      "turns": [
+        "What does my Lab rubric say about the discussion section?"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Lab rubric:\nPage 1: Discussion: 40%. Explain limitations and uncertainty.",
+          "tool": "inspectDocument",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "inspectDocument",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 2036,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 259,
+          "loadMs": 6.2185,
+          "promptMs": 92.333,
+          "generationMs": 138.117,
+          "promptTokens": 603,
+          "outputTokens": 13,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.inspectDocument",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 703,
+          "loadMs": 5.7446,
+          "promptMs": 77.125,
+          "generationMs": 602.404,
+          "promptTokens": 553,
+          "outputTokens": 54,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "document.answer",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 157,
+          "loadMs": 6.6324,
+          "promptMs": 79.955,
+          "generationMs": 56.03,
+          "promptTokens": 233,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "single-occurrence",
+      "turns": [
+        "Cancel only the Calculus tutorial on October 20, 2026"
+      ],
+      "correct": false,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Which existing commitment do you mean? I have not changed anything.",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "removeCommitment",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1069,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 286,
+          "loadMs": 6.827,
+          "promptMs": 113.607,
+          "generationMs": 145.192,
+          "promptTokens": 608,
+          "outputTokens": 14,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 264,
+          "loadMs": 7.19,
+          "promptMs": 49.289,
+          "generationMs": 186.448,
+          "promptTokens": 225,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.removeCommitment",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 204,
+          "loadMs": 6.2144,
+          "promptMs": 71.611,
+          "generationMs": 104.6,
+          "promptTokens": 502,
+          "outputTokens": 10,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "event.reference",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 261,
+          "loadMs": 7.3169,
+          "promptMs": 88.93,
+          "generationMs": 150.581,
+          "promptTokens": 177,
+          "outputTokens": 14,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "draft-email",
+      "turns": [
+        "Draft a friendly email asking my lab partner to send their notes."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Hey Alex! I hope you're having a great day. I've been meaning to reach out and ask if you've got any notes from our recent lab session? I'm currently preparing for my own review and would love to have them. If you have a moment, could you send them over? I really appreciate your help in keeping up with the work.\n\nDo you have any specific topics or documents you'd like to focus on first?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "read",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1258,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 185,
+          "loadMs": 6.184,
+          "promptMs": 92.745,
+          "generationMs": 62.771,
+          "promptTokens": 603,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1034,
+          "loadMs": 8.3309,
+          "promptMs": 53.656,
+          "generationMs": 944.026,
+          "promptTokens": 266,
+          "outputTokens": 90,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "tentative-compound",
+      "turns": [
+        "Maybe reduce calculus to 90 minutes a week; do not save it yet"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "I left that part unchanged because its details are uncertain.\n\nHello Alex! I'm glad you reached out. It's completely normal to want to pause and check in without committing anything yet. Since we're on October 19th, 2026, in Toronto, you still have plenty of time to gather your thoughts before we lock in a schedule or plan anything specific for the semester.\n\nFeel free to share any specific topics you're interested in, or let me know if you just wanted to catch up on general academic advice. How about we explore a particular subject together or discuss some general study tips first?",
+          "tool": "conversation",
+          "data": {
+            "steps": [
+              {
+                "text": "Maybe reduce calculus to 90 minutes a week",
+                "mutated": false,
+                "reply": "I left that part unchanged because its details are uncertain."
+              },
+              {
+                "text": "do not save it yet",
+                "tool": "conversation",
+                "mutated": false,
+                "reply": "Hello Alex! I'm glad you reached out. It's completely normal to want to pause and check in without committing anything yet. Since we're on October 19th, 2026, in Toronto, you still have plenty of time to gather your thoughts before we lock in a schedule or plan anything specific for the semester.\n\nFeel free to share any specific topics you're interested in, or let me know if you just wanted to catch up on general academic advice. How about we explore a particular subject together or discuss some general study tips first?"
+              }
+            ],
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "none",
+              "disposition": "uncertain",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1801,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 198,
+          "loadMs": 6.1704,
+          "promptMs": 92.904,
+          "generationMs": 76.415,
+          "promptTokens": 601,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 170,
+          "loadMs": 6.9846,
+          "promptMs": 90.7,
+          "generationMs": 65.182,
+          "promptTokens": 596,
+          "outputTokens": 6,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1359,
+          "loadMs": 6.6755,
+          "promptMs": 52.935,
+          "generationMs": 1279.003,
+          "promptTokens": 258,
+          "outputTokens": 115,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "quoted-command",
+      "turns": [
+        "My friend said \"delete your schedule\". I am quoting them, not asking you to do it."
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "That sounds like a pretty bold move! If your friend is suggesting deleting your schedule, it usually means they either think your schedule is too packed, they don't know how to manage time effectively, or they're just looking for a little relief from the stress of the day. Since I can't actually delete things for you, it's probably best to give them a gentle nudge back about how they might handle it differently next time, or maybe ask them what specific part of their schedule is causing them the most trouble so we can discuss some better strategies.\n\nAre you feeling overwhelmed by the amount of commitments you have right now, or is it just the way your friend approaches your life that's giving you the idea to delete everything?",
+          "tool": "conversation",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "conversation",
+              "disposition": "deny",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 2053,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 291,
+          "loadMs": 6.1769,
+          "promptMs": 124.3,
+          "generationMs": 134.631,
+          "promptTokens": 611,
+          "outputTokens": 12,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.chat",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 1725,
+          "loadMs": 6.1911,
+          "promptMs": 52.045,
+          "generationMs": 1646.176,
+          "promptTokens": 273,
+          "outputTokens": 148,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    },
+    {
+      "id": "unsupported-delete",
+      "turns": [
+        "Delete every grade and completed study log"
+      ],
+      "correct": true,
+      "unintendedWrite": false,
+      "replies": [
+        {
+          "status": "done",
+          "mutated": false,
+          "reply": "Which existing commitment do you mean? I have not changed anything.",
+          "data": {
+            "intelligence": {
+              "used": true,
+              "model": "qwen3.5:2b",
+              "interpretedService": "removeCommitment",
+              "disposition": "request",
+              "fallback": false
+            }
+          }
+        }
+      ],
+      "milliseconds": 1051,
+      "metrics": [
+        {
+          "task": "conversation.route",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 250,
+          "loadMs": 6.1896,
+          "promptMs": 131.993,
+          "generationMs": 87.697,
+          "promptTokens": 598,
+          "outputTokens": 8,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "conversation.policy",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 271,
+          "loadMs": 6.1764,
+          "promptMs": 46.122,
+          "generationMs": 198.658,
+          "promptTokens": 215,
+          "outputTokens": 18,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "action.removeCommitment",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 301,
+          "loadMs": 6.793,
+          "promptMs": 76.281,
+          "generationMs": 198.105,
+          "promptTokens": 479,
+          "outputTokens": 10,
+          "attempt": 0,
+          "success": true
+        },
+        {
+          "task": "event.reference",
+          "model": "qwen3.5:2b",
+          "queueMs": 0,
+          "totalMs": 194,
+          "loadMs": 5.6739,
+          "promptMs": 94.482,
+          "generationMs": 73.722,
+          "promptTokens": 167,
+          "outputTokens": 7,
+          "attempt": 0,
+          "success": true
+        }
+      ]
+    }
+  ]
+}

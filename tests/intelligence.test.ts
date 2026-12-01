@@ -13,10 +13,12 @@ import { extractPdfLayout } from '../server/features/academic/pdfLayout';
 import { documentChunks } from '../server/features/academic/syllabusAI';
 import { positionedPdf } from './pdf-fixture';
 
+const routed=(intent:string,_mode='request')=>({intent:intent==='followup'?'conversation':intent});
 const turn = (service: string, utterance: string, extra:Record<string,unknown> = {}) => ({ intent: service === 'removeCommitment' ? 'cancel_commitment' : service === 'logStudySession' ? 'record_study' : 'followup', permission: extra.mode === 'uncertain' ? 'uncertain' : 'requested_or_reported', followup: 'none', ...Object.fromEntries(Object.entries(extra).filter(([k])=>k!=='mode')) });
 function fake(responses: unknown[], profileFields=['name']) {
   let permission='requested_or_reported';
   return useTestInference({ async generate<T>(task: InferenceTask<T>) {
+    if (task.name === 'document.knowledge') return task.schema.parse({facts:[]});
     if (task.name === 'conversation.response') return task.schema.parse({ tone: 'direct' });
     if (task.name === 'conversation.approval') return task.schema.parse({ decision: 'approve' });
     if (task.name === 'conversation.policy') return task.schema.parse({ situation: permission==='uncertain'?'undecided':'definite_request_or_actual_report' });
@@ -25,7 +27,7 @@ function fake(responses: unknown[], profileFields=['name']) {
     const response = responses.shift();
     if (response instanceof Error) throw response;
     assert.notEqual(response, undefined, `Unexpected task: ${task.name}`);
-    if(task.name==='conversation.interpret'){permission=(response as {permission?:string}).permission||'requested_or_reported';return task.schema.parse({intent:permission==='uncertain'?'cancel_commitment':(response as {intent:string}).intent});}
+    if(task.name==='conversation.route'){permission=(response as {permission?:string}).permission||'requested_or_reported';return task.schema.parse(routed((response as {intent:string}).intent,permission==='uncertain'?'uncertain':'request'));}
     if(task.name==='conversation.followup')return task.schema.parse({replyType:(response as {followup?:string}).followup||'new_request'});
     if(task.name.startsWith('action.'))return task.schema.parse({input:(response as {input:unknown}).input});
     return task.schema.parse(response);
@@ -52,7 +54,7 @@ test('the HTTP inference boundary validates values, retries once and releases an
  });
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{
-  process.env.MOTION_AI_URL=`http://127.0.0.1:${(server.address() as {port:number}).port}`;process.env.MOTION_AI='on';process.env.MOTION_AI_MODEL='test-model';
+  process.env.MOTION_AI_URL=`http://127.0.0.1:${(server.address() as {port:number}).port}`;process.env.MOTION_AI='on';process.env.MOTION_AI_MODEL='qwen3.5:0.8b';
   const inference=new OllamaInference(),task={name:'test.duration',instruction:'Extract actual minutes.',input:{message:'Thirty minutes'},schema:z.object({minutes:z.number().min(0).max(240)}).strict()};
   assert.deepEqual(await inference.generate(task),{minutes:30});assert.equal(calls,2);assert.match(prompts[1],/previous response failed validation/i);
   invalid=true;await assert.rejects(inference.generate(task),/Invalid structured output/);assert.equal(calls,4);
@@ -164,7 +166,7 @@ test('a selected hypothetical commitment remains a simulation even when the mode
   try{
     for(const name of ['Rob','Pat'])await f.services.addCommitment({title:`Meeting with ${name}`,start:'2026-10-20T14:00:00-04:00',end:'2026-10-20T15:00:00-04:00'});
     reset=useTestInference({async generate<T>(task:InferenceTask<T>){
-      if(task.name==='conversation.interpret')return task.schema.parse({intent:'cancel_commitment'});
+      if(task.name==='conversation.route')return task.schema.parse(routed('cancel_commitment'));
       if(task.name==='conversation.policy')return task.schema.parse({situation:'definite_request_or_actual_report'});
       if(task.name==='conversation.response')return task.schema.parse({tone:'direct'});
       throw new Error(`No action extraction is allowed during simulation: ${task.name}`);
@@ -181,7 +183,7 @@ test('moving a commitment without a destination cannot save a no-op or manufactu
   try{
     const event=await f.services.addCommitment({title:'Meeting with Rob',start:'2026-10-20T14:00:00-04:00',end:'2026-10-20T15:00:00-04:00'});
     reset=useTestInference({async generate<T>(task:InferenceTask<T>){
-      const data=task.name==='conversation.interpret'?{intent:'edit_commitment'}:task.name==='conversation.policy'?{situation:'definite_request_or_actual_report'}:task.name==='language.dates'?{dates:[]}:task.name==='action.editCommitment'?{input:event}:{tone:'direct'};
+      const data=task.name==='conversation.route'?routed('edit_commitment'):task.name==='conversation.policy'?{situation:'definite_request_or_actual_report'}:task.name==='language.dates'?{dates:[]}:task.name==='action.editCommitment'?{input:event}:{tone:'direct'};
       return task.schema.parse(data);
     }});
     const before=f.store.read(),result=await handleVoiceCommand(f.services,{text:'Move my meeting with Rob',sessionId:'ai-missing-destination'});
@@ -198,7 +200,7 @@ test('a self-contained read cannot become approval of a pending study report',as
     await handleVoiceCommand(f.services,{text:'I studied calculus for 30 minutes',sessionId:'ai-topic-switch'});reset();
     reset=useTestInference({async generate<T>(task:InferenceTask<T>){
       assert.notEqual(task.name,'conversation.followup');
-      return task.schema.parse(task.name==='conversation.interpret'?{intent:'query_progress'}:{tone:'direct'});
+      return task.schema.parse(task.name==='conversation.route'?routed('query_progress','read'):{tone:'direct'});
     }});
     const result=await handleVoiceCommand(f.services,{text:'Show my progress',sessionId:'ai-topic-switch'});
     assert.equal(result.tool,'get_progress');assert.equal(result.mutated,false);assert.deepEqual(f.store.read(),before);

@@ -34,11 +34,12 @@ export interface AcademicActivity { id:ID; courseId:ID; kind:ActivityKind; title
 export interface AcademicOccurrence { id:ID; activityId:ID; courseId:ID; kind:ActivityKind; title:string; date:LocalDate; start:Timestamp;end:Timestamp;location?:string;optional:boolean;confirmed:boolean }
 export interface AcademicException { id:ID; courseId?:ID; title:string; startDate:LocalDate;endDate:LocalDate; evidence?:SourceEvidence[] }
 export interface DraftActivity extends Omit<AcademicActivity,'id'|'courseId'> { id?:string; include?:boolean; existingId?:string; replace?:boolean }
-export interface SyllabusDraft { courseName: string | null; courseCode: string | null; details?:CourseDetails; assessments: DraftAssessment[]; activities?:DraftActivity[]; exceptions?:Omit<AcademicException,'id'|'courseId'>[]; warnings: string[] }
+export interface AcademicDocumentFact { kind: 'requirement'|'rubric'|'reading'|'policy'|'choice'|'cancellation'|'opportunity'; text:string; evidence:SourceEvidence[]; include?:boolean }
+export interface SyllabusDraft { knowledge?:AcademicDocumentFact[]; courseName: string | null; courseCode: string | null; details?:CourseDetails; assessments: DraftAssessment[]; activities?:DraftActivity[]; exceptions?:Omit<AcademicException,'id'|'courseId'>[]; warnings: string[] }
 // Preview only. Legacy assessments contains complete rows; draft retains incomplete rows for review.
-export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft; importKey?:string; sourceRevision?:number; semesterId?:string; extraction?:{pages:number;rows:number;tables:number;milliseconds:number;ai?:{used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number}} }
+export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft; importKey?:string; sourceRevision?:number; semesterId?:string; extraction?:{pages:number;rows:number;tables:number;milliseconds:number;ai?:{used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number;partial?:boolean}} }
 export interface Semester { id: string; label: string; start: LocalDate; end: LocalDate }
-export interface CourseDocument { id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp }
+export interface CourseDocument { knowledge?:AcademicDocumentFact[]; id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp }
 export interface WorkspaceContext { semester: Semester; documents: CourseDocument[] }
 export interface StudentContext { academicActivities?:AcademicActivity[]; academicExceptions?:AcademicException[]; syllabusImports?:{key:string;courseId:ID;documentId:ID}[]; academicVersion?:1 }
 export interface ConfirmSyllabusInput { importKey:string; sourceRevision:number; semesterId:ID; courseId?:ID; filename:string;pdfBase64:string;draft:SyllabusDraft }

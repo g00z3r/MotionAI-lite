@@ -7,9 +7,10 @@ export interface Capability {
 }
 // The same catalog drives slot questions, validation, execution and the coverage test.
 export const capabilities: Record<string, Capability> = {
+    inspectDocument: {service:'inspectDocument',label:'Read requirements, rubric, policies or answers from a saved academic PDF',fields:{id:'Which course document should I read?'}},
     syllabus: {service:'confirmSyllabus',label:'Confirm reviewed syllabus',fields:{},consequential:true},
     academicActivity:{service:'saveAcademicActivity',label:'Save academic activity',fields:{}},
-    editAcademicActivity:{service:'editAcademicActivity',label:'Edit academic activity',fields:{}},
+    editAcademicActivity:{service:'editAcademicActivity',label:'Edit academic activity',fields:{id:'Which class or academic activity?',scope:'Should this affect just that occurrence, future occurrences, or all remaining occurrences?',date:'Which occurrence date should the change start from?'}},
     attendance:{service:'attendAcademicOpportunity',label:'Attend academic opportunity',fields:{}},
     course: { service: 'saveCourse', label: 'Save course', fields: { code: 'What is the course code?', name: 'What is the course name?', color: 'What color should it use? Give a hex color, such as #3366cc.', difficulty: 'How difficult is it, from 1 to 5?', confidence: 'How confident do you feel, from 1 to 5?', targetGrade: 'What percentage are you aiming for?' } },
     assessment: { service: 'saveAssessment', label: 'Save assessment', fields: { courseId: 'Which course is it for?', title: 'What is the assessment called?', dueDate: 'When is it due?', weightPercent: 'What percentage of the course grade is it worth?' } },

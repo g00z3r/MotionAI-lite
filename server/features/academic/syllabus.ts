@@ -5,6 +5,8 @@ import { extractPdfLayout, pdfBytes } from './pdfLayout';
 import { interpretSyllabus } from './syllabusInterpreter';
 import type { SyllabusDraft } from '../../../shared/types';
 import { interpretSyllabusAI } from './syllabusAI';
+import { extractDocumentKnowledge } from './documentIntelligence';
+import { checkInferenceCancellation } from '../../ai/runtime';
 
 // Nullable local review draft; unknown academic facts remain null.
 const extractionSchema = z.object({
@@ -30,9 +32,19 @@ export async function extractPdfText(input: SyllabusImport): Promise<string> { r
 export async function importSyllabus(input:SyllabusImport,state:StudentContext):Promise<SyllabusResult>{
  const layout=await extractPdfLayout(input);let draft=interpretSyllabus(layout,state);
  const inferenceStarted=performance.now();
- let ai: {used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number}={used:false,tasks:0};
- try { const result=await interpretSyllabusAI(layout,state,draft);draft=result.draft;ai={used:true,tasks:result.tasks,cached:result.cached}; }
+ let ai: {used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number;partial?:boolean}={used:false,tasks:0};
+ try { const result=await interpretSyllabusAI(layout,state,draft);draft=result.draft;ai={used:true,tasks:result.tasks,cached:result.cached,partial:result.partial}; }
  catch(error){ai.detail=error instanceof Error?error.message:'Local inference failed';draft.warnings.push('Local AI interpretation unavailable; this is a deterministic extraction. Review the source carefully.');}
+ checkInferenceCancellation();
+ if(ai.used)try { const knowledge=await extractDocumentKnowledge(layout);draft.knowledge=knowledge.facts;ai.tasks+=knowledge.tasks; } catch(error) { checkInferenceCancellation();draft.warnings.push('Additional requirements could not be interpreted; inspect the full source text.'); }
+ // A course-wide exception suppresses every class in that course. An individual
+ // lab/tutorial cancellation must remain a source note until its series is chosen.
+ draft.exceptions=draft.exceptions?.filter(exception=>{
+   const source=(exception.evidence||[]).map(e=>e.text).join(' ');
+   const individual=/\b(?:lab|tutorial|seminar|lecture|section)\b/i.test(source)&&!/\b(?:all classes|no classes|reading week|reading break|teaching break)\b/i.test(source);
+   if(individual)draft.warnings.push(`${exception.title}: select the affected recurring activity and edit one occurrence; this source will not cancel every class.`);
+   return !individual;
+ });
  ai.milliseconds=Math.round(performance.now()-inferenceStarted);
  return {...syllabusResult(draft,state),text:layout.text,importKey:syllabusKey(pdfBytes(input)),sourceRevision:state.revision,semesterId:state.semester.id,extraction:{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds,ai}};
 }

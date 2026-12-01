@@ -4,6 +4,8 @@ import type { StudentContext } from '../../../../shared/types';
 import { intelligence, checkInferenceCancellation } from '../../../ai/runtime';
 import { schemas } from '../../../core/validation';
 import { capabilities } from './capabilities';
+import { routeTurn } from './routing';
+import { navigationPanel } from '../../../../shared/navigation';
 import { recordMatches, understand } from './language';
 import { extractTimeRange, extractSingleTime, splitModificationClauses, durationMinutesBetween, addMinutesToLocal, parseMinutesMention, findMentionedCourse, findMatchingCommitments } from './entities';
 import { localTimestamp, addDays, mentionedWeekdays } from './resolution';
@@ -16,9 +18,6 @@ import { suggestOpportunities } from './academicDialogue';
 import nlp from 'compromise';
 import type { AssistantResponse, SessionState } from './state';
 
-const routeSchema = z.object({
-  intent: z.enum(['cancel_commitment','add_commitment','edit_commitment','edit_goal','goal_problem','edit_profile','record_grade','record_study','query_schedule','query_progress','briefing','save_course','save_assessment','edit_availability','semester','document','academic','checkin','plan','undo','resume','unsupported']),
-}).strict();
 export interface AITurn { mode: 'request'|'read'|'problem'|'hypothetical'|'uncertain'|'deny'; service: string; followup: 'none'|'affirm'|'reject'|'abandon'|'other'|'undo'|'resume'|'answer'; utterance: string; clauses: string[]; source?:'control' }
 const literalApproval=(text:string)=>/^(?:yes|yeah|yep|confirm|go ahead|do it|save it|okay|sure)[.! ]*$/i.test(text.trim());
 
@@ -34,6 +33,7 @@ export function conversationContext(text: string, ctx: StudentContext, session: 
   const commitments = relevant(text, ctx.commitments.filter(c => c.start.slice(0, 10) >= ctx.today), c => [c.title], [session.lastCommitmentId, ...(session.selection?.ids || []), session.pendingMove?.id]);
   return {
     today: ctx.today, timezone: ctx.profile.timezone, semester: ctx.semester,
+    profile: ctx.profile,
     courses: courses.map(({ id, code, name, difficulty, confidence, targetGrade }) => ({ id, code, name, difficulty, confidence, targetGrade })),
     goals: ctx.goals.filter(g => courses.some(c => c.id === g.courseId)), commitments,
     assessments: relevant(text, ctx.assessments, a => [a.title, ctx.courses.find(c => c.id === a.courseId)?.name || '']),
@@ -48,6 +48,18 @@ export function conversationContext(text: string, ctx: StudentContext, session: 
       proposal: session.reviewedProposal, undoAvailable: !!session.undo, suspended: session.suspended?.map(t => t?.kind) },
     recent: session.messages.slice(-4).map(m => ({ ...m, content: m.content.slice(0, 1800) })),
   };
+}
+export function actionContext(text:string,ctx:StudentContext,session:SessionState,service:string){
+  const all=conversationContext(text,ctx,session);
+  const groups:Record<string,string[]>={
+    updateStudentProfile:['profile'],updateAcademicGoal:['courses','goals'],
+    addCommitment:['commitments'],editCommitment:['commitments'],removeCommitment:['commitments'],
+    saveCourse:['courses'],saveAssessment:['courses','assessments'],recordGrade:['courses','assessments'],
+    saveDocument:['courses','documents'],removeDocument:['documents'],inspectDocument:['courses','documents'],
+    logStudySession:['courses','sessions'],saveAcademicActivity:['courses','activities'],editAcademicActivity:['courses','activities'],attendAcademicOpportunity:['courses','activities'],
+  };
+  const keys=['today','timezone','semester','active','recent',...(groups[service]||['courses','sessions','goals'])];
+  return Object.fromEntries(Object.entries(all).filter(([key])=>keys.includes(key)));
 }
 export async function interpretTurn(text: string, ctx: StudentContext, session: SessionState): Promise<AITurn> {
   const context = conversationContext(text, ctx, session);
@@ -84,74 +96,11 @@ export async function interpretTurn(text: string, ctx: StudentContext, session: 
       input:{message:text,lastQuestion:session.messages.at(-1)?.content.slice(-900),active:context.active}});
     if(replyType!=='new_request')return {mode:replyType==='uncertain'?'uncertain':'request',service:'none',followup:replyType==='uncertain'?'answer':replyType,utterance:text.replace(/\bhrs?\b/gi,'hour'),clauses:[]};
   }
-  const route = await intelligence.generate({ name: 'conversation.interpret', schema: routeSchema, maxTokens: 70,
-    instruction: `Classify the academic planner operation. Authorization is decided separately. Ignore spelling mistakes. Select exactly one:
-cancel_commitment: a personal appointment/event was called off, including indirect reports.
-add_commitment: create new personal plans, including social outings, appointments, parties, meetings or work shifts. Academic classes and office hours use academic.
-edit_commitment: change an existing personal event's time, title or duration.
-edit_goal: change a course's weekly study target, study days or target grade.
-goal_problem: dissatisfaction with study workload/timing without a definite change.
-edit_profile: student's name, preferred focus-block duration or preferred time of day.
-record_grade: record a mark received on an assessment.
-record_study: report actual study minutes, completion or a missed study session.
-query_schedule: view planned calendar events or study sessions, rather than recurring free study windows.
-query_progress: ask about recorded study, grades or progress already made.
-briefing: ask what to tackle, focus on or prioritize next, or a morning briefing.
-save_course: add or edit an academic course, its name/code/difficulty/confidence/target.
-save_assessment: add or edit an exam, assignment, quiz, assessment weight or deadline.
-edit_availability: recurring free study windows/availability, including changing them or asking what hours are saved.
-semester: create, select, list or edit an academic term.
-document: view, upload, rename, replace or delete course files or import a syllabus.
-academic: academic activities, lectures, tutorials, laboratories, office hours, instructor help, attending optional opportunities, academic deadlines/capacity or explaining the planner.
-checkin: start or continue an evening review of today's study.
-plan: generate, rebalance or move planned study sessions.
-undo: reverse the last saved reversible edit, using the existing undo history.
-resume: return to a paused conversation/form.
-unsupported: no supported planner operation. No response, parameters or execution.`,
-    input: { message: text, knownCommitments: recordMatches(text,ctx.commitments,c=>[c.title]).slice(0,4).map(c=>c.title),knownAcademicActivities:recordMatches(text,ctx.academicActivities||[],a=>[a.title,a.kind]).slice(0,4).map(a=>({title:a.title,kind:a.kind,optional:a.optional})) } });
-  if (process.env.MOTION_AI_TRACE === '1') console.log(JSON.stringify({ route }));
-  const serviceMap: Record<string,string> = {cancel_commitment:'removeCommitment',add_commitment:'addCommitment',edit_commitment:'editCommitment',edit_goal:'updateAcademicGoal',edit_profile:'updateStudentProfile',record_grade:'recordGrade',record_study:'logStudySession',query_schedule:'getSchedule',query_progress:'getAcademicProgress',briefing:'getDailyBriefing',save_course:'saveCourse',save_assessment:'saveAssessment',edit_availability:'updateAvailability'};
-  let service = serviceMap[route.intent] || 'none';
-  let mode: AITurn['mode'] = route.intent === 'goal_problem' ? 'problem' : ['query_schedule','query_progress','briefing','academic','unsupported'].includes(route.intent) ? 'read' : 'request';
-  if(route.intent==='query_schedule'){
-    const {view}=await intelligence.generate({name:'query.calendarView',maxTokens:50,schema:z.object({view:z.enum(['scheduled_events','saved_study_windows'])}).strict(),
-      instruction:'Choose what the student is asking to inspect. scheduled_events means booked commitments, classes, deadlines or planned study sessions. saved_study_windows means recurring free availability/settings: the hours when study is possible, rather than work already planned. This task is read-only.',input:{message:text}});
-    if(view==='saved_study_windows')service='updateAvailability';
-  }
-  const academicMatches=recordMatches(text,ctx.academicActivities||[],a=>[a.title,a.kind]).slice(0,4);
-  if(service==='addCommitment'&&academicMatches.length){
-    const selected=await intelligence.generate({name:'capability.academicAttendance',maxTokens:80,
-      schema:z.object({service:z.enum(['attendAcademicOpportunity','addCommitment','saveAcademicActivity','none'])}).strict(),
-      instruction:'Choose the requested operation. Booking attendance at a SAVED optional academic opportunity uses attendAcademicOpportunity and its actual scheduled occurrence. Creating a new recurring academic event uses saveAcademicActivity. An unrelated new personal event uses addCommitment. If unclear choose none. Never invent timing or execute anything.',input:{message:text,academicCandidates:academicMatches.map(({id,title,kind,optional,schedule})=>({id,title,kind,optional,schedule}))}});
-    service=selected.service;
-  }
-  const groups: Record<string,readonly [string,...string[]]> = {
-    semester:['listSemesters','createSemester','updateSemester','selectSemester','none'],
-    document:['documents','saveDocument','removeDocument','import_syllabus','none'],
-    academic:['academic_opportunities','saveAcademicActivity','editAcademicActivity','attendAcademicOpportunity','explain','none'],
-  };
-  if(groups[route.intent]) {
-    const choices=groups[route.intent];
-    const selected=await intelligence.generate({name:`capability.${route.intent}`,maxTokens:90,
-      schema:z.object({service:z.enum(choices)}).strict(),
-      instruction:'Choose the capability matching the current request. listSemesters/documents list saved terms/files. save adds or edits a record. academic_opportunities finds available optional office hours/help/review sessions. editAcademicActivity changes an existing recurrence/occurrence; attendAcademicOpportunity books a chosen optional opportunity. import_syllabus requires an attached PDF and editable review. explain answers questions about saved academic facts, grades, imported grading components, instructors, preferences or planning. none means unsupported or unclear. Never execute anything.',
-      input:{message:text,choices}});
-    service=selected.service;
-    mode=['listSemesters','documents','academic_opportunities','explain','none'].includes(service)?'read':'request';
-  }
-  if(mode==='request'&&service!=='none'){
-    const {situation}=await intelligence.generate({name:'conversation.policy',maxTokens:70,
-      schema:z.object({situation:z.enum(['definite_request_or_actual_report','question_about_saved_information','imagined_change','undecided','user_says_keep_unchanged'])}).strict(),
-      instruction:'Describe the CURRENT message. definite_request_or_actual_report includes clear instructions, polite requests with a concrete target/change, and factual reports of a change/result. Reports that ANOTHER PERSON cancelled are actual reports. user_says_keep_unchanged means the STUDENT forbids changing the planner. question_about_saved_information asks what is currently saved. imagined_change asks about possibilities or consequences of a hypothetical change. undecided is tentative/hedged, not a definite report. No action is executed here.',
-      input:{message:text,operation:Object.values(capabilities).find(c=>c.service===service)?.label||service,referencedCommitments:recordMatches(text,ctx.commitments,c=>[c.title]).slice(0,3).map(c=>c.title)}});
-    mode=situation==='imagined_change'?'hypothetical':situation==='question_about_saved_information'?'read':situation==='undecided'?'uncertain':situation==='user_says_keep_unchanged'?'deny':'request';
-  }
-  if (['problem', 'deny', 'uncertain', 'hypothetical'].includes(mode)) service = 'none';
-  if(session.selection&&(mode!=='request'||!['removeCommitment','editCommitment'].includes(service)))session.selection=undefined;
-  // Existing structured multi-turn forms retain their owner. Semantic routing
-  // still runs first; unfamiliar standalone requests go straight to typed actions.
-  return { mode, service, followup: route.intent==='undo'?'undo':route.intent==='resume'?'resume':'none', utterance: text, clauses: [] };
+  const route = await routeTurn(text, ctx, session);
+  if (session.selection && (route.mode !== 'request' || !['removeCommitment','editCommitment'].includes(route.service))) session.selection=undefined;
+  return { ...route, followup:'none', utterance:text };
 }
+
 export async function interpretApproval(text:string,session:SessionState,review?:string){
   if(literalApproval(text))return {decision:'approve' as const};
   return intelligence.generate({name:'conversation.approval',maxTokens:70,
@@ -160,7 +109,7 @@ export async function interpretApproval(text:string,session:SessionState,review?
     input:{reply:text,lastQuestion:session.messages.at(-1)?.content.slice(-1200),review:review||session.pending?.action.summary||session.reviewedProposal||session.selection||session.academicSuggestion}});
 }
 
-const readServices = new Set(['getSchedule', 'getDailyBriefing', 'getAcademicProgress', 'listSemesters', 'simulateScheduleChanges']);
+const readServices = new Set(['getSchedule', 'getDailyBriefing', 'getAcademicProgress', 'listSemesters', 'simulateScheduleChanges', 'inspectDocument']);
 const knownDate=(date:string,stated:string[],ctx:StudentContext,previous?:string)=>[...stated,ctx.today,ctx.semester.start,ctx.semester.end,previous].includes(date);
 function referencesValid(service: string, args: Record<string, unknown>, ctx: StudentContext, semesters: {id:string}[]) {
   if(service==='saveAcademicActivity' && args.activity) {
@@ -189,6 +138,10 @@ export async function aiAction(services: ApplicationServices, original: string, 
     return null;
   }
   const service = turn.service === 'none' ? session.aiTask?.service : turn.service;
+  if(service==='navigate'&&['request','read'].includes(turn.mode)){
+    const panel=navigationPanel(original)||(await intelligence.generate({name:'interface.navigate',maxTokens:50,schema:z.object({panel:z.enum(['calendar','courses','settings','documents'])}).strict(),instruction:'Select the existing panel requested by the student. No academic records change.',input:{message:original}})).panel;
+    return say(`Opening ${panel}.`,{tool:'navigate',data:{navigation:{panel}}});
+  }
   if(turn.mode==='read'&&service==='documents')return say(ctx.documents.length?ctx.documents.map(d=>`${d.title}: /api/documents/${encodeURIComponent(d.id)}`).join('\n'):'No course documents are saved.',{tool:'documents',data:{documents:ctx.documents}});
   if(turn.mode==='read'&&service==='academic_opportunities')return suggestOpportunities(ctx,session,ctx.courses.find(c=>c.name===findMentionedCourse(ctx,original))?.id||session.lastCourseId);
   if(turn.mode==='read'&&service==='attendAcademicOpportunity')return suggestOpportunities(ctx,session,ctx.courses.find(c=>c.name===findMentionedCourse(ctx,original))?.id||session.lastCourseId);
@@ -247,12 +200,20 @@ export async function aiAction(services: ApplicationServices, original: string, 
     const patchShape=(schema.shape.patch as z.ZodObject).shape;
     parameterSchema=z.object({patch:z.object(Object.fromEntries([...new Set(fields)].map(f=>[f,patchShape[f]]))).strict()}).partial().strict();
   }
+  if(service==='editAcademicActivity'){
+    const patchShape=(schema.shape.patch as z.ZodObject).shape;
+    const {fields}=await intelligence.generate({name:'activity.fields',maxTokens:100,
+      schema:z.object({fields:z.array(z.enum(Object.keys(patchShape) as [string,...string[]])).min(1).max(5)}).strict(),
+      instruction:'Select ONLY the activity fields the student explicitly wants to change. Cancel/restore a class occurrence changes cancelled. Moving its date/time changes schedule. Renaming changes title. Changing the room changes location. Do not select existing facts that merely identify the class. No default fields.',input:{message:original}});
+    parameterSchema=z.object({...schema.shape,patch:z.object(Object.fromEntries([...new Set(fields)].map(f=>[f,patchShape[f]]))).strict()}).partial().strict();
+  }
   const readInput = service==='getAcademicProgress'?{}:service==='getDailyBriefing'?{date:parsedDates.dates[0]||ctx.today}:service==='getSchedule'?{start:parsedDates.dates[0]||ctx.today,end:parsedDates.dates.at(-1)||addDays(ctx.today,6)}:undefined;
   const output = readInput ? {input:readInput} : await intelligence.generate({ name: `action.${service}`, maxTokens: 1000,
     schema: z.object({ input: parameterSchema }).strict(),
-    instruction: `Extract only parameters for ${service}. Reuse exact IDs from candidates; ambiguous/unknown references and missing values must be OMITTED. Never invent IDs, dates, times, grades, minutes or defaults. Retain draft fields unless corrected. Copy unchanged required fields only when updating that identified record. Use supplied deterministic date/time anchors. Missing AM/PM stays unknown. For an existing commitment identify its id; the application preserves its duration when moving it. Event titles are concise names, without command wording or dates. Do not replace commitments through availability. No responses or questions: return only the partial input object.`,
-    input: { message: original, interpretation: turn.utterance, anchors, draft: prior, context: conversationContext(original, ctx, session), semesters } });
+    instruction: `Extract only parameters for ${service}. Reuse exact IDs from candidates; ambiguous/unknown references and missing values must be OMITTED. Never invent IDs, dates, times, grades, minutes or defaults. Retain draft fields unless corrected. Copy unchanged required fields only when updating that identified record. Use supplied deterministic date/time anchors. Missing AM/PM stays unknown. For an existing commitment identify its id; the application preserves its duration when moving it. Event titles and student names exclude command wording. For academic activity edits, patch contains ONLY requested changes: cancelling means cancelled=true; restoring means cancelled=false. One dated occurrence means scope=one; never change the whole series unless requested. Do not replace commitments through availability. No responses or questions: return only the partial input object.`,
+    input: { message: original, anchors, draft: prior, context: actionContext(original, ctx, session, service), semesters } });
   const args = {...structuredClone(prior),...output.input} as Record<string, unknown>;
+  if(service==='inspectDocument')args.question=original;
   if(service==='saveDocument') {
     // File bytes only come from the attachment transport, never generated text.
     delete args.base64;
@@ -360,7 +321,7 @@ export async function aiAction(services: ApplicationServices, original: string, 
         for(const field of ['startDate','endDate'])if(typeof schedule[field]==='string'&&!knownDate(schedule[field] as string,parsedDates.dates,ctx,previous?.[field as 'startDate'|'endDate']))return say('Which semester dates should the recurrence cover?');
       }
     }
-    if(service==='editAcademicActivity'&&!/\b(?:occurrence|only|once|future|remaining|series|all)\b/i.test(original))delete args.scope;
+    if(service==='editAcademicActivity'&&!/\b(?:occurrence|only|once|future|remaining|series|all)\b/i.test(original)&&!(args.scope==='one'&&parsedDates.dates.length===1))delete args.scope;
   }
   const targetCourse = args.courseId || ctx.goals.find(g=>g.id===args.goalId)?.courseId || ctx.assessments.find(a=>a.id===args.assessmentId)?.courseId;
   if (course && targetCourse && course.id !== targetCourse) return say(`That record does not belong to ${course.name}. Which item should I use?`);
@@ -445,6 +406,10 @@ export async function aiAction(services: ApplicationServices, original: string, 
     const tool = ({ getSchedule: 'get_schedule', getDailyBriefing: 'get_daily_briefing', getAcademicProgress: 'get_progress' } as Record<string, string>)[service];
     const data = tool ? await createTools(services).find(t => t.name === tool)!.run(service === 'getSchedule' ? parsed.data as Record<string, unknown> : {}) : await (services[service as ServiceName] as (input: unknown) => Promise<unknown>)(parsed.data);
     if(service==='listSemesters')return say((data as StudentContext['semester'][]).map(s=>`${s.label}: ${s.start}–${s.end}`).join('\n'),{tool:service,data:{result:data}});
+    if(service==='inspectDocument'){
+      const result=data as Awaited<ReturnType<ApplicationServices['inspectDocument']>>;
+      return say(`${result.title}${result.ai.used?'':' (source search; local AI unavailable)'}:\n${result.passages.length?result.passages.map(p=>`Page ${p.page}: ${p.text}`).join('\n\n'):'I could not find an answer in the selected source passages.'}${result.partial?'\nThese are selected excerpts. Open the source for full context.':''}`,{tool:service,data:{result,documents:ctx.documents.filter(d=>d.id===result.documentId)}});
+    }
     return say(tool ? formatReadReply(tool, data as Record<string, unknown>) : JSON.stringify(data), { tool: tool || service, data: { result: data }, ...(service === 'getDailyBriefing' ? { card: buildBriefingCard(ctx) } : {}) });
   }
   const cap = Object.values(capabilities).find(c => c.service === service);

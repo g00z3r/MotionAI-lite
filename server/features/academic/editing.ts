@@ -37,7 +37,7 @@ export function editingServices(store: Store): Pick<ApplicationServices,'updateS
     try{return await store.mutate(s=>{
       requireRecord(s.courses.find(c=>c.id===input.courseId),'Course');
       const old=input.id?requireRecord(s.documents.find(d=>d.id===input.id),'Document'):undefined;
-      const doc={...old,id,courseId:input.courseId,title:input.title,filename:input.filename||old!.filename,size:bytes?.length??old!.size,uploadedAt:new Date().toISOString(),blob:blob||(old as typeof old & {blob:string})?.blob};
+      const doc={...old,...(bytes?{knowledge:undefined}:{}),id,courseId:input.courseId,title:input.title,filename:input.filename||old!.filename,size:bytes?.length??old!.size,uploadedAt:new Date().toISOString(),blob:blob||(old as typeof old & {blob:string})?.blob};
       if(old)Object.assign(old,doc);else s.documents.push(doc);return doc;
     });}catch(e){if(blob)await unlink(resolve(uploadDirectory,blob)).catch(()=>{});throw e;}
   },
