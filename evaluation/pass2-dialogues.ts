@@ -7,7 +7,7 @@ import {createServices} from '../server/core/services';
 import {handleVoiceCommand,clearVoiceSession} from '../server/features/accountability/assistant';
 const cases=JSON.parse(await readFile('evaluation/pass2-dialogues.json','utf8')) as {name:string;turns:string[];expect:string;restartAfter?:number;goal?:boolean}[];
 const rows=[];
-for(const row of cases){
+for(const row of cases.filter(c=>!process.env.DIALOGUE_FILTER||c.name.includes(process.env.DIALOGUE_FILTER))){
  const dir=await mkdtemp(join(tmpdir(),'motion-dialogue2-'));
  try{
   const path=join(dir,'db.json');let services=createServices(await openStore(path));const sessionId=crypto.randomUUID();
@@ -32,7 +32,8 @@ for(const row of cases){
    if(row.expect==='moved'){assert.ok(after.commitments.find(c=>c.id===rob.id)?.start.startsWith('2026-10-26T14:00'));assert.equal(after.proposals.at(-1)?.status,'applied');}
   }catch(e){error=String(e);}
   rows.push({name:row.name,success:!error,error,turns});
+  console.log(JSON.stringify({name:row.name,success:!error}));
  }finally{await rm(dir,{recursive:true,force:true});}
 }
 const report={evaluatedAt:new Date().toISOString(),scenarios:rows.length,successful:rows.filter(r=>r.success).length,turns:rows.reduce((n,r)=>n+r.turns.length,0),method:'Development acceptance dialogues; success requires the final domain result and protected history, not merely a clarification reply.',rows};
-await writeFile('evaluation/pass2-dialogue-results.json',JSON.stringify(report,null,2));console.log(JSON.stringify({...report,rows:undefined},null,2));
+await writeFile(process.env.DIALOGUE_EVAL_OUTPUT||'evaluation/pass2-dialogue-results.json',JSON.stringify(report,null,2));console.log(JSON.stringify({...report,rows:undefined},null,2));

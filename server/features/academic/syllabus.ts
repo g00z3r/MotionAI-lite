@@ -4,6 +4,7 @@ import type { StudentContext, SyllabusImport, SyllabusResult } from '../../../sh
 import { extractPdfLayout, pdfBytes } from './pdfLayout';
 import { interpretSyllabus } from './syllabusInterpreter';
 import type { SyllabusDraft } from '../../../shared/types';
+import { interpretSyllabusAI } from './syllabusAI';
 
 // Nullable local review draft; unknown academic facts remain null.
 const extractionSchema = z.object({
@@ -27,8 +28,13 @@ export const validatedSchema = extractionSchema.extend({
 
 export async function extractPdfText(input: SyllabusImport): Promise<string> { return (await extractPdfLayout(input)).text; }
 export async function importSyllabus(input:SyllabusImport,state:StudentContext):Promise<SyllabusResult>{
- const layout=await extractPdfLayout(input),draft=interpretSyllabus(layout,state);
- return {...syllabusResult(draft,state),text:layout.text,importKey:syllabusKey(pdfBytes(input)),sourceRevision:state.revision,semesterId:state.semester.id,extraction:{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
+ const layout=await extractPdfLayout(input);let draft=interpretSyllabus(layout,state);
+ const inferenceStarted=performance.now();
+ let ai: {used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number}={used:false,tasks:0};
+ try { const result=await interpretSyllabusAI(layout,state,draft);draft=result.draft;ai={used:true,tasks:result.tasks,cached:result.cached}; }
+ catch(error){ai.detail=error instanceof Error?error.message:'Local inference failed';draft.warnings.push('Local AI interpretation unavailable; this is a deterministic extraction. Review the source carefully.');}
+ ai.milliseconds=Math.round(performance.now()-inferenceStarted);
+ return {...syllabusResult(draft,state),text:layout.text,importKey:syllabusKey(pdfBytes(input)),sourceRevision:state.revision,semesterId:state.semester.id,extraction:{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds,ai}};
 }
 export const syllabusKey=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 

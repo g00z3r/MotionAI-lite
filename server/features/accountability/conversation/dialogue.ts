@@ -17,6 +17,7 @@ import nlp from 'compromise';
 import { planningIntent } from './planningIntent';
 import { academicDialogue } from './academicDialogue';
 const yes = (s: string) => /^(?:yes|yeah|yep|sure|ok(?:ay)?|go ahead|do it|save it|confirm|cancel it|remove it|move it|apply it)[.! ]*$/i.test(s.trim());
+export const isUndoRequest=(text:string)=>/^(?:undo(?: that| last| that change)?|put it back(?: where it was)?|revert that|restore that)[.! ]*$/i.test(text);
 function queryRange(text: string, m: Meaning, ctx: StudentContext): Record<string, unknown> {
     if (m.dates.length >= 2)
         return { start: m.dates[0], end: m.dates.at(-1) };
@@ -26,8 +27,9 @@ function queryRange(text: string, m: Meaning, ctx: StudentContext): Record<strin
         return { start: m.dates[0] || ctx.today };
     return m.dates[0] ? { start: m.dates[0], end: m.dates[0] } : {};
 }
-async function completeTask(services: ApplicationServices, ctx: StudentContext, session: SessionState): Promise<AssistantResponse> {
+export async function completeTask(services: ApplicationServices, ctx: StudentContext, session: SessionState): Promise<AssistantResponse> {
     const task = session.task!, cap = capabilities[task.kind!];
+    if(task.revision!==undefined&&task.revision!==ctx.revision){session.task=undefined;return say('The planner changed since that draft. Please describe the change again using the refreshed records.');}
     if (task.pendingHour)
         return say(`Did you mean ${task.pendingHour.hour} AM or PM?`);
     if (task.kind === 'profile' && !Object.keys(task.args.patch as object || {}).length) {
@@ -73,7 +75,7 @@ async function completeTask(services: ApplicationServices, ctx: StudentContext, 
         throw error;
     }
 }
-async function cancelCommitment(services: ApplicationServices, ctx: StudentContext, session: SessionState, id: string) {
+export async function cancelCommitment(services: ApplicationServices, ctx: StudentContext, session: SessionState, id: string) {
     const target = ctx.commitments.find(c => c.id === id);
     if (!target)
         return say('That commitment no longer exists. Nothing was changed.');
@@ -88,7 +90,7 @@ async function cancelCommitment(services: ApplicationServices, ctx: StudentConte
     const schedule = proposal && proposal.sourceRevision === updated.revision ? describeProposal(updated, proposal) : undefined;
     return say(`Cancelled "${target.title}" on ${target.start.slice(0, 10)}. ${schedule?.message || ''} You can say undo.`, { tool: 'remove_commitment', mutated: true, ...(schedule ? { schedule, card: buildProposalCard(schedule) } : {}) });
 }
-async function moveCommitment(services: ApplicationServices, ctx: StudentContext, session: SessionState, id: string, text: string, m: Meaning) {
+export async function moveCommitment(services: ApplicationServices, ctx: StudentContext, session: SessionState, id: string, text: string, m: Meaning) {
     const target = ctx.commitments.find(c => c.id === id);
     if (!target)
         return say('That commitment no longer exists.');
@@ -135,7 +137,7 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
         const { formatReadReply } = await import('./responses');
         return say(formatReadReply(toolName, data), { tool: toolName, data, ...(toolName === 'get_daily_briefing' ? { card: buildBriefingCard(ctx) } : {}) });
     }
-    if (/^(?:undo(?: that| last| that change)?|put it back(?: where it was)?|revert that|restore that)[.! ]*$/i.test(text)) {
+    if (isUndoRequest(text)) {
         const undo = session.undo;
         if (!undo || undo.expires < Date.now())
             return say('There is no recent reversible edit to undo.');
@@ -177,7 +179,7 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
         if (index !== undefined && records[index]) {
             sel.index = index;
             session.lastCommitmentId = records[index].id;
-            return say(`I selected "${records[index].title}" on ${records[index].start}. ${sel.operation === 'edit' ? 'Move' : 'Cancel'} it, or choose another?`);
+            return say(`I selected "${records[index].title}" on ${records[index].start}. ${sel.operation === 'edit' ? 'Move' : 'Cancel'} this commitment?`);
         }
         if (yes(text) && sel.index !== undefined && records[sel.index])
             return sel.operation === 'edit' ? moveCommitment(services, ctx, session, records[sel.index].id, sel.text, m) : cancelCommitment(services, ctx, session, records[sel.index].id);

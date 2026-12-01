@@ -10,6 +10,8 @@ if (!$nodePath) { throw 'Install Node.js 22.12 or newer, reopen PowerShell, and 
 if (!(Test-Path node_modules/tsx)) { throw 'Dependencies are missing. Run npm ci first.' }
 if (!(Test-Path dist/index.html)) { throw 'Build the frontend with npm run build first.' }
 $env:Path = (Split-Path $nodePath) + ';' + $env:Path
+& $nodePath scripts/local-ai.mjs
+if ($LASTEXITCODE -ne 0) { Write-Warning 'Local AI is unavailable; manual and deterministic workflows remain available.' }
 New-Item -ItemType Directory -Force -Path data | Out-Null
 $registry = Join-Path $repo 'data/motion-processes.json'
 if (Test-Path -LiteralPath $registry) {

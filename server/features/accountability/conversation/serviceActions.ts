@@ -42,6 +42,16 @@ export function describeChange(service: string, a: Record<string, unknown>, ctx:
         return `${a.title}: ${a.start}–${a.end}`;
     if (service === 'generateSemesterPlan')
         return `${a.start}–${a.end}`;
+    if(service==='logStudySession'){
+        const session=ctx.sessions.find(s=>s.id===a.sessionId);
+        return `${ctx.courses.find(c=>c.id===session?.courseId)?.name||'Course'} ${session?.title||'study session'} on ${session?.date||'the selected day'}: ${a.actualMinutes} actual minutes, ${a.status}; planned ${session?.durationMinutes??'unknown'} minutes`;
+    }
+    if(service==='attendAcademicOpportunity')return `${ctx.academicActivities?.find(x=>x.id===a.activityId)?.title||'Academic opportunity'} on ${a.date}`;
+    if(service==='saveAcademicActivity') {
+        const activity=a.activity as Record<string,unknown>, schedule=activity.schedule as Record<string,unknown>|undefined;
+        return `${activity.title} (${activity.kind}) for ${ctx.courses.find(c=>c.id===activity.courseId)?.name||'the selected course'}; ${activity.optional?'optional':'mandatory'}, ${activity.confirmed?'confirmed':'unconfirmed'}${schedule?`; ${schedule.startDate}–${schedule.endDate}, ${(schedule.weekdays as number[]).map(d=>['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][d-1]).join(', ')}, ${schedule.startTime}–${schedule.endTime}`:'; timing unknown'}`;
+    }
+    if(service==='editAcademicActivity')return `${ctx.academicActivities?.find(x=>x.id===a.id)?.title||'Academic activity'}; ${a.scope} from ${a.date}; changes ${JSON.stringify(a.patch)}`;
     return typeof a.reason === 'string' ? a.reason : '';
 }
 export async function runServiceAction(services: ApplicationServices, service: string, args: Record<string, unknown>): Promise<AssistantResponse> {
@@ -51,6 +61,7 @@ export async function runServiceAction(services: ApplicationServices, service: s
     const parsed = schemas[name].parse(args);
     const before = await services.getStudentContext({});
     const data = await (services[name] as (input: unknown) => Promise<unknown>)(parsed);
+    if (name === 'logStudySession') await services.previewScheduleChanges({ reason: 'Study report: reconcile actual progress through the academic engine' });
     const ctx = await services.getStudentContext({});
     const proposal = ctx.proposals.at(-1);
     const schedule = proposal && !before.proposals.some(p => p.id === proposal.id) ? describeProposal(ctx, proposal) : undefined;

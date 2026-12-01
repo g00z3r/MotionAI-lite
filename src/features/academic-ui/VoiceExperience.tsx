@@ -5,6 +5,7 @@ import type { SessionRequest } from './StudySession';
 import type { ApplicationServices } from '../../../shared/services';
 import type { StudentContext, SyllabusResult } from '../../../shared/types';
 import { SyllabusReview } from './SyllabusReview';
+import { LocalAIProgress } from './LocalAIProgress';
 
 export interface Recognition {
   continuous: boolean;
@@ -211,6 +212,7 @@ export function VoiceExperience({
   const epoch = useRef(0);
   const startingRef = useRef(false);
   const processingRef = useRef(false);
+  const inferenceRequest = useRef<AbortController | null>(null);
 
   const reminder = useMemo(() => {
     const picked = pickProactiveReminder(context);
@@ -245,7 +247,7 @@ export function VoiceExperience({
   }
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; endRecording(); };
+    return () => { alive.current = false; endRecording(); inferenceRequest.current?.abort(); };
   }, []);
   useEffect(() => { if (!active) endRecording(); }, [active]);
 
@@ -307,8 +309,9 @@ export function VoiceExperience({
     setProcessing(true);
     setError('');
     setResponseOpen(true);
+    const cancellation = new AbortController(); inferenceRequest.current = cancellation;
     try {
-      const result = await sendVoiceCommand({ text: command, requestId:crypto.randomUUID(), ...(attachment?{attachment}:{}), sessionId: conversationId.current });
+      const result = await sendVoiceCommand({ text: command, requestId:crypto.randomUUID(), ...(attachment?{attachment}:{}), sessionId: conversationId.current }, cancellation.signal);
       if (!alive.current) return;
       if(attachment&&result.tool==='importSyllabus')importSource.current=attachment;
       setHistory(prev => [...prev.slice(-38), { role: 'user', text: command }, { role: 'assistant', text: result.reply, ...(result.card ? { card: result.card } : {}) }]);
@@ -319,8 +322,9 @@ export function VoiceExperience({
       if (result.mutated) run(() => Promise.resolve());
     } catch (e) {
       if (!alive.current) return;
-      setError(e instanceof Error ? e.message : 'Command failed. Please try again.');
+      setError(cancellation.signal.aborted ? 'Stopped waiting. Review the planner before repeating the request; an action may already have finished.' : e instanceof Error ? e.message : 'Command failed. Please try again.');
     } finally {
+      inferenceRequest.current = null;
       processingRef.current = false;
       if (alive.current) setProcessing(false);
     }
@@ -531,7 +535,7 @@ export function VoiceExperience({
 
           <div className="voice-response-content" aria-live="polite">
             {processing ? (
-              <div className="voice-loading" role="status"><span /><span /><span /><p>{rescheduling ? 'Adapting your schedule...' : 'Thinking...'}</p></div>
+              <div className="voice-loading"><span /><span /><span />{rescheduling?<p role="status">Adapting your schedule...</p>:<LocalAIProgress document={!!attachment}/>}</div>
             ) : error ? (
               <p className="voice-error" role="alert">{error}</p>
             ) : history.length > 0 ? (
@@ -546,6 +550,8 @@ export function VoiceExperience({
             )}
             <div ref={conversationBottom} />
           </div>
+          {processing&&!rescheduling&&inferenceRequest.current&&<button className="text-button" onClick={()=>inferenceRequest.current?.abort()}>Stop waiting</button>}
+          {!processing&&!!response?.data?.intelligence&&<small className="quiet" role="status">{(response.data.intelligence as {used?:boolean;fallback?:boolean}).fallback?'Local AI fallback · deterministic assistant':(response.data.intelligence as {used?:boolean}).used?'Local AI · verified application results':''}</small>}
 
           {!processing && needsConfirm && (
             <div className="voice-response-actions">

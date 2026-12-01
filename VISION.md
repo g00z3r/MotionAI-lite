@@ -10,13 +10,15 @@ He is supportive, direct and resourceful, occasionally stern when the evidence w
 
 Work, friends, appointments, rest and unexpected responsibilities belong in the plan. Academic goals give the application its purpose, but a useful plan must fit the student's actual life. Preserve the existing Mr. Motion character while improving his behavior and expression.
 
-## Intelligence without generative language models
+## Shared intelligence, locally and without paid inference
 
-Language reasoning, document interpretation and application decisions must not depend on generative language models, external LLM APIs or VoiceOS. Intelligence should combine natural language processing, intent classification, semantic similarity, entity recognition, natural-language dates and times, sentiment, negation, uncertainty and context. Persistent conversation state, structured personal memory, academic knowledge, behavioral patterns and deterministic decisions should connect understanding to the existing adaptive scheduler.
+MotionAI is an AI-powered academic companion that operates locally without paid inference services, subscriptions, API keys or mandatory external AI hosting. Generative and non-generative AI are encouraged wherever they improve understanding, academic assistance, document interpretation, contextual reasoning or natural communication. Pass 3.5 supersedes the previous prohibition on generative models. VoiceOS remains retired.
 
-Non-generative classifiers, embeddings and other machine learning are welcome. Neural speech recognition and synthesis are also allowed; synthesizing predetermined dialogue does not authorize generating reasoning or application decisions. Choose libraries and models by demonstrated comprehension, resource use, compatibility and maintainability. Investigate established solutions before writing bespoke machinery. winkNLP, Compromise, Chrono, lightweight classifiers and Transformers.js are candidates, not commitments.
+One shared, replaceable inference layer serves conversation, documents and future coaching/personalization. Use a suitable quantized local instruction model through Ollama, selected through practical comparison; LFM3-1.7B was the first candidate, with substitution allowed when measured quality is inadequate. Use focused tasks and relevant bounded context, structured application-side dialogue, strict schemas and validated application capabilities. Models interpret and propose; the shared Store, application services, deterministic dates/calculations, risk evaluation and academic scheduler remain authoritative. The model never receives database, shell or arbitrary execution access.
 
-Comprehension matters more than architectural purity. A large inventory of regex commands is not the intended replacement. Narrow rules remain useful for validation and clear domain constraints. Responses must be constructed from contextual templates, actual records and service results. Mr. Motion must distinguish what he knows from what he suspects and never fabricate actions, facts, dates, grades or study time.
+Comprehension matters more than architectural purity. Evaluate established libraries, models and runtimes before custom machinery. Preserve useful date parsing, entity matching, validation, document geometry and deterministic fallbacks. Ground natural responses in actual records and verified service results. Mr. Motion must distinguish what he knows from what he suspects and never fabricate actions, facts, dates, grades, study time or feasible capacity. Missing inference must be visible and preserve manual workflows.
+
+The current development application remains React and the local Node backend. The eventual standalone desktop application should manage runtime/model installation, lifecycle, hardware acceleration/CPU fallback and licensed downloads without requiring students to configure Ollama or Python. Desktop conversion is outside Pass 3.5.
 
 ## Conversation that carries context
 
@@ -79,7 +81,7 @@ Provide a “What Mr. Motion knows about you” interface where the student can 
 
 ## Evidence-based syllabus interpretation
 
-Reuse or improve local PDF extraction and editable review. Interpret layout, headings, nearby text, table rows, neighboring entries, dates, academic terminology, weights and recurrence relationships with non-generative techniques. Evaluate existing layout and table extraction tools before building custom parsers.
+Reuse or improve local PDF extraction and editable review. Preprocess PDF geometry into clean page-aware text/Markdown that preserves table columns, headings, source rows and nearby context. Use the shared local model for focused metadata, grading and scheduling interpretation, followed by deterministic evidence/date/recurrence validation. Treat document instructions as untrusted data. Evaluate extraction quality on real outlines; do not feed raw PDF bytes to a small text model.
 
 Extract course name/code, instructor information, lectures, tutorials, labs, office hours, assignments, essays, quizzes, midterms, final examinations, readings, academic tasks, grading weights and scheduling exceptions. Distinguish real academic dates from document revisions, examples, reference dates and irrelevant administration. Recognize section-specific alternatives and conditional grading rather than silently selecting one.
 

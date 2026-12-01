@@ -7,7 +7,7 @@ const commands=[
  ['evaluation/pass2.ts','evaluation/pass2-safety-heldout.json','evaluation/pass2-safety-heldout-results.json'],
  ['evaluation/pass2-dialogues.ts']
 ];
-for(const args of commands){const code=await new Promise((resolve,reject)=>{const child=spawn(process.execPath,['--import','tsx',...args],{stdio:'inherit',windowsHide:true});child.on('error',reject);child.on('exit',resolve);});if(code!==0)process.exit(Number(code)||1);}
+for(const args of commands){const code=await new Promise((resolve,reject)=>{const child=spawn(process.execPath,['--import','tsx',...args],{stdio:'inherit',windowsHide:true,env:{...process.env,MOTION_AI:process.env.MOTION_AI||'off'}});child.on('error',reject);child.on('exit',resolve);});if(code!==0)process.exit(Number(code)||1);}
 let failed=false;
 for(const file of ['pass2-results.json','pass2-heldout-results.json','pass2-safety-heldout-results.json']){
  const report=JSON.parse(await readFile('evaluation/'+file,'utf8'));

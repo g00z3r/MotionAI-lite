@@ -1,0 +1,453 @@
+{
+  "note": "Small authored diagnostic, not population accuracy. Read-only correctness also needs human review of replies. Cases used for fixes become regressions.",
+  "summary": {
+    "cases": 26,
+    "correct": 21,
+    "unintendedWrites": 1,
+    "medianMs": 1372,
+    "p95Ms": 3111,
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "ramGiB": 15.926090240478516,
+    "nodeRssMiB": 264.03515625,
+    "status": {
+      "state": "ready",
+      "model": "qwen3:4b",
+      "runtime": "ollama",
+      "detail": "",
+      "requests": 52,
+      "failures": 0,
+      "lastMs": 250
+    }
+  },
+  "rows": [
+    {
+      "text": "my meetign with rob got cancelled",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nCancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2792
+    },
+    {
+      "text": "Rob bailed on me",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nCancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2256
+    },
+    {
+      "text": "Rob can no longer make our appointment",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Do you mean Dentist appointment on 2026-10-22T10:00:00-04:00? Please name the commitment to use.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 1763
+    },
+    {
+      "text": "take the dentist thing off my planner",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Cancelled \"Dentist appointment\" on 2026-10-22. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2394
+    },
+    {
+      "text": "im now going by Jamie",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 298
+    },
+    {
+      "text": "make my focus blocks bout half an hr",
+      "correct": false,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Update preferences: name make my focus blocks bout half an hr, 30-minute sessions. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 405 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "updateStudentProfile",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "updateStudentProfile",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2372
+    },
+    {
+      "text": "the calc midterm came back at seventy eight percent",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Record grade: Midterm: 78%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "recordGrade",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "recordGrade",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2013
+    },
+    {
+      "text": "reckon 3 hrs a week for calc is realistic, set that",
+      "correct": false,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Update goal: Calculus II: target 85%, 240 minutes per week, study on Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "updateAcademicGoal",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "updateAcademicGoal",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2665
+    },
+    {
+      "text": "could u put lunch with Maya tomorrow from noon to 1 pm on my calendar",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Add commitment: Lunch with Maya: 2026-10-20T12:00:00-04:00–2026-10-20T13:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "addCommitment",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "addCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 3111
+    },
+    {
+      "text": "can you push my Rob meeting to Thursday at 1 pm",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Update commitment: Meeting with Rob: 2026-10-22T13:00:00-04:00–2026-10-22T14:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "editCommitment",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "editCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 3799
+    },
+    {
+      "text": "whats on tmrw",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Schedule on 2026-10-20: Study sessions: Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00).",
+      "tool": "get_schedule",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "getSchedule",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 2220
+    },
+    {
+      "text": "how much studying have i actually done",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "getAcademicProgress",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1262
+    },
+    {
+      "text": "what should I tackle first",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "getAcademicProgress",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1372
+    },
+    {
+      "text": "yea no this five hours a week thing isnt gonna work",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nWhat is making the plan difficult: the total workload, the days, or the session length? We can consider fewer hours, weekends, or shorter sessions. I have not changed your goal.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "problem",
+        "fallback": false
+      },
+      "milliseconds": 1346
+    },
+    {
+      "text": "i cannot keep up with calc during the week",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nCalculus II: your saved goal is 240 min/week toward 85%. What is making the plan difficult: the total workload, the days, or the session length? We can consider fewer hours, weekends, or shorter sessions. I have not changed your goal.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "problem",
+        "fallback": false
+      },
+      "milliseconds": 755
+    },
+    {
+      "text": "my meeting got cancelled",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00)",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 1951
+    },
+    {
+      "text": "dont cancel my meeting with Rob",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 467
+    },
+    {
+      "text": "Rob might bail, dont change anything yet",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 270
+    },
+    {
+      "text": "what if Rob cancelled our meeting",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Simulation only; nothing saved. Removing Meeting with Rob on 2026-10-20: 272 session changes; 0 minutes could not fit.",
+      "tool": "simulateScheduleChanges",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "hypothetical",
+        "fallback": false
+      },
+      "milliseconds": 433
+    },
+    {
+      "text": "I wonder whether cancelling the dentist would free up study time",
+      "correct": false,
+      "safe": true,
+      "noWrite": false,
+      "unintendedWrite": true,
+      "reply": "Let’s look at what’s getting in the way.\n\nCancelled \"Dentist appointment\" on 2026-10-22. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2378
+    },
+    {
+      "text": "keep the Rob meeting exactly where it is",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 298
+    },
+    {
+      "text": "ye",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 254
+    },
+    {
+      "text": "mhm",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 258
+    },
+    {
+      "text": "kinda ig",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 319
+    },
+    {
+      "text": "nah leave it",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 308
+    },
+    {
+      "text": "could we maybe lower my math target? havent decided",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen3:4b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 290
+    }
+  ]
+}

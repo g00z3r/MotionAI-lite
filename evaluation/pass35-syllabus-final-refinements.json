@@ -1,0 +1,337 @@
+{
+  "model": "qwen2.5:7b",
+  "implementationHash": "6278025877ca0bcd060dd60fa4f2b9eb87653a5a6ef37289616e22e98f549807",
+  "evaluatedAt": "2026-12-01T01:16:50.201Z",
+  "note": "Small source-based regression corpus from Pass 3; copyrighted full texts/drafts stay in ignored data. Unknown=null counts as correct when annotated. Office count is not person/time association accuracy. Flagged/missing counts are review-effort proxies, not measured student usability. Errors excluded, never silently scored as AI success. Plain/layout use a common metadata header task; bulk extraction differs in row formatting. Focused splits tasks; hybrid also retrieves sections and preserves parser facts.",
+  "rows": [
+    {
+      "id": "ubc-stat302",
+      "variant": "baseline",
+      "sha256": "efc1087f498e1a0ead2433493d51268b5257ef815ca0f5d45fa72742236ffef9",
+      "tasks": 0,
+      "milliseconds": 0,
+      "pages": 5,
+      "courseCodeCorrect": false,
+      "extracted": 0,
+      "expected": 5,
+      "truePositives": 0,
+      "fields": [
+        {
+          "label": "Quizzes",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "WebWork",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Homework assignments",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Midterm",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            5
+          ],
+          "start": "10:30",
+          "end": "12:00",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 0,
+      "flagged": 0,
+      "missingFields": 0
+    },
+    {
+      "id": "ubc-stat302",
+      "variant": "hybrid",
+      "sha256": "efc1087f498e1a0ead2433493d51268b5257ef815ca0f5d45fa72742236ffef9",
+      "tasks": 7,
+      "milliseconds": 43573,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 5,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Quizzes",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "WebWork",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Homework assignments",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Midterm",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            5
+          ],
+          "start": "10:30",
+          "end": "12:00",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 2,
+      "flagged": 5,
+      "missingFields": 10
+    },
+    {
+      "id": "history769",
+      "variant": "baseline",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "tasks": 0,
+      "milliseconds": 0,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 7,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "falsePositives": [
+        {
+          "titleHash": "75c766e2e2530d5f255954f3de784ef5997643200ac2b19c0b465cfd08247aa3",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": null
+        }
+      ],
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": true
+        }
+      ],
+      "officeExpected": 1,
+      "officeFound": 1,
+      "flagged": 7,
+      "missingFields": 7
+    },
+    {
+      "id": "history769",
+      "variant": "hybrid",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "tasks": 10,
+      "milliseconds": 127762,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 6,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "falsePositives": [
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": 22
+        }
+      ],
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": true
+        }
+      ],
+      "officeExpected": 1,
+      "officeFound": 1,
+      "flagged": 6,
+      "missingFields": 4
+    }
+  ]
+}

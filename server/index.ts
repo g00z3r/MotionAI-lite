@@ -10,12 +10,13 @@ import { handleVoiceCommand, voiceCommandInput } from './features/accountability
 import { ToolError } from './features/accountability/conversation/actions';
 import type { ServiceName } from '../shared/services';
 import { modelStatus } from './features/accountability/conversation/language';
+import { aiStatus, withInferenceSignal } from './ai/runtime';
 
 const store = await openStore();
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
-app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', assistant: 'local',nlp:modelStatus }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', assistant: 'local',nlp:modelStatus, ai:aiStatus }));
 app.post('/api/services/:name', async (req, res, next) => {
   try {
     const name = req.params.name as ServiceName;
@@ -25,7 +26,9 @@ app.post('/api/services/:name', async (req, res, next) => {
     // The whitelist and per-method schemas validate the runtime HTTP boundary.
     const services = createServices(store.scope(name === 'getStudentContext' || name === 'listSemesters' ? undefined : req.get('X-Semester-Id')));
     const service = services[name] as (input: unknown) => Promise<unknown>;
-    res.json({ data: await service(input) });
+    const cancellation = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) cancellation.abort(); });
+    res.json({ data: await withInferenceSignal(cancellation.signal, () => service(input)) });
   } catch (error) { next(error); }
 });
 app.post('/api/voice/command', async (req, res, next) => {
@@ -35,7 +38,9 @@ app.post('/api/voice/command', async (req, res, next) => {
     const scoped = store.scope(semesterId);
     scoped.read();
     const services = createServices(scoped);
-    res.json({ data: await handleVoiceCommand(services, input) });
+    const cancellation = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) cancellation.abort(); });
+    res.json({ data: await withInferenceSignal(cancellation.signal, () => handleVoiceCommand(services, input)) });
   } catch (error) { next(error); }
 });
 if (process.env.NODE_ENV !== 'production') {

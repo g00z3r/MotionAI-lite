@@ -22,6 +22,15 @@ function resolveActivities(items:AcademicActivity[],text:string){
  const filtered=kind?items.filter(a=>a.kind===kind):items;
  const exact=recordMatches(text,filtered,a=>[a.title]);return exact.length?exact:filtered;
 }
+export function suggestOpportunities(ctx:StudentContext,session:SessionState,courseId?:string):AssistantResponse{
+ const course=ctx.courses.find(c=>c.id===courseId),items=(ctx.academicActivities||[]).filter(a=>!course||a.courseId===course.id);
+ if(!course&&ctx.courses.length>1)return say(`Which course do you want help with? ${ctx.courses.map(c=>c.name).join(', ')}.`);
+ const opportunities=academicOccurrences(ctx,ctx.today,calendarDay(ctx.today,21)).filter(a=>(!course||a.courseId===course.id)&&a.optional&&['officeHours','help','review'].includes(a.kind));
+ const available=opportunities.filter(o=>!ctx.academicActivities?.find(a=>a.id===o.activityId)?.appointmentOnly&&!opportunityAvailability(ctx,o));
+ const first=available[0];
+ if(first){session.academicSuggestion={activityId:first.activityId,date:first.date,revision:ctx.revision,expires:Date.now()+600000};return say(`${first.title} is available on ${first.date}, ${new Date(first.start).toLocaleTimeString('en-CA',{timeZone:ctx.profile.timezone,hour:'2-digit',minute:'2-digit'})}–${new Date(first.end).toLocaleTimeString('en-CA',{timeZone:ctx.profile.timezone,hour:'2-digit',minute:'2-digit'})}${first.location?` at ${first.location}`:''}. It fits your stated availability and protected commitments. Planned study may need an approved adjustment. Would you like to attend? You can use some of your existing course study time to prepare questions.`,{tool:'academic_opportunities',data:{opportunities:available}});}
+ return say(opportunities.length?`No scheduled opportunity fits your stated availability and protected commitments. ${opportunities.slice(0,3).map(o=>`${o.title} ${o.date}: ${opportunityAvailability(ctx,o)||'appointment required'}`).join('; ')}`:items.some(a=>a.kind==='officeHours')?'Office hours are appointment-only or their schedule is incomplete. Contact the instructor using the course details.':'No office hours are saved for this course. Import the outline or add an opportunity in Courses.');
+}
 export async function academicDialogue(services:ApplicationServices,text:string,ctx:StudentContext,session:SessionState,m:Meaning):Promise<AssistantResponse|null>{
  if(session.task&&!m.question)return null;
  if(session.checkIn&&!session.checkInPaused&&!m.question)return null;
@@ -88,12 +97,7 @@ export async function academicDialogue(services:ApplicationServices,text:string,
  }
  if((m.question||/struggling/i.test(text))&&/office hours|professor|(?:get|academic) help|struggling/i.test(text)){
   if(/struggling/i.test(text)&&!items.some(a=>a.kind==='officeHours'))return null;
-  if(!course&&ctx.courses.length>1)return say(`Which course do you want help with? ${ctx.courses.map(c=>c.name).join(', ')}.`);
-  const opportunities=academicOccurrences(ctx,ctx.today,calendarDay(ctx.today,21)).filter(a=>(!course||a.courseId===course.id)&&a.optional&&['officeHours','help','review'].includes(a.kind));
-  const available=opportunities.filter(o=>!ctx.academicActivities?.find(a=>a.id===o.activityId)?.appointmentOnly&&!opportunityAvailability(ctx,o));
-  const first=available[0];
-  if(first){session.academicSuggestion={activityId:first.activityId,date:first.date,revision:ctx.revision,expires:Date.now()+600000};return say(`${first.title} is available on ${first.date}, ${new Date(first.start).toLocaleTimeString('en-CA',{timeZone:ctx.profile.timezone,hour:'2-digit',minute:'2-digit'})}–${new Date(first.end).toLocaleTimeString('en-CA',{timeZone:ctx.profile.timezone,hour:'2-digit',minute:'2-digit'})}${first.location?` at ${first.location}`:''}. It fits your stated availability and protected commitments. Planned study may need an approved adjustment. Would you like to attend? You can use some of your existing course study time to prepare questions.`,{tool:'academic_opportunities',data:{opportunities:available}});}
-  return say(opportunities.length?`No scheduled opportunity fits your stated availability and protected commitments. ${opportunities.slice(0,3).map(o=>`${o.title} ${o.date}: ${opportunityAvailability(ctx,o)||'appointment required'}`).join('; ')}`:items.some(a=>a.kind==='officeHours')?'Office hours are appointment-only or their schedule is incomplete. Contact the instructor using the course details.':'No office hours are saved for this course. Import the outline or add an opportunity in Courses.');
+  return suggestOpportunities(ctx,session,course?.id);
  }
  if(m.question){
   if(/midterm|term test|essay|assignment|worth|weight|due|reading week/i.test(text)){

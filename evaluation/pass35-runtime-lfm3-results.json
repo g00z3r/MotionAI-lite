@@ -1,0 +1,177 @@
+{
+  "model": "lfm3:1.7b-q4_K_M",
+  "manifest": {
+    "name": "lfm3:1.7b-q4_K_M",
+    "model": "lfm3:1.7b-q4_K_M",
+    "modified_at": "2026-11-30T17:53:00.9956084-05:00",
+    "size": 1099638680,
+    "digest": "b36a103fe2f8fbe9df2ceec88b9cfdf842dc04aaabe2b4677d1acf8e16570b5d",
+    "details": {
+      "parent_model": "LFM3-1.7B-Q4_K_M.gguf",
+      "format": "gguf",
+      "family": "lfm3",
+      "families": [
+        "lfm3"
+      ],
+      "parameter_size": "1.7B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 262144,
+      "embedding_length": 2048,
+      "runner": "llamacpp"
+    },
+    "capabilities": [
+      "completion",
+      "tools",
+      "thinking"
+    ]
+  },
+  "details": {
+    "parent_model": "LFM3-1.7B-Q4_K_M.gguf",
+    "format": "gguf",
+    "family": "lfm3",
+    "families": [
+      "lfm3"
+    ],
+    "parameter_size": "1.7B",
+    "quantization_level": "Q4_K_M",
+    "runner": "llamacpp"
+  },
+  "version": {
+    "version": "0.40.19"
+  },
+  "hardware": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "logicalCores": 12,
+    "ramGiB": 15.926090240478516
+  },
+  "rows": [
+    {
+      "backend": "gpu",
+      "cold": true,
+      "wallMs": 5818.8493,
+      "loadMs": 5341.5008,
+      "promptTokens": 42,
+      "promptMs": 301.173,
+      "outputTokens": 18,
+      "generationMs": 170.055,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 190.03110000000015,
+      "loadMs": 4.6301,
+      "promptTokens": 43,
+      "promptMs": 19.861,
+      "outputTokens": 18,
+      "generationMs": 158.247,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 194.25860000000011,
+      "loadMs": 4.6548,
+      "promptTokens": 42,
+      "promptMs": 11.317,
+      "outputTokens": 18,
+      "generationMs": 170.458,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 168.6961999999994,
+      "loadMs": 5.1899,
+      "promptTokens": 43,
+      "promptMs": 9.927,
+      "outputTokens": 18,
+      "generationMs": 145.571,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 168.20060000000012,
+      "loadMs": 4.1818,
+      "promptTokens": 42,
+      "promptMs": 10.079,
+      "outputTokens": 18,
+      "generationMs": 146.639,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 167.95569999999952,
+      "loadMs": 4.6432,
+      "promptTokens": 43,
+      "promptMs": 10.171,
+      "outputTokens": 18,
+      "generationMs": 145.675,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "cpu",
+      "cold": true,
+      "wallMs": 2719.821899999999,
+      "loadMs": 1642.5456,
+      "promptTokens": 42,
+      "promptMs": 246.236,
+      "outputTokens": 18,
+      "generationMs": 826.016,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    },
+    {
+      "backend": "cpu",
+      "cold": false,
+      "wallMs": 1122.262999999999,
+      "loadMs": 4.6268,
+      "promptTokens": 43,
+      "promptMs": 251.886,
+      "outputTokens": 18,
+      "generationMs": 860.244,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      }
+    }
+  ]
+}

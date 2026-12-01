@@ -65,6 +65,8 @@ export interface PersonalTimeDraft {
   reasonHint?: string;
 }
 export interface SessionState {
+  aiTask?: { service: string; args: Record<string, unknown>; revision: number; waiting?:string;choices?:{field:string;ids:string[]} };
+  aiSuspended?: NonNullable<SessionState['aiTask']>[];
   syllabusReview?:{preview:import('../../../../shared/types').SyllabusResult;source:{filename:string;base64:string};courseId?:string};
   academicSuggestion?:{activityId:string;date:string;revision:number;expires:number};
   academicEdit?:{id:string;scope?:'one'|'future'|'all';date:string;patch:import('../../../../shared/types').ActivityPatch};
@@ -78,7 +80,7 @@ export interface SessionState {
   agenda?:string[];
   receipts?:{id:string;hash?:string;response:AssistantResponse}[];
   attachment?:{filename:string;base64:string};
-  task?: {service:string;args:Record<string,unknown>;waiting?:string;kind?:string; pendingHour?:{field:'startTime'|'endTime';hour:number}};
+  task?: {service:string;args:Record<string,unknown>;waiting?:string;kind?:string;revision?:number; pendingHour?:{field:'startTime'|'endTime';hour:number}};
   suspended?: SessionState['task'][];
   selection?: {ids:string[];index?:number;operation:'cancel'|'edit';text:string;revision?:number};
   goalDialogue?: {courseId?:string;stage:'subject'|'problem'|'alternative'|'weekendTime'|'weekendCourse'};

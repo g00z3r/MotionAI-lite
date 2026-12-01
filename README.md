@@ -10,11 +10,15 @@ Use Node 22.12+ (verified on 22.23.4):
 
 ```sh
 npm ci
-npm run setup:nlp
+npm run setup:ai
 npm run dev
 ```
 
-Open [the planner](http://127.0.0.1:5173). The API listens on localhost:3001. No AI credentials, account, paid inference, MCP server or voice integration is needed. Stop with Ctrl+C.
+Open [the planner](http://127.0.0.1:5173). The API listens on localhost:3001. After initial setup, `npm run dev` checks/starts the local runtime and launches API plus Vite with one command. No AI credentials, account, paid inference, MCP server or voice integration is needed. Stop the app with Ctrl+C; Ollama releases an idle model after five minutes.
+
+`setup:ai` uses the official Windows WinGet package when Ollama is missing, starts a loopback-only server with cloud disabled when needed, downloads `qwen2.5:7b` (Q4_K_M, about 4.7 GB) and verifies real structured inference. LFM3 1.7B was tested first; Qwen2.5 was selected after stronger practical action/document results. Initial downloads require internet; subsequent inference stays local. On macOS/Linux install the official Ollama runtime before the same setup command. If installation needs OS approval, use the normal installer/permission flow. See [Pass 3.5 results](docs/PASS35_RESULTS.md) for exact installed versions, measurements and model licensing.
+
+If inference fails, manual forms, deterministic syllabus review and the prior assistant remain usable. Review and conversation show AI/fallback status. Optional `npm run setup:nlp` prepares the older MiniLM fallback encoder; it is not needed for the primary local model.
 
 ```sh
 npm run build
@@ -25,7 +29,7 @@ npm start
 
 `npm start` serves the built frontend and API at [localhost:3001](http://127.0.0.1:3001). The optional Windows helper `scripts/start-local.ps1` starts API and Vite, checks ports and records its processes for restart.
 
-Optional server settings are `PORT`, `DB_PATH`, `UPLOAD_DIR`, `NLP_MODEL_CACHE`. The encoder cache defaults to ignored `data/evaluation-models`. Node does not load `.env` automatically; use shell variables or `node --env-file=.env --import tsx server/index.ts`. Vite proxies to port 3001; update that proxy if changing the API port for development.
+Optional settings are `PORT`, `DB_PATH`, `UPLOAD_DIR`, `NLP_MODEL_CACHE`, `MOTION_AI_MODEL`, `MOTION_AI_URL`, `MOTION_AI=off` and `MOTION_AI_RESPONSES=off`. Runtime URL must be HTTP loopback; cloud model names are rejected. `setup:ai`/`dev` load `.env` when present. Direct `npm start` uses shell variables (or `node --env-file=.env --import tsx server/index.ts`) and expects the local runtime already available. Vite proxies to port 3001; update that proxy if changing the API port.
 
 ## Data and manual verification
 
@@ -53,7 +57,7 @@ npm run probe:syllabus
 npm run eval:syllabus
 ```
 
-The downloader retrieves six public McMaster PDFs into ignored `data/syllabus-corpus` and checks recorded source hashes. No copyrighted source PDFs or full extracted documents are committed. Sources, annotations, initial held-out results and final regression field results are in `evaluation/syllabus-*` and `evaluation/pass3-*`. Results measure bounded source extraction, not unrestricted document comprehension; read the scoring and remaining limitations in the Pass 3 report. `pdfjs-dist` 5.4.296 is now an explicit dependency; it is the same version already used by pdf-parse. No Python, Java, OCR worker or new model is required for the application.
+The downloader retrieves the McMaster/UBC public fixtures into ignored `data/syllabus-corpus` and checks recorded hashes. It reports unavailable/changed sources, preserves existing bytes and continues the others; a failed source still produces a nonzero exit code. HTML verification pages are rejected. No PDFs/full extracted documents are committed. Pass 3.5 compares deterministic, plain-text AI, layout AI, focused AI and hybrid interpretation. Run `node --import tsx evaluation/pass35-syllabus.ts --compare`; `SYLLABUS_SOURCES` can select source IDs and `SYLLABUS_VARIANTS` can select comparison variants. PDF.js 5.4.296 remains the layout parser; page/row-aware local interpretation precedes evidence/date validation and editable review. No Python, Java or OCR worker is required. Scanned documents still need manual entry.
 
 ## Language evaluation
 
@@ -62,13 +66,13 @@ npm run eval:nlp
 npm run eval:local
 ```
 
-`npm run setup:nlp` downloads the evaluated non-generative MiniLM q8 encoder once (about 23.7 MB) and verifies its asset hashes. Inference runs locally. The application lazily loads verified local assets on its first language turn and never downloads a model during a conversation. The runtime disables remote model loading and opens the verified model directory directly. Missing or mismatched assets use a conservative lexical fallback; `/api/health.nlp` reports the state. Semantic behavior requires the setup step. No student messages or documents are sent to an inference provider.
+`npm run setup:nlp` downloads the optional non-generative MiniLM q8 fallback encoder once (about 23.7 MB) and verifies its asset hashes. That fallback lazily loads local assets when Ollama is disabled/unavailable; it does not run a competing semantic model during healthy local AI inference. Remote encoder loading is disabled. Missing/mismatched encoder assets use conservative lexical handling; `/api/health.nlp` reports its state. Primary semantic understanding uses the Ollama setup above. Student text and documents stay on the local inference path.
 
 ```sh
 npm run eval:brain
 ```
 
-This runs component probes, development/held-out end-to-end scenarios, safety regressions and complete multi-turn workflows using isolated temporary databases. The original Pass 1 comparison commands above remain available. Raw outputs, first-run failures and scoring limits are in [evaluation](evaluation/README.md) and the [Pass 2 report](docs/PASS2_RESULTS.md).
+This runs the historical Pass 2 baseline with local generative inference off by default, using isolated temporary databases. The original Pass 1 commands remain available. For current real local AI, run `node --import tsx evaluation/pass35-conversation.ts`, `node --import tsx evaluation/pass35-followups.ts`, and `node evaluation/pass35-runtime.mjs`. The [Pass 3.5 report](docs/PASS35_RESULTS.md) describes results, source coverage and scoring limits; earlier baseline evidence remains in [evaluation](evaluation/README.md) and the [Pass 2 report](docs/PASS2_RESULTS.md).
 
 For a quick conversation demo, add two meetings, say “My meeting's cancelled,” select “the first one,” correct to “the other one,” cancel it and undo. Discuss an unsustainable course goal, compare weekends, and approve the concrete proposal. Try “What if I cancelled my meeting with Rob?” and verify no academic changes. See the report for the complete manual sequence.
 

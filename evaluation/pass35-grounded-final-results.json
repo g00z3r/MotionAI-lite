@@ -1,0 +1,104 @@
+{
+  "note": "Authored real-inference regression scenarios. Repeated after fixes, not blind population accuracy.",
+  "scenarios": 6,
+  "successful": 6,
+  "rows": [
+    {
+      "name": "read interruption cannot approve an old record selection",
+      "success": true,
+      "turns": [
+        {
+          "text": "my meeting got cancelled",
+          "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00)",
+          "mutated": false,
+          "milliseconds": 3558
+        },
+        {
+          "text": "first",
+          "reply": "I selected \"Meeting with Rob\" on 2026-10-20T13:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "milliseconds": 355
+        },
+        {
+          "text": "Show my progress",
+          "tool": "get_progress",
+          "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+          "mutated": false,
+          "milliseconds": 272
+        },
+        {
+          "text": "mhm",
+          "tool": "planner_overview",
+          "reply": "We can look at your schedule and upcoming deadlines to find the best way to manage your time.\n\nToday is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+          "mutated": false,
+          "milliseconds": 1151
+        }
+      ]
+    },
+    {
+      "name": "read saved focus preference",
+      "success": true,
+      "turns": [
+        {
+          "text": "What is my normal focus block length?",
+          "tool": "academic_explanation",
+          "reply": "Okay, let’s work with your decision.\n\nSaved preferences: 45-minute study blocks, preferred time afternoon, timezone America/Toronto.\nSaved study availability: Saturday, 14:00–20:00.\nSaved study availability: Sunday, 14:00–20:00.\nCalculus II: Midterm, due 2026-10-23, weight 30%.\nData Structures: Midterm, due 2026-10-24, weight 30%.\nCognitive Psychology: Midterm, due 2026-10-25, weight 30%.",
+          "mutated": false,
+          "milliseconds": 3239
+        }
+      ]
+    },
+    {
+      "name": "read individual recorded assessment mark",
+      "success": true,
+      "turns": [
+        {
+          "text": "Remind me what my calculus midterm mark is",
+          "tool": "academic_explanation",
+          "reply": "Calculus II: Midterm, recorded mark 83%, deadline 2026-10-23, course weight 30%.",
+          "mutated": false,
+          "milliseconds": 1466
+        }
+      ]
+    },
+    {
+      "name": "read instructor contact",
+      "success": true,
+      "turns": [
+        {
+          "text": "Who do I email for calculus?",
+          "tool": "academic_explanation",
+          "reply": "We can figure out who to contact for calculus together.\n\nCalculus II: stated instructors Dr Test; contacts help@example.test; location not recorded.\nCalculus office hours: 2026-10-20T22:00:00.000Z–2026-10-20T23:00:00.000Z, optional; no time reserved until attendance is chosen.\nCalculus office hours: 2026-10-27T22:00:00.000Z–2026-10-27T23:00:00.000Z, optional; no time reserved until attendance is chosen.",
+          "mutated": false,
+          "milliseconds": 1973
+        }
+      ]
+    },
+    {
+      "name": "read incomplete imported grading component",
+      "success": true,
+      "turns": [
+        {
+          "text": "What do you know about WebWork in calculus?",
+          "tool": "academic_explanation",
+          "reply": "We can explore how WebWork fits into your calculus course structure.\n\nCalculus II: imported grading component WebWork; deadline unknown, percentage unknown. Unknown values require source review.\nCalculus II: Midterm, due 2026-10-23, weight 30%.\nCalculus II: Final exam, due 2026-12-10, weight 50%.",
+          "mutated": false,
+          "milliseconds": 1953
+        }
+      ]
+    },
+    {
+      "name": "read saved study availability",
+      "success": true,
+      "turns": [
+        {
+          "text": "What study hours do I currently have saved on Mondays?",
+          "tool": "academic_explanation",
+          "reply": "I can help you review your study hours on Mondays.\n\nSaved preferences: 45-minute study blocks, preferred time afternoon, timezone America/Toronto.\nSaved study availability: Monday, 14:00–20:00.\nThe current scheduling engine reports 0 minutes of study demand that cannot fit; this simulation changed no records.",
+          "mutated": false,
+          "milliseconds": 2628
+        }
+      ]
+    }
+  ]
+}

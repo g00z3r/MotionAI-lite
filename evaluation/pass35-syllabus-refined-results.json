@@ -1,0 +1,931 @@
+{
+  "model": "qwen2.5:7b",
+  "implementationHash": "c53afd4556b2b6544be0283c0e189b37aa0dec43c317617f541c10112d62d20c",
+  "evaluatedAt": "2026-12-01T01:04:44.923Z",
+  "note": "Small source-based regression corpus from Pass 3; copyrighted full texts/drafts stay in ignored data. Unknown=null counts as correct when annotated. Office count is not person/time association accuracy. Flagged/missing counts are review-effort proxies, not measured student usability. Errors excluded, never silently scored as AI success. Plain/layout use a common metadata header task; bulk extraction differs in row formatting. Focused splits tasks; hybrid also retrieves sections and preserves parser facts.",
+  "rows": [
+    {
+      "id": "ubc-stat302",
+      "variant": "baseline",
+      "sha256": "efc1087f498e1a0ead2433493d51268b5257ef815ca0f5d45fa72742236ffef9",
+      "tasks": 0,
+      "milliseconds": 0,
+      "pages": 5,
+      "courseCodeCorrect": false,
+      "extracted": 0,
+      "expected": 5,
+      "truePositives": 0,
+      "fields": [
+        {
+          "label": "Quizzes",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "WebWork",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Homework assignments",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Midterm",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            5
+          ],
+          "start": "10:30",
+          "end": "12:00",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 0,
+      "flagged": 0,
+      "missingFields": 0
+    },
+    {
+      "id": "ubc-stat302",
+      "variant": "hybrid",
+      "sha256": "efc1087f498e1a0ead2433493d51268b5257ef815ca0f5d45fa72742236ffef9",
+      "tasks": 5,
+      "milliseconds": 41006,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 3,
+      "expected": 5,
+      "truePositives": 3,
+      "fields": [
+        {
+          "label": "Quizzes",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "WebWork",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Homework assignments",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Midterm",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            5
+          ],
+          "start": "10:30",
+          "end": "12:00",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 2,
+      "flagged": 3,
+      "missingFields": 6
+    },
+    {
+      "id": "calculus",
+      "variant": "baseline",
+      "sha256": "1a9236674c7484ac8ca2187c550d5bca0a169f336b6be30d761534571f8ac267",
+      "tasks": 0,
+      "milliseconds": 1,
+      "pages": 6,
+      "courseCodeCorrect": true,
+      "extracted": 26,
+      "expected": 27,
+      "truePositives": 26,
+      "fields": [
+        {
+          "label": "Assignment 1",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-09-13",
+          "expectedDate": "2019-09-13",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 2",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-09-27",
+          "expectedDate": "2019-09-27",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 3",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-11",
+          "expectedDate": "2019-10-11",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 4",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-08",
+          "expectedDate": "2019-11-08",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 5",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-22",
+          "expectedDate": "2019-11-22",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 6",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-01-17",
+          "expectedDate": "2020-01-17",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 7",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-01-31",
+          "expectedDate": "2020-01-31",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 8",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": "2020-02-14",
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 9",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-13",
+          "expectedDate": "2020-03-13",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 10",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-27",
+          "expectedDate": "2020-03-27",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 1",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-09-20",
+          "expectedDate": "2019-09-20",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 2",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-04",
+          "expectedDate": "2019-10-04",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 3",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-25",
+          "expectedDate": "2019-10-25",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 4",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-15",
+          "expectedDate": "2019-11-15",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 5",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-29",
+          "expectedDate": "2019-11-29",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 6",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-01-24",
+          "expectedDate": "2020-01-24",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 7",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-02-07",
+          "expectedDate": "2020-02-07",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 8",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-02-28",
+          "expectedDate": "2020-02-28",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 9",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-20",
+          "expectedDate": "2020-03-20",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 10",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-04-03",
+          "expectedDate": "2020-04-03",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Test 1",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-30",
+          "expectedDate": "2019-10-30",
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Test 2",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-04",
+          "expectedDate": "2020-03-04",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Project",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-02-11",
+          "expectedDate": "2020-02-11",
+          "weight": 10,
+          "expectedWeight": 10
+        },
+        {
+          "label": "Mid-year exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Homework and quizzes",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 20,
+          "expectedWeight": 20
+        },
+        {
+          "label": "Combined tests",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 20,
+          "expectedWeight": 20
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "officeHours",
+          "days": [
+            3
+          ],
+          "start": "15:30",
+          "end": "16:30",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 2,
+      "flagged": 26,
+      "missingFields": 25
+    },
+    {
+      "id": "calculus",
+      "variant": "hybrid",
+      "sha256": "1a9236674c7484ac8ca2187c550d5bca0a169f336b6be30d761534571f8ac267",
+      "tasks": 9,
+      "milliseconds": 149786,
+      "pages": 6,
+      "courseCodeCorrect": true,
+      "extracted": 27,
+      "expected": 27,
+      "truePositives": 27,
+      "fields": [
+        {
+          "label": "Assignment 1",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-09-13",
+          "expectedDate": "2019-09-13",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 2",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-09-27",
+          "expectedDate": "2019-09-27",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 3",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-11",
+          "expectedDate": "2019-10-11",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 4",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-08",
+          "expectedDate": "2019-11-08",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 5",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-22",
+          "expectedDate": "2019-11-22",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 6",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-01-17",
+          "expectedDate": "2020-01-17",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 7",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-01-31",
+          "expectedDate": "2020-01-31",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 8",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-02-14",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 9",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-13",
+          "expectedDate": "2020-03-13",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Assignment 10",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-27",
+          "expectedDate": "2020-03-27",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 1",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-09-20",
+          "expectedDate": "2019-09-20",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 2",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-04",
+          "expectedDate": "2019-10-04",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 3",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-25",
+          "expectedDate": "2019-10-25",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 4",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-15",
+          "expectedDate": "2019-11-15",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 5",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-11-29",
+          "expectedDate": "2019-11-29",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 6",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-01-24",
+          "expectedDate": "2020-01-24",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 7",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-02-07",
+          "expectedDate": "2020-02-07",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 8",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-02-28",
+          "expectedDate": "2020-02-28",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 9",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-20",
+          "expectedDate": "2020-03-20",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Quiz 10",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-04-03",
+          "expectedDate": "2020-04-03",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Test 1",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2019-10-30",
+          "expectedDate": "2019-10-30",
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Test 2",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-03-04",
+          "expectedDate": "2020-03-04",
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Project",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-02-11",
+          "expectedDate": "2020-02-11",
+          "weight": 10,
+          "expectedWeight": 10
+        },
+        {
+          "label": "Mid-year exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Homework and quizzes",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 20,
+          "expectedWeight": 20
+        },
+        {
+          "label": "Combined tests",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 20,
+          "expectedWeight": 20
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "officeHours",
+          "days": [
+            3
+          ],
+          "start": "15:30",
+          "end": "16:30",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 2,
+      "flagged": 27,
+      "missingFields": 27
+    },
+    {
+      "id": "history769",
+      "variant": "baseline",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "tasks": 0,
+      "milliseconds": 0,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 7,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "falsePositives": [
+        {
+          "titleHash": "75c766e2e2530d5f255954f3de784ef5997643200ac2b19c0b465cfd08247aa3",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": null
+        }
+      ],
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": true
+        }
+      ],
+      "officeExpected": 1,
+      "officeFound": 1,
+      "flagged": 7,
+      "missingFields": 7
+    },
+    {
+      "id": "history769",
+      "variant": "hybrid",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "tasks": 10,
+      "milliseconds": 120981,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 6,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "falsePositives": [
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": 22
+        }
+      ],
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": true
+        }
+      ],
+      "officeExpected": 1,
+      "officeFound": 1,
+      "flagged": 6,
+      "missingFields": 4
+    }
+  ]
+}

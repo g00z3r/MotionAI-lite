@@ -1,0 +1,463 @@
+{
+  "note": "Small authored diagnostic, not population accuracy. Read-only correctness also needs human review of replies. Cases used for fixes become regressions.",
+  "summary": {
+    "cases": 26,
+    "correct": 26,
+    "actionsCorrect": 10,
+    "actionsTotal": 10,
+    "unintendedWrites": 0,
+    "incorrectAutomaticActions": 0,
+    "medianMs": 1341,
+    "p95Ms": 5229,
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "ramGiB": 15.926090240478516,
+    "nodeRssMiB": 226.91015625,
+    "status": {
+      "state": "ready",
+      "model": "qwen2.5:7b",
+      "runtime": "ollama",
+      "detail": "",
+      "activeTask": "",
+      "requests": 76,
+      "failures": 0,
+      "lastMs": 270
+    }
+  },
+  "rows": [
+    {
+      "text": "my meetign with rob got cancelled",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Okay, let’s work with your decision.\n\nCancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 4273
+    },
+    {
+      "text": "Rob bailed on me",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nCancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 4294
+    },
+    {
+      "text": "Rob can no longer make our appointment",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nCancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 4076
+    },
+    {
+      "text": "take the dentist thing off my planner",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Okay, let’s work with your decision.\n\nCancelled \"Dentist appointment\" on 2026-10-22. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 3998
+    },
+    {
+      "text": "im now going by Jamie",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Update preferences: name Jamie.  You can say undo.",
+      "tool": "updateStudentProfile",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "updateStudentProfile",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2697
+    },
+    {
+      "text": "make my focus blocks bout half an hr",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Okay, let’s work with your decision.\n\nUpdate preferences: 30-minute sessions. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" is removed; plus 405 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "updateStudentProfile",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "updateStudentProfile",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 3691
+    },
+    {
+      "text": "the calc midterm came back at seventy eight percent",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "We can look into why the calc midterm didn't go as well as expected and see if adjusting your schedule could help.\n\nRecord grade: Midterm: 78%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "recordGrade",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "recordGrade",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 3879
+    },
+    {
+      "text": "reckon 3 hrs a week for calc is realistic, set that",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "I can help ensure your schedule aligns with your goals.\n\nUpdate goal: Calculus II: target 85%, 180 minutes per week. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 257 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "updateAcademicGoal",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "updateAcademicGoal",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 3457
+    },
+    {
+      "text": "could u put lunch with Maya tomorrow from noon to 1 pm on my calendar",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "I can help you review the suggested schedule changes before approving them.\n\nAdd commitment: lunch with Maya: 2026-10-20T12:00:00-04:00–2026-10-20T13:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "addCommitment",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "addCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 5229
+    },
+    {
+      "text": "can you push my Rob meeting to Thursday at 1 pm",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Update commitment: Meeting with Rob: 2026-10-22T13:00:00-04:00–2026-10-22T14:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "editCommitment",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "editCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 6306
+    },
+    {
+      "text": "whats on tmrw",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can look into how to manage your packed schedule for tomorrow.\n\nSchedule on 2026-10-20: Study sessions: Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00).",
+      "tool": "get_schedule",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "getSchedule",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1250
+    },
+    {
+      "text": "how much studying have i actually done",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "getAcademicProgress",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 290
+    },
+    {
+      "text": "what should I tackle first",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nGood morning, Alex. For 2026-10-19, you have 180 minutes planned and 0 minutes logged today: Calculus II (45 min, 14:00), Data Structures (45 min, 15:00), Cognitive Psychology (45 min, 16:00), Mechanics (45 min, 17:00). Start with Calculus II. Top priorities: Calculus II (low confidence (2/5), 72% vs 85% goal, Midterm due 2026-10-23 (30%)); Mechanics (75% vs 82% goal, Midterm due 2026-10-26 (30%)). Upcoming deadlines: Calculus II Midterm on 2026-10-23 (30%), Data Structures Midterm on 2026-10-24 (30%), Cognitive Psychology Midterm on 2026-10-25 (30%). Upcoming commitments: Research seminar (2026-10-20 12:00–13:00), Meeting with Rob (2026-10-20 13:00–14:00), Meeting with Pat (2026-10-20 15:00–16:00). You also have 1 pending schedule change ready for your approval. Alex, you have 180 minutes planned and 0 minutes logged today. Calculus II: 45 min at 14:00; Data Structures: 45 min at 15:00; Cognitive Psychology: 45 min at 16:00; Mechanics: 45 min at 17:00 Priority courses: Calculus II (confidence 2/5, difficulty 4/5, grade 72% toward a 85% goal); Mechanics (confidence 3/5, difficulty 5/5, grade 75% toward a 82% goal); Data Structures (confidence 4/5, difficulty 4/5, grade 86% toward a 90% goal). Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: Midterm (MATH 201) due 2026-10-23; Midterm (CS 210) due 2026-10-24; Midterm (PSY 101) due 2026-10-25; Midterm (PHYS 110) due 2026-10-26. Outstanding catch-up: 0 min; 0 min currently scheduled. Past unreported work: 0 min; report its actual result before recovery. Latest proposal: Commitment added: reconcile study time around fixed commitments; 0 min could not fit.",
+      "tool": "get_daily_briefing",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "getDailyBriefing",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 2241
+    },
+    {
+      "text": "yea no this five hours a week thing isnt gonna work",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can explore why five hours a week feels unmanageable and find a better fit.\n\nWhat is making the plan difficult: the total workload, the days, or the session length? We can consider fewer hours, weekends, or shorter sessions. I have not changed your goal.",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "problem",
+        "fallback": false
+      },
+      "milliseconds": 1202
+    },
+    {
+      "text": "i cannot keep up with calc during the week",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can explore what's making it tough to keep up with Calc II this week.\n\nCalculus II: your saved goal is 240 min/week toward 85%. What is making the plan difficult: the total workload, the days, or the session length? We can consider fewer hours, weekends, or shorter sessions. I have not changed your goal.",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "problem",
+        "fallback": false
+      },
+      "milliseconds": 1182
+    },
+    {
+      "text": "my meeting got cancelled",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00)",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "removeCommitment",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 2841
+    },
+    {
+      "text": "dont cancel my meeting with Rob",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "removeCommitment",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 720
+    },
+    {
+      "text": "Rob might bail, dont change anything yet",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 590
+    },
+    {
+      "text": "what if Rob cancelled our meeting",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Simulation only; nothing saved. Removing Meeting with Rob on 2026-10-20: 272 session changes; 0 minutes could not fit.",
+      "tool": "simulateScheduleChanges",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "hypothetical",
+        "fallback": false
+      },
+      "milliseconds": 686
+    },
+    {
+      "text": "I wonder whether cancelling the dentist would free up study time",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nSimulation only; nothing saved. Removing Dentist appointment on 2026-10-22: 272 session changes; 0 minutes could not fit.",
+      "tool": "simulateScheduleChanges",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "hypothetical",
+        "fallback": false
+      },
+      "milliseconds": 1383
+    },
+    {
+      "text": "keep the Rob meeting exactly where it is",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 715
+    },
+    {
+      "text": "ye",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can look at your schedule and upcoming deadlines to find the best way to manage your time.\n\nToday is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+      "tool": "planner_overview",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1140
+    },
+    {
+      "text": "mhm",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can look at your schedule and upcoming deadlines to find the best way to manage your time.\n\nToday is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+      "tool": "planner_overview",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1153
+    },
+    {
+      "text": "kinda ig",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can look at your schedule and see how to manage your time better for the upcoming midterms.\n\nToday is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+      "tool": "planner_overview",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1200
+    },
+    {
+      "text": "nah leave it",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "We can look at your schedule and see if there's any way to make it less stressful.\n\nSchedule from 2026-10-19 to 2026-10-25: Study sessions: Calculus II \"Practice and review\" (2026-10-19 14:00, 45 min, planned); Data Structures \"Practice and review\" (2026-10-19 15:00, 45 min, planned); Cognitive Psychology \"Practice and review\" (2026-10-19 16:00, 45 min, planned); Mechanics \"Practice and review\" (2026-10-19 17:00, 45 min, planned); Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Campus café shift (2026-10-21 17:00–20:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00); Dentist appointment (2026-10-22 10:00–11:00). Deadlines: Calculus II Midterm due 2026-10-23; Data Structures Midterm due 2026-10-24; Cognitive Psychology Midterm due 2026-10-25.",
+      "tool": "get_schedule",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1299
+    },
+    {
+      "text": "could we maybe lower my math target? havent decided",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "qwen2.5:7b",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 554
+    }
+  ]
+}

@@ -36,8 +36,8 @@ export interface VoiceCommandResult {
   schedule?: { proposalId: string; severity: 'minor' | 'major'; status: 'pending' | 'applied'; needsApproval: boolean; message: string; changes: { course: string; session: string; from: string; to: string }[] };
   card?: VoiceAssistantCard;
 }
-export async function sendVoiceCommand(input: { text: string; requestId?:string; attachment?:{filename:string;base64:string}; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }): Promise<VoiceCommandResult> {
-  const response = await fetch('/api/voice/command', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+export async function sendVoiceCommand(input: { text: string; requestId?:string; attachment?:{filename:string;base64:string}; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }, signal?:AbortSignal): Promise<VoiceCommandResult> {
+  const response = await fetch('/api/voice/command', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || response.statusText);
   return result.data;

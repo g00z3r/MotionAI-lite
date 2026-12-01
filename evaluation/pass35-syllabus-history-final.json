@@ -1,0 +1,185 @@
+{
+  "model": "qwen2.5:7b",
+  "implementationHash": "1de1647c0409db78027aaa0b9d41bad994380d7ebf1dea01e7a41e0e525974a4",
+  "evaluatedAt": "2026-12-01T01:31:48.106Z",
+  "note": "Small source-based regression corpus from Pass 3; copyrighted full texts/drafts stay in ignored data. Unknown=null counts as correct when annotated. Office count is not person/time association accuracy. Flagged/missing counts are review-effort proxies, not measured student usability. Errors excluded, never silently scored as AI success. Plain/layout use a common metadata header task; bulk extraction differs in row formatting. Focused splits tasks; hybrid also retrieves sections and preserves parser facts.",
+  "rows": [
+    {
+      "id": "history769",
+      "variant": "baseline",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "tasks": 0,
+      "milliseconds": 309,
+      "preprocessingMs": 1893.592,
+      "deterministicMs": 309,
+      "measuredPhaseSumMs": 2202,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 7,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": false,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "falsePositives": [
+        {
+          "titleHash": "75c766e2e2530d5f255954f3de784ef5997643200ac2b19c0b465cfd08247aa3",
+          "date": "2020-10-29",
+          "weight": null
+        },
+        {
+          "titleHash": "fadd75ffb64856920e4c5a8b30c9019cf47392e315a8e4fb78cf329b539a9238",
+          "date": "2020-12-10",
+          "weight": null
+        }
+      ],
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": true
+        }
+      ],
+      "officeExpected": 1,
+      "officeFound": 1,
+      "flagged": 7,
+      "missingFields": 7
+    },
+    {
+      "id": "history769",
+      "variant": "hybrid",
+      "sha256": "471f4f46cf1f1685807441d6ca95dd3a89e5cc45bdaebb993d8882a0392f2f48",
+      "tasks": 10,
+      "milliseconds": 113586,
+      "preprocessingMs": 1893.592,
+      "deterministicMs": 309,
+      "measuredPhaseSumMs": 115789,
+      "pages": 5,
+      "courseCodeCorrect": true,
+      "extracted": 5,
+      "expected": 5,
+      "truePositives": 5,
+      "fields": [
+        {
+          "label": "Reading analyses",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 30,
+          "expectedWeight": 30
+        },
+        {
+          "label": "Participation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Teaching presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": 12,
+          "expectedWeight": 12
+        },
+        {
+          "label": "First paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-10-29",
+          "expectedDate": "2020-10-29",
+          "weight": 18,
+          "expectedWeight": 18
+        },
+        {
+          "label": "Second paper/presentation",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": "2020-12-10",
+          "expectedDate": "2020-12-10",
+          "weight": 22,
+          "expectedWeight": 22
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "seminar",
+          "days": [
+            2
+          ],
+          "start": "09:30",
+          "end": "12:20",
+          "found": true
+        }
+      ],
+      "officeExpected": 1,
+      "officeFound": 1,
+      "flagged": 5,
+      "missingFields": 3
+    }
+  ]
+}

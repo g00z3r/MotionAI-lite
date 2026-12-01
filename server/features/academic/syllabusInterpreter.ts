@@ -4,14 +4,14 @@ import type { PdfLayout, PdfRow } from './pdfLayout';
 import { instant } from '../../../shared/calendarTime';
 import nlp from 'compromise';
 
-const assessmentTerm=/\b(?:mid[- ]?term(?: examination| exam| test)?s?|term tests?|tests?|final(?: examination| exam)?|examinations?|exams?|assignments?|homework|problem sets?|essays?|papers?|quiz(?:zes)?|presentations?|projects?|participation|engagement|reports?|journals?|reading responses?|research (?:proposal|prospectus)|analysis of readings)\b/i;
-const negative=/\b(?:academic integrity|dishonesty|plagiarism|penalt(?:y|ies)|late submissions?|late assignments?|for example|e\.g\.|revised|revision|copyright|prerequisite|antirequisite|accommodations?|missed academic|re-?allocat|religious|withdrawal|appeal|medical|absence|msaf)\b/i;
+export const assessmentTerm=/\b(?:mid[- ]?term(?: examination| exam| test)?s?|term tests?|tests?|final(?: examination| exam)?|examinations?|exams?|assignments?|homework|problem sets?|essays?|papers?|quiz(?:zes)?|presentations?|projects?|participation|engagement|reports?|journals?|reading responses?|research (?:proposal|prospectus)|analysis of readings)\b/i;
+export const negative=/\b(?:academic integrity|dishonesty|plagiarism|penalt(?:y|ies)|late submissions?|late assignments?|for example|e\.g\.|revised|revision|copyright|prerequisite|antirequisite|accommodations?|missed academic|re-?allocat|religious|withdrawal|appeal|medical|absence|msaf)\b/i;
 const monthDate=/\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/i;
 const missingDate=/\b(?:TBA|TBD|to be (?:announced|determined|scheduled)|registrar|exam(?:ination)? period)\b/i;
 const evidence=(row:PdfRow):SourceEvidence=>({page:row.page,text:row.text,box:row.box,heading:row.heading,method:row.method});
 const quality=(status:ExtractionQuality['status'],reasons:string[],score:number):ExtractionQuality=>({status,reasons,score});
 const key=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'').replace(/examination/g,'exam');
-const componentSignature=(s:string)=>{
+export const componentSignature=(s:string)=>{
  const normalized=s.toLowerCase().replace(/\bprospectus\b/g,'proposal');
  const terms=String(nlp(normalized).nouns().toSingular().out('text')||normalized).split(/\W+/).filter(w=>w.length>2&&!['all','the','and','are','research','preliminary','formal','written','another'].includes(w)&&!(w==='paper'&&/proposal/.test(normalized))).map(w=>w.replace(/(?<![sui])s$/,''));
  return terms.sort().join(' ')+(/\d/.test(s)?` #${s.match(/\d+/g)?.join(',')}`:'');
@@ -60,7 +60,7 @@ export function syllabusClock(text:string):{startTime:string;endTime:string}|nul
  const fmt=(n:number)=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
  return {startTime:fmt(start),endTime:fmt(end)};
 }
-function titleOf(text:string){
+export function titleOf(text:string){
  let title=text.replace(/^\s*\d+(?:\.\d+)?\s*%\s*/,'').replace(/^\s*[•▪●*-]\s*/,'').replace(/^\d+[.)]\s+/,'').split('\t')[0].trim();
  const at=title.search(/\b(?:due|deadline|scheduled|worth|on (?:(?:Monday|Tuesday|Wednesday|Thursday|Friday)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)))\b|\s*[:–—]\s*(?=\d|TBA|TBD)|\d+(?:\.\d+)?\s*%/i);
  if(at>0)title=title.slice(0,at).trim();

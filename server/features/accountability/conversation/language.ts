@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import type { StudentContext } from '../../../../shared/types';
 import { normalizeTypos } from './entities';
 import {recordMatches} from './matching';
+import { aiStatus, localAIEnabled } from '../../../ai/runtime';
 // Examples describe meanings, not accepted command spellings. No model output is an action.
 export const examples: Record<string, string[]> = {
     cancel: ['Cancel the appointment', 'Remove my meeting', 'The dentist visit is cancelled', 'Drop the event from my calendar', 'Rob called off our meeting', 'I am not going to the party anymore'],
@@ -42,6 +43,9 @@ let ready: Promise<{
 } | null> | undefined;
 export let modelStatus = 'not loaded';
 async function load() {
+    // The generative interpreter owns semantics when it is healthy. Keep the
+    // measured encoder only as an outage/explicit-off fallback, not a second brain.
+    if (localAIEnabled() && aiStatus.state !== 'unavailable') return null;
     return ready ||= (async () => {
         try {
             const cache = resolve(process.env.NLP_MODEL_CACHE || 'data/evaluation-models');
@@ -91,6 +95,8 @@ export interface Meaning {
 export async function understand(text: string, ctx: StudentContext): Promise<Meaning> {
     text = normalizeTypos(text.replace(/[‘’]/g, "'"));
     const doc = nlp(text);
+    const expanded=nlp(text);expanded.contractions().expand();
+    const grammaticalText=expanded.text();
     const model = await load();
     let scores: {
         intent: string;
@@ -138,6 +144,6 @@ export async function understand(text: string, ctx: StudentContext): Promise<Mea
         negative: preserve || deniedAction || deniedDesire || /\bleave\b.{0,80}\balone\b/i.test(text) || /\b(?:do not|don't|dont|never|not|wouldn't|shouldn't|can't|won't|will not|cannot|should not|no need to)\s+(?:please\s+)?(?:cancel|remove|delete|move|change|add|save|record|log|switch|apply)\b/i.test(text) || (/\b(?:cancel|delete|remove|move|save|record|apply|add)\b/i.test(text) && /\b(?:actually (?:no|don't)|but (?:no|don't|do not)|not to)\b/i.test(text)),
         uncertain: /\b(?:maybe|might|perhaps|not sure|possibly|may have|thinking about|considering|contemplating|haven't decided|have not decided)\b/i.test(text) || /\bdecide\b/.test(negativeRoots),
         hypothetical: /\b(?:what if|suppose|hypothetically|simulate|imagine|if (?:i|we|you) (?:were|was)|would happen if)\b/i.test(text),
-        dissatisfied: /\b(?:too much|too long|(?:isn't|ain't|is not|won't) (?:gonna |going to )?work(?:ing)?|not work(?:ing)?|can't (?:manage|keep up)|overwhelmed|unsustainable|exhausting|brutal|unmanageable|unrealistic)\b/i.test(text) };
+        dissatisfied: /\b(?:too much|too long|(?:isn't|ain't|is not|won't) (?:gonna |going to )?work(?:ing)?|not work(?:ing)?|can't (?:manage|keep up)|overwhelmed|unsustainable|exhausting|brutal|unmanageable|unrealistic)\b/i.test(grammaticalText) };
 }
 export {recordMatches} from './matching';

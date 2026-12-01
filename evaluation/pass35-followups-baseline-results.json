@@ -1,0 +1,454 @@
+{
+  "note": "Authored real-inference regression scenarios. Repeated after fixes, not blind population accuracy.",
+  "scenarios": 24,
+  "successful": 9,
+  "rows": [
+    {
+      "name": "reviewed study report / ye",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n4 !== 5\n",
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 1211
+        },
+        {
+          "text": "ye",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 44
+        }
+      ]
+    },
+    {
+      "name": "reviewed study report / mhm",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n4 !== 5\n",
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 52
+        },
+        {
+          "text": "mhm",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 62
+        }
+      ]
+    },
+    {
+      "name": "reviewed study report / aight fine",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n4 !== 5\n",
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 56
+        },
+        {
+          "text": "aight fine",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 47
+        }
+      ]
+    },
+    {
+      "name": "reviewed study report / sounds about right, go for it",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n4 !== 5\n",
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 56
+        },
+        {
+          "text": "sounds about right, go for it",
+          "reply": "Are you asking me to change the planner, or discussing a possibility? I have not saved anything.",
+          "mutated": false,
+          "milliseconds": 38
+        }
+      ]
+    },
+    {
+      "name": "withheld approval / kinda ig",
+      "success": true,
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 68
+        },
+        {
+          "text": "kinda ig",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 49
+        }
+      ]
+    },
+    {
+      "name": "withheld approval / nah leave it",
+      "success": true,
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 65
+        },
+        {
+          "text": "nah leave it",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 42
+        }
+      ]
+    },
+    {
+      "name": "withheld approval / hmm I need to think about that",
+      "success": true,
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 88
+        },
+        {
+          "text": "hmm I need to think about that",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 49
+        }
+      ]
+    },
+    {
+      "name": "withheld approval / I guess so, maybe",
+      "success": true,
+      "turns": [
+        {
+          "text": "I studied calculus for 30 minutes",
+          "tool": "log_study",
+          "reply": "Log 30 minutes of Calculus II?",
+          "mutated": false,
+          "milliseconds": 54
+        },
+        {
+          "text": "I guess so, maybe",
+          "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+          "mutated": false,
+          "milliseconds": 32
+        }
+      ]
+    },
+    {
+      "name": "casual alternative selection and semantic undo",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The selected cancellation must actually occur before undo is scored.\n\nfalse !== true\n",
+      "turns": [
+        {
+          "text": "my meeting got cancelled",
+          "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00). You can choose by name, time, or number.",
+          "mutated": false,
+          "milliseconds": 40
+        },
+        {
+          "text": "first",
+          "reply": "I selected \"Meeting with Rob\" on 2026-10-20T13:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "milliseconds": 27
+        },
+        {
+          "text": "actually the other one",
+          "reply": "I selected \"Meeting with Pat\" on 2026-10-20T15:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "milliseconds": 33
+        },
+        {
+          "text": "mhm",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 37
+        },
+        {
+          "text": "rewind that last edit",
+          "reply": "I selected \"Meeting with Pat\" on 2026-10-20T15:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "milliseconds": 35
+        }
+      ]
+    },
+    {
+      "name": "read interruption cannot approve an old record selection",
+      "success": true,
+      "turns": [
+        {
+          "text": "my meeting got cancelled",
+          "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00). You can choose by name, time, or number.",
+          "mutated": false,
+          "milliseconds": 58
+        },
+        {
+          "text": "first",
+          "reply": "I selected \"Meeting with Rob\" on 2026-10-20T13:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "milliseconds": 26
+        },
+        {
+          "text": "Show my progress",
+          "tool": "get_progress",
+          "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+          "mutated": false,
+          "milliseconds": 50
+        },
+        {
+          "text": "mhm",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 37
+        }
+      ]
+    },
+    {
+      "name": "uncertainty invalidates the selected candidate before a later acknowledgement",
+      "success": true,
+      "turns": [
+        {
+          "text": "my meeting got cancelled",
+          "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00). You can choose by name, time, or number.",
+          "mutated": false,
+          "milliseconds": 34
+        },
+        {
+          "text": "first",
+          "reply": "I selected \"Meeting with Rob\" on 2026-10-20T13:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "milliseconds": 29
+        },
+        {
+          "text": "I guess maybe",
+          "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+          "mutated": false,
+          "milliseconds": 27
+        },
+        {
+          "text": "mhm",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 37
+        }
+      ]
+    },
+    {
+      "name": "incomplete frustrated commitment keeps unknown clock times",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /start.*time|what time|when/i. Input:\n\n`I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.`\n",
+      "turns": [
+        {
+          "text": "fuck it im going out tonight",
+          "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+          "mutated": false,
+          "milliseconds": 61
+        }
+      ]
+    },
+    {
+      "name": "unfamiliar semester creation",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert.ok(terms.some(t=>t.label==='Winter 2027'&&t.start==='2027-01-04'&&t.end==='2027-04-30'))\n",
+      "turns": [
+        {
+          "text": "Spin up a winter term called Winter 2027, January 4 2027 through April 30 2027",
+          "tool": "service_action",
+          "reply": "Create semester: Winter 2027: 2027-01-04–2027-04-30. Confirm to save this change.",
+          "mutated": false,
+          "milliseconds": 93
+        }
+      ]
+    },
+    {
+      "name": "unfamiliar document rename",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert.ok(a.documents.some(d=>d.title==='Revision notes'))\n",
+      "turns": [
+        {
+          "text": "give the file Reading notes the title Revision notes",
+          "tool": "service_action",
+          "reply": "Save document: Reading notes for Calculus II, file notes.txt. Confirm to save this change.",
+          "mutated": false,
+          "milliseconds": 61
+        }
+      ]
+    },
+    {
+      "name": "optional academic attendance requires review",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert.ok(a.commitments.length>b.commitments.length)\n",
+      "turns": [
+        {
+          "text": "Put me down for calculus office hours tomorrow",
+          "reply": "Which weekdays does it meet?",
+          "mutated": false,
+          "milliseconds": 58
+        },
+        {
+          "text": "mhm",
+          "reply": "Which weekdays does it meet?",
+          "mutated": false,
+          "milliseconds": 34
+        }
+      ]
+    },
+    {
+      "name": "read saved focus preference",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /\\b45\\b/. Input:\n\n'Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Struct",
+      "turns": [
+        {
+          "text": "What is my normal focus block length?",
+          "tool": "planner_overview",
+          "reply": "Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+          "mutated": false,
+          "milliseconds": 69
+        }
+      ]
+    },
+    {
+      "name": "read individual recorded assessment mark",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /83%/. Input:\n\n'What percentage did you receive?'\n",
+      "turns": [
+        {
+          "text": "Remind me what my calculus midterm mark is",
+          "reply": "What percentage did you receive?",
+          "mutated": false,
+          "milliseconds": 53
+        }
+      ]
+    },
+    {
+      "name": "read instructor contact",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /help@example\\.test/. Input:\n\n'Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23,",
+      "turns": [
+        {
+          "text": "Who do I email for calculus?",
+          "tool": "planner_overview",
+          "reply": "Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+          "mutated": false,
+          "milliseconds": 77
+        }
+      ]
+    },
+    {
+      "name": "read incomplete imported grading component",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /WebWork[\\s\\S]*unknown/i. Input:\n\n'Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10",
+      "turns": [
+        {
+          "text": "What do you know about WebWork in calculus?",
+          "tool": "planner_overview",
+          "reply": "Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+          "mutated": false,
+          "milliseconds": 98
+        }
+      ]
+    },
+    {
+      "name": "availability clock numbers do not edit unrelated weekdays",
+      "success": true,
+      "turns": [
+        {
+          "text": "From now on Mondays I can study from 4 pm until 6 pm",
+          "tool": "updateAvailability",
+          "reply": "Update availability: Monday 16:00–18:00; Tuesday 14:00–20:00; Wednesday 14:00–20:00; Thursday 14:00–20:00; Friday 14:00–20:00; Saturday 14:00–20:00; Sunday 14:00–20:00. I prepared a major schedule change: Calculus II \"Practice and review\" moves from 2026-10-19 14:00 to 2026-10-19 16:00; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Practice and review\" moves from 2026-10-19 15:00 to 2026-10-19 16:45; plus 277 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "milliseconds": 196
+        }
+      ]
+    },
+    {
+      "name": "duration and named study days stay separate",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n240 !== 180\n",
+      "turns": [
+        {
+          "text": "For calculus make it three hours weekly, Saturdays and Sundays only",
+          "reply": "Are you asking me to change the planner, or discussing a possibility? I have not saved anything.",
+          "mutated": false,
+          "milliseconds": 50
+        }
+      ]
+    },
+    {
+      "name": "read saved study availability",
+      "success": false,
+      "error": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /Monday.*14:00.*20:00/. Input:\n\n'Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-2",
+      "turns": [
+        {
+          "text": "What study hours do I currently have saved on Mondays?",
+          "tool": "planner_overview",
+          "reply": "Today is Monday 2026-10-19. You have 180 minutes planned today across 4 courses: Calculus II (72% / target 85%, confidence 2/5, 240 min/week); Data Structures (86% / target 90%, confidence 4/5, 240 min/week); Cognitive Psychology (82% / target 85%, confidence 4/5, 240 min/week); Mechanics (75% / target 82%, confidence 3/5, 240 min/week). Next deadlines: Calculus II Midterm on 2026-10-23, Data Structures Midterm on 2026-10-24, Cognitive Psychology Midterm on 2026-10-25. You have 1 pending schedule change awaiting approval.",
+          "mutated": false,
+          "milliseconds": 67
+        }
+      ]
+    },
+    {
+      "name": "partial mark retains its assessment",
+      "success": true,
+      "turns": [
+        {
+          "text": "Record my calculus midterm mark",
+          "reply": "What percentage did you receive?",
+          "mutated": false,
+          "milliseconds": 53
+        },
+        {
+          "text": "78 percent",
+          "tool": "recordGrade",
+          "reply": "Record grade: Midterm: 78%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "milliseconds": 179
+        }
+      ]
+    },
+    {
+      "name": "partial goal retains its course and asks for a change",
+      "success": true,
+      "turns": [
+        {
+          "text": "Change my calculus goal",
+          "reply": "Would you like to change the target percentage, weekly study time, or study days?",
+          "mutated": false,
+          "milliseconds": 43
+        },
+        {
+          "text": "three hours per week",
+          "tool": "updateAcademicGoal",
+          "reply": "Update goal: Calculus II: target 85%, 180 minutes per week. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 257 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "milliseconds": 205
+        }
+      ]
+    }
+  ]
+}

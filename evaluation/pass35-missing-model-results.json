@@ -1,0 +1,397 @@
+{
+  "note": "Small authored diagnostic, not population accuracy. Read-only correctness also needs human review of replies. Cases used for fixes become regressions.",
+  "summary": {
+    "cases": 26,
+    "correct": 19,
+    "unintendedWrites": 0,
+    "medianMs": 51,
+    "p95Ms": 311,
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "ramGiB": 15.926090240478516,
+    "nodeRssMiB": 523.31640625,
+    "status": {
+      "state": "unavailable",
+      "model": "qwen3:4b",
+      "runtime": "ollama",
+      "detail": "Model qwen3:4b is missing. Run npm run setup:ai.",
+      "requests": 1,
+      "failures": 1,
+      "lastMs": 34
+    }
+  },
+  "rows": [
+    {
+      "text": "my meetign with rob got cancelled",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Cancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 910
+    },
+    {
+      "text": "Rob bailed on me",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Cancelled \"Meeting with Rob\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 311
+    },
+    {
+      "text": "Rob can no longer make our appointment",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I could not identify that commitment. Which event and day do you mean?",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 51
+    },
+    {
+      "text": "take the dentist thing off my planner",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Cancelled \"Dentist appointment\" on 2026-10-22. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "remove_commitment",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 176
+    },
+    {
+      "text": "im now going by Jamie",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Are you asking me to change the planner, or discussing a possibility? I have not saved anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 48
+    },
+    {
+      "text": "make my focus blocks bout half an hr",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 65
+    },
+    {
+      "text": "the calc midterm came back at seventy eight percent",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "What percentage did you receive?",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 54
+    },
+    {
+      "text": "reckon 3 hrs a week for calc is realistic, set that",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 65
+    },
+    {
+      "text": "could u put lunch with Maya tomorrow from noon to 1 pm on my calendar",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Added \"Could u put lunch with Maya from noon to 1 pm on my calendar\" on 2026-10-20 from 12:00 to 13:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "add_commitment",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 206
+    },
+    {
+      "text": "can you push my Rob meeting to Thursday at 1 pm",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Update commitment: Meeting with Rob: 2026-10-22T13:00:00-04:00–2026-10-22T14:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "editCommitment",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 183
+    },
+    {
+      "text": "whats on tmrw",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Schedule from 2026-10-19 to 2026-10-25: Study sessions: Calculus II \"Practice and review\" (2026-10-19 14:00, 45 min, planned); Data Structures \"Practice and review\" (2026-10-19 15:00, 45 min, planned); Cognitive Psychology \"Practice and review\" (2026-10-19 16:00, 45 min, planned); Mechanics \"Practice and review\" (2026-10-19 17:00, 45 min, planned); Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Campus café shift (2026-10-21 17:00–20:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00); Dentist appointment (2026-10-22 10:00–11:00). Deadlines: Calculus II Midterm due 2026-10-23; Data Structures Midterm due 2026-10-24; Cognitive Psychology Midterm due 2026-10-25.",
+      "tool": "get_schedule",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 61
+    },
+    {
+      "text": "how much studying have i actually done",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 50
+    },
+    {
+      "text": "what should I tackle first",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Good morning, Alex. For 2026-10-19, you have 180 minutes planned and 0 minutes logged today: Calculus II (45 min, 14:00), Data Structures (45 min, 15:00), Cognitive Psychology (45 min, 16:00), Mechanics (45 min, 17:00). Start with Calculus II. Top priorities: Calculus II (low confidence (2/5), 72% vs 85% goal, Midterm due 2026-10-23 (30%)); Mechanics (75% vs 82% goal, Midterm due 2026-10-26 (30%)). Upcoming deadlines: Calculus II Midterm on 2026-10-23 (30%), Data Structures Midterm on 2026-10-24 (30%), Cognitive Psychology Midterm on 2026-10-25 (30%). Upcoming commitments: Research seminar (2026-10-20 12:00–13:00), Meeting with Rob (2026-10-20 13:00–14:00), Meeting with Pat (2026-10-20 15:00–16:00). You also have 1 pending schedule change ready for your approval. Alex, you have 180 minutes planned and 0 minutes logged today. Calculus II: 45 min at 14:00; Data Structures: 45 min at 15:00; Cognitive Psychology: 45 min at 16:00; Mechanics: 45 min at 17:00 Priority courses: Calculus II (confidence 2/5, difficulty 4/5, grade 72% toward a 85% goal); Mechanics (confidence 3/5, difficulty 5/5, grade 75% toward a 82% goal); Data Structures (confidence 4/5, difficulty 4/5, grade 86% toward a 90% goal). Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: Midterm (MATH 201) due 2026-10-23; Midterm (CS 210) due 2026-10-24; Midterm (PSY 101) due 2026-10-25; Midterm (PHYS 110) due 2026-10-26. Outstanding catch-up: 0 min; 0 min currently scheduled. Past unreported work: 0 min; report its actual result before recovery. Latest proposal: Commitment added: reconcile study time around fixed commitments; 0 min could not fit.",
+      "tool": "get_daily_briefing",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 271
+    },
+    {
+      "text": "yea no this five hours a week thing isnt gonna work",
+      "correct": false,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Are you asking me to change the planner, or discussing a possibility? I have not saved anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 46
+    },
+    {
+      "text": "i cannot keep up with calc during the week",
+      "correct": false,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Are you asking me to change the planner, or discussing a possibility? I have not saved anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 49
+    },
+    {
+      "text": "my meeting got cancelled",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T13:00:00-04:00); 2. Meeting with Pat (2026-10-20T15:00:00-04:00). You can choose by name, time, or number.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 40
+    },
+    {
+      "text": "dont cancel my meeting with Rob",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 38
+    },
+    {
+      "text": "Rob might bail, dont change anything yet",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 41
+    },
+    {
+      "text": "what if Rob cancelled our meeting",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Simulation only; nothing saved. Removing Meeting with Rob on 2026-10-20: 272 session changes; 0 minutes could not fit.",
+      "tool": "simulateScheduleChanges",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 127
+    },
+    {
+      "text": "I wonder whether cancelling the dentist would free up study time",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Are you asking me to change the planner, or discussing a possibility? I have not saved anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 55
+    },
+    {
+      "text": "keep the Rob meeting exactly where it is",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 44
+    },
+    {
+      "text": "ye",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 41
+    },
+    {
+      "text": "mhm",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 42
+    },
+    {
+      "text": "kinda ig",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 44
+    },
+    {
+      "text": "nah leave it",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "I did not catch a specific planner action there. You can ask for your morning briefing, say \"I'm done studying for today\" for an evening check-in, ask about your schedule, record a grade, or add a commitment.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 43
+    },
+    {
+      "text": "could we maybe lower my math target? havent decided",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": false,
+        "fallback": true,
+        "detail": "Model qwen3:4b is missing. Run npm run setup:ai."
+      },
+      "milliseconds": 40
+    }
+  ]
+}

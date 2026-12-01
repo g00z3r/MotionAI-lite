@@ -26,6 +26,7 @@ export function SyllabusReview({s,preview,source,save,onSaved,dirty=()=>{}}:{s:S
   await save(()=>services.confirmSyllabus({importKey:preview.importKey!,sourceRevision:revision,semesterId:preview.semesterId!,courseId:courseId||undefined,filename:source.filename,pdfBase64:source.base64,draft}));dirty(false);onSaved();
  }catch(error){setNotice(error instanceof Error?error.message:'Could not save review.');}finally{setBusy(false);}}}>
  <h3>Mr. Motion’s syllabus review</h3><p>Review extracted facts before confirming. Confidence is an evidence score, not a calibrated probability. Unknown dates and weights can stay blank.</p>
+ {preview.extraction?.ai&&<p className="quiet" role="status">{preview.extraction.ai.used?'Interpreted with local AI and checked against source evidence.':'Local AI unavailable — showing deterministic extraction for manual review.'}</p>}
  <details><summary>Full extracted text</summary><pre style={{whiteSpace:'pre-wrap',maxHeight:260,overflow:'auto'}}>{preview.text}</pre></details>
  {preview.warnings.map((w,i)=><p className="quiet" key={i}>{w}</p>)}
  <label>Destination course<select value={courseId} onChange={e=>{setCourseId(e.target.value);dirty(true);}}><option value="">Create a new course</option>{s.courses.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>

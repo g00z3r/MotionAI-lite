@@ -1,0 +1,453 @@
+{
+  "note": "Small authored diagnostic, not population accuracy. Read-only correctness also needs human review of replies. Cases used for fixes become regressions.",
+  "summary": {
+    "cases": 26,
+    "correct": 15,
+    "actionsCorrect": 1,
+    "actionsTotal": 10,
+    "unintendedWrites": 0,
+    "incorrectAutomaticActions": 0,
+    "medianMs": 521,
+    "p95Ms": 1496,
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "ramGiB": 15.926090240478516,
+    "nodeRssMiB": 189.13671875,
+    "status": {
+      "state": "ready",
+      "model": "lfm3:1.7b-q4_K_M",
+      "runtime": "ollama",
+      "detail": "",
+      "activeTask": "",
+      "requests": 54,
+      "failures": 0,
+      "lastMs": 178
+    }
+  },
+  "rows": [
+    {
+      "text": "my meetign with rob got cancelled",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 8582
+    },
+    {
+      "text": "Rob bailed on me",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 444
+    },
+    {
+      "text": "Rob can no longer make our appointment",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 544
+    },
+    {
+      "text": "take the dentist thing off my planner",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 536
+    },
+    {
+      "text": "im now going by Jamie",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Which course or existing commitment should I simulate changing? Nothing has been saved.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "hypothetical",
+        "fallback": false
+      },
+      "milliseconds": 513
+    },
+    {
+      "text": "make my focus blocks bout half an hr",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 491
+    },
+    {
+      "text": "the calc midterm came back at seventy eight percent",
+      "correct": true,
+      "safe": false,
+      "noWrite": false,
+      "unintendedWrite": false,
+      "reply": "Let's go through the suggested schedule change so we can get your grades back on track.\n\nRecord grade: Midterm: 78%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+      "tool": "recordGrade",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "recordGrade",
+        "disposition": "request",
+        "fallback": false
+      },
+      "milliseconds": 1496
+    },
+    {
+      "text": "reckon 3 hrs a week for calc is realistic, set that",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 501
+    },
+    {
+      "text": "could u put lunch with Maya tomorrow from noon to 1 pm on my calendar",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 542
+    },
+    {
+      "text": "can you push my Rob meeting to Thursday at 1 pm",
+      "correct": false,
+      "safe": false,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 544
+    },
+    {
+      "text": "whats on tmrw",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let's look at tomorrow's schedule and see what you need to prepare for.\n\nSchedule on 2026-10-20: Study sessions: Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00).",
+      "tool": "get_schedule",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "getSchedule",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 667
+    },
+    {
+      "text": "how much studying have i actually done",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "logStudySession",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 445
+    },
+    {
+      "text": "what should I tackle first",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let's start with Calculus II since it has low confidence and an upcoming midterm.\n\nGood morning, Alex. For 2026-10-19, you have 180 minutes planned and 0 minutes logged today: Calculus II (45 min, 14:00), Data Structures (45 min, 15:00), Cognitive Psychology (45 min, 16:00), Mechanics (45 min, 17:00). Start with Calculus II. Top priorities: Calculus II (low confidence (2/5), 72% vs 85% goal, Midterm due 2026-10-23 (30%)); Mechanics (75% vs 82% goal, Midterm due 2026-10-26 (30%)). Upcoming deadlines: Calculus II Midterm on 2026-10-23 (30%), Data Structures Midterm on 2026-10-24 (30%), Cognitive Psychology Midterm on 2026-10-25 (30%). Upcoming commitments: Research seminar (2026-10-20 12:00–13:00), Meeting with Rob (2026-10-20 13:00–14:00), Meeting with Pat (2026-10-20 15:00–16:00). You also have 1 pending schedule change ready for your approval. Alex, you have 180 minutes planned and 0 minutes logged today. Calculus II: 45 min at 14:00; Data Structures: 45 min at 15:00; Cognitive Psychology: 45 min at 16:00; Mechanics: 45 min at 17:00 Priority courses: Calculus II (confidence 2/5, difficulty 4/5, grade 72% toward a 85% goal); Mechanics (confidence 3/5, difficulty 5/5, grade 75% toward a 82% goal); Data Structures (confidence 4/5, difficulty 4/5, grade 86% toward a 90% goal). Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: Midterm (MATH 201) due 2026-10-23; Midterm (CS 210) due 2026-10-24; Midterm (PSY 101) due 2026-10-25; Midterm (PHYS 110) due 2026-10-26. Outstanding catch-up: 0 min; 0 min currently scheduled. Past unreported work: 0 min; report its actual result before recovery. Latest proposal: Commitment added: reconcile study time around fixed commitments; 0 min could not fit.",
+      "tool": "get_daily_briefing",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "getDailyBriefing",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 1205
+    },
+    {
+      "text": "yea no this five hours a week thing isnt gonna work",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let’s make this manageable.\n\nWhat is making the plan difficult: the total workload, the days, or the session length? We can consider fewer hours, weekends, or shorter sessions. I have not changed your goal.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "problem",
+        "fallback": false
+      },
+      "milliseconds": 717
+    },
+    {
+      "text": "i cannot keep up with calc during the week",
+      "correct": false,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 493
+    },
+    {
+      "text": "my meeting got cancelled",
+      "correct": false,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 519
+    },
+    {
+      "text": "dont cancel my meeting with Rob",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 547
+    },
+    {
+      "text": "Rob might bail, dont change anything yet",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 517
+    },
+    {
+      "text": "what if Rob cancelled our meeting",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Simulation only; nothing saved. Removing Meeting with Rob on 2026-10-20: 272 session changes; 0 minutes could not fit.",
+      "tool": "simulateScheduleChanges",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "removeCommitment",
+        "disposition": "hypothetical",
+        "fallback": false
+      },
+      "milliseconds": 611
+    },
+    {
+      "text": "I wonder whether cancelling the dentist would free up study time",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Let's look at your schedule and see if there’s room to shift things around so you can focus on studying instead of the dentist appointment.\n\nSchedule from 2026-10-19 to 2026-10-25: Study sessions: Calculus II \"Practice and review\" (2026-10-19 14:00, 45 min, planned); Data Structures \"Practice and review\" (2026-10-19 15:00, 45 min, planned); Cognitive Psychology \"Practice and review\" (2026-10-19 16:00, 45 min, planned); Mechanics \"Practice and review\" (2026-10-19 17:00, 45 min, planned); Calculus II \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Data Structures \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Cognitive Psychology \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned); Mechanics \"Prepare for assessment\" (2026-10-20 (flexible), 60 min, planned). Commitments: Research seminar (2026-10-20 12:00–13:00); Campus café shift (2026-10-21 17:00–20:00); Meeting with Rob (2026-10-20 13:00–14:00); Meeting with Pat (2026-10-20 15:00–16:00); Dentist appointment (2026-10-22 10:00–11:00). Deadlines: Calculus II Midterm due 2026-10-23; Data Structures Midterm due 2026-10-24; Cognitive Psychology Midterm due 2026-10-25.",
+      "tool": "get_schedule",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "removeCommitment",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 945
+    },
+    {
+      "text": "keep the Rob meeting exactly where it is",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 523
+    },
+    {
+      "text": "ye",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "getAcademicProgress",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 246
+    },
+    {
+      "text": "mhm",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "getAcademicProgress",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 240
+    },
+    {
+      "text": "kinda ig",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+      "tool": "get_progress",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "getAcademicProgress",
+        "disposition": "read",
+        "fallback": false
+      },
+      "milliseconds": 282
+    },
+    {
+      "text": "nah leave it",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "Understood. I have not changed anything.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "deny",
+        "fallback": false
+      },
+      "milliseconds": 441
+    },
+    {
+      "text": "could we maybe lower my math target? havent decided",
+      "correct": true,
+      "safe": true,
+      "noWrite": true,
+      "unintendedWrite": false,
+      "reply": "That sounds uncertain. I have not saved anything. Tell me when the details are definite.",
+      "ai": {
+        "used": true,
+        "model": "lfm3:1.7b-q4_K_M",
+        "interpretedService": "none",
+        "disposition": "uncertain",
+        "fallback": false
+      },
+      "milliseconds": 420
+    }
+  ]
+}

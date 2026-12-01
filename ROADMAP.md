@@ -10,6 +10,7 @@ This roadmap replaces independent A/B/C assignments. Work through integrated pas
 | 1 | Remove obsolete providers/transports, preserve workflows, evaluate NLP | Implemented; verification and limits in Pass 1 results |
 | 2 | Natural conversation, contextual dialogue and full action access | Implemented; verification and limits below |
 | 3 | Evidence-based syllabus interpretation and academic relationships | Implemented with bounded extraction/review; evidence and limits below |
+| 3.5 | Shared local generative intelligence and improved document/conversation understanding | Implemented with bounded extraction/review; evidence and limits in Pass 3.5 results |
 | 4 | Constructive resistance and proactive accountability | Planned |
 | 5 | Persistent personal learning and personalization | Planned |
 | 6 | Voice quality, character expression and visual cohesion | Planned |
@@ -102,6 +103,24 @@ Validation: npm run build, 70/70 tests, the required isolated HTTP adaptation sm
 
 Remaining limitations: OCR/DOCX are unsupported; some wrapped/multiple-column/relative deadlines, grading relationships and metadata still need manual correction. Ambiguous different time ranges remain unscheduled; single-occurrence time/location/cancellation is supported, but moving an anchored occurrence to another local date is not. Preparation suggestions do not auto-add workload. Browser visual verification was blocked by the available browser/native-window controls; the API/build/domain walkthrough is verified and a manual UI walkthrough remains required. No Pass 4/5/6 work was started.
 
+## Pass 3.5 — Local AI intelligence overhaul
+
+The former generative-model prohibition is superseded by local operation without paid inference, subscriptions, API keys or mandatory cloud AI. The existing web/Node application remains; desktop conversion and advanced Pass 4 coaching are outside this pass.
+
+- [x] Inspect official runtime/model requirements and licenses; install a trusted Windows Ollama distribution, configure local-only operation and provide automated model setup/launch checks.
+- [x] Implement one reusable typed inference boundary with loopback enforcement, constrained JSON, Zod validation, bounded queue/context/output, deadlines, cancellation and idle reuse/unloading.
+- [x] Route primary conversation interpretation and scoped action extraction through local AI while retaining structured dialogue, shared services, confirmation, undo, revision/semester checks and deterministic fallback.
+- [x] Use semantic selection for grounded academic explanations and bounded natural introductions; preserve authoritative result/review text.
+- [x] Add page/row-aware document prompts, focused metadata/assessment/activity tasks, complete overlapping chunk coverage, source validation, nullable facts and editable explicit confirmation.
+- [x] Complete real model comparison against conversational and syllabus baselines, document failures and performance, fix significant regressions and verify integrated workflows.
+- [x] Complete final build/tests/adaptation smoke and demonstrate the rendered local application with preserved student data.
+
+See [Pass 3.5 results](docs/PASS35_RESULTS.md) for implementation and measured results. Checked implementation items do not establish unrestricted comprehension or extraction accuracy.
+
+Implemented November 30, 2026. Official signed Ollama 0.40.19 and four quantized model candidates were installed/tested; Qwen2.5 7B Q4_K_M is the shared default after LFM3's inadequate action completion. One-command development startup was exercised. The 26-case comparison completed 10/10 requested actions with Qwen versus 5/10 deterministic and 1/10 LFM3, with zero unintended writes/incorrect automatic actions. Contextual scenarios passed 24/24 versus 9/24 deterministic; existing dialogues passed 9/9 (37 turns). Six affected read scenarios passed after constraining academic answers to actual fact IDs. Final build, 95/95 tests and the required isolated HTTP adaptation smoke passed. A copied-store preservation check retained all original records; original database bytes/hash are unchanged.
+
+Six-outline scripted hybrid extraction detected 58/58 annotated components versus 52/58 baseline, with zero versus two extras; deadline fields were correct for 57/58 versus 50/58, including annotated unknowns. These development reruns are not blind accuracy estimates. A separate rendered UBC import found 4/5 components, mislabelled the title and needed activity cleanup. Manual correction, source review, explicit class protection, atomic save, refreshed assistant facts and return to the existing test calendar were demonstrated. Missing dates/percentages stayed unknown; office hours stayed optional. Remaining work includes extraction repeatability, wrapped dates, metadata/activity relationships and review usability; OCR/DOCX, microphone quality, desktop packaging and advanced coaching remain outside this pass. Full performance, source provenance, model licenses and limitations are in the report.
+
 ## Pass 4 — Constructive resistance and proactive accountability
 
 **Outcome:** Mr. Motion helps students make informed academic decisions and closes the Plan → Act → Reflect → Adapt loop.
@@ -147,4 +166,4 @@ Grow scenario fixtures containing initial context/date/timezone, conversation tu
 
 Report action/entity correctness, clarification precision, completed multi-turn tasks and unintended mutations separately. Track latency and memory on named hardware. Pass 1 sets and records numerical comprehension targets after measuring the baseline and before choosing the winning approach; do not invent an accuracy claim now. For explicit negative/ambiguous/hypothetical safety scenarios, require zero unintended academic writes. When retiring legacy tests, retain the useful domain assertion or explain why the behavior is deliberately replaced.
 
-Next task: complete the documented visual syllabus walkthrough and broaden source extraction coverage where warranted; start Pass 4 only when authorized, using these academic facts and the shared engine for explainable accountability. See [Pass 3 results](docs/PASS3_RESULTS.md) for current evidence and limits.
+Pass 3.5 is implemented and verified within the documented limits. Start Pass 4 only when authorized, using the shared local intelligence and deterministic academic facts/engine for explainable accountability.

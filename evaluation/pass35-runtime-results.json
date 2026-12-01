@@ -1,0 +1,552 @@
+{
+  "model": "qwen2.5:7b",
+  "manifest": {
+    "name": "qwen2.5:7b",
+    "model": "qwen2.5:7b",
+    "modified_at": "2026-11-30T18:44:12.7314452-05:00",
+    "size": 4683087332,
+    "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+    "details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "qwen2",
+      "families": [
+        "qwen2"
+      ],
+      "parameter_size": "7.6B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 32768,
+      "embedding_length": 3584,
+      "runner": "ggml"
+    },
+    "capabilities": [
+      "completion",
+      "tools"
+    ]
+  },
+  "details": {
+    "parent_model": "",
+    "format": "gguf",
+    "family": "qwen2",
+    "families": [
+      "qwen2"
+    ],
+    "parameter_size": "7.6B",
+    "quantization_level": "Q4_K_M"
+  },
+  "version": {
+    "version": "0.40.19"
+  },
+  "hardware": {
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+    "logicalCores": 12,
+    "ramGiB": 15.926090240478516
+  },
+  "resourceNote": "500ms requested samples; actual intervals include PowerShell/nvidia-smi overhead. RSS is summed Ollama+runner working set, not total system RAM. GPU memory includes desktop/other applications. CPU deltas include runner startup/replacement and can reset. No claim of exact isolated peak.",
+  "samples": [
+    {
+      "at": 1796085246178,
+      "rssBytes": 31150080,
+      "cpuSeconds": 370.1875,
+      "gpu": "1156, 6, 1"
+    },
+    {
+      "at": 1796085247369,
+      "rssBytes": 41385984,
+      "cpuSeconds": 370.0625,
+      "gpu": "1160, 7, 2"
+    },
+    {
+      "at": 1796085247981,
+      "rssBytes": 37908480,
+      "cpuSeconds": 370.1875,
+      "gpu": "1160, 10, 2"
+    },
+    {
+      "at": 1796085248567,
+      "rssBytes": 570847232,
+      "cpuSeconds": 371.09375,
+      "gpu": "1255, 9, 3"
+    },
+    {
+      "at": 1796085249161,
+      "rssBytes": 920170496,
+      "cpuSeconds": 371.546875,
+      "gpu": "5422, 10, 2"
+    },
+    {
+      "at": 1796085249739,
+      "rssBytes": 689643520,
+      "cpuSeconds": 371.234375,
+      "gpu": "5409, 16, 3"
+    },
+    {
+      "at": 1796085250304,
+      "rssBytes": 689692672,
+      "cpuSeconds": 371.296875,
+      "gpu": "5409, 10, 1"
+    },
+    {
+      "at": 1796085250873,
+      "rssBytes": 689725440,
+      "cpuSeconds": 371.296875,
+      "gpu": "5409, 11, 2"
+    },
+    {
+      "at": 1796085251438,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.3125,
+      "gpu": "5409, 8, 1"
+    },
+    {
+      "at": 1796085252022,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.34375,
+      "gpu": "5418, 9, 1"
+    },
+    {
+      "at": 1796085252583,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.359375,
+      "gpu": "5420, 12, 2"
+    },
+    {
+      "at": 1796085253149,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.421875,
+      "gpu": "5420, 11, 2"
+    },
+    {
+      "at": 1796085253725,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.484375,
+      "gpu": "5420, 9, 1"
+    },
+    {
+      "at": 1796085254331,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.578125,
+      "gpu": "5360, 11, 2"
+    },
+    {
+      "at": 1796085254890,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.625,
+      "gpu": "5360, 10, 1"
+    },
+    {
+      "at": 1796085255451,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.6875,
+      "gpu": "5360, 10, 1"
+    },
+    {
+      "at": 1796085256022,
+      "rssBytes": 689745920,
+      "cpuSeconds": 371.734375,
+      "gpu": "5407, 10, 2"
+    },
+    {
+      "at": 1796085256581,
+      "rssBytes": 689750016,
+      "cpuSeconds": 371.765625,
+      "gpu": "5407, 16, 3"
+    },
+    {
+      "at": 1796085257147,
+      "rssBytes": 689750016,
+      "cpuSeconds": 371.828125,
+      "gpu": "5406, 22, 15"
+    },
+    {
+      "at": 1796085257716,
+      "rssBytes": 689750016,
+      "cpuSeconds": 371.859375,
+      "gpu": "5406, 26, 15"
+    },
+    {
+      "at": 1796085258280,
+      "rssBytes": 689750016,
+      "cpuSeconds": 371.9375,
+      "gpu": "5357, 24, 15"
+    },
+    {
+      "at": 1796085258842,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.015625,
+      "gpu": "5357, 26, 15"
+    },
+    {
+      "at": 1796085259410,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.109375,
+      "gpu": "5357, 30, 16"
+    },
+    {
+      "at": 1796085259976,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.1875,
+      "gpu": "5404, 24, 15"
+    },
+    {
+      "at": 1796085260544,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.234375,
+      "gpu": "5405, 31, 17"
+    },
+    {
+      "at": 1796085261109,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.265625,
+      "gpu": "5405, 34, 18"
+    },
+    {
+      "at": 1796085261679,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.28125,
+      "gpu": "5405, 31, 16"
+    },
+    {
+      "at": 1796085262248,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.328125,
+      "gpu": "5405, 27, 15"
+    },
+    {
+      "at": 1796085262814,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.453125,
+      "gpu": "5405, 33, 16"
+    },
+    {
+      "at": 1796085263377,
+      "rssBytes": 689750016,
+      "cpuSeconds": 372.546875,
+      "gpu": "5357, 32, 16"
+    },
+    {
+      "at": 1796085263945,
+      "rssBytes": 685555712,
+      "cpuSeconds": 372.609375,
+      "gpu": "5404, 24, 15"
+    },
+    {
+      "at": 1796085264511,
+      "rssBytes": 680615936,
+      "cpuSeconds": 372.75,
+      "gpu": "6149, 26, 16"
+    },
+    {
+      "at": 1796085265077,
+      "rssBytes": 870797312,
+      "cpuSeconds": 373.03125,
+      "gpu": "6169, 7, 2"
+    },
+    {
+      "at": 1796085265634,
+      "rssBytes": 884027392,
+      "cpuSeconds": 373.625,
+      "gpu": "6169, 98, 89"
+    },
+    {
+      "at": 1796085266194,
+      "rssBytes": 885235712,
+      "cpuSeconds": 374.171875,
+      "gpu": "6121, 83, 78"
+    },
+    {
+      "at": 1796085266752,
+      "rssBytes": 886181888,
+      "cpuSeconds": 374.71875,
+      "gpu": "6121, 97, 91"
+    },
+    {
+      "at": 1796085267322,
+      "rssBytes": 885694464,
+      "cpuSeconds": 375.34375,
+      "gpu": "6121, 98, 93"
+    },
+    {
+      "at": 1796085267901,
+      "rssBytes": 293441536,
+      "cpuSeconds": 370.703125,
+      "gpu": "1159, 6, 2"
+    },
+    {
+      "at": 1796085268513,
+      "rssBytes": 681971712,
+      "cpuSeconds": 371.3125,
+      "gpu": "1162, 10, 3"
+    },
+    {
+      "at": 1796085269104,
+      "rssBytes": 1430183936,
+      "cpuSeconds": 371.890625,
+      "gpu": "1157, 10, 3"
+    },
+    {
+      "at": 1796085269669,
+      "rssBytes": 2181353472,
+      "cpuSeconds": 372.453125,
+      "gpu": "1159, 7, 1"
+    },
+    {
+      "at": 1796085270233,
+      "rssBytes": 2882732032,
+      "cpuSeconds": 373.015625,
+      "gpu": "1160, 7, 1"
+    },
+    {
+      "at": 1796085270801,
+      "rssBytes": 3969216512,
+      "cpuSeconds": 373.453125,
+      "gpu": "1160, 5, 1"
+    },
+    {
+      "at": 1796085271368,
+      "rssBytes": 3969216512,
+      "cpuSeconds": 373.453125,
+      "gpu": "1160, 10, 2"
+    },
+    {
+      "at": 1796085271936,
+      "rssBytes": 3969216512,
+      "cpuSeconds": 373.453125,
+      "gpu": "1105, 15, 13"
+    },
+    {
+      "at": 1796085272505,
+      "rssBytes": 4120866816,
+      "cpuSeconds": 373.65625,
+      "gpu": "1105, 18, 14"
+    },
+    {
+      "at": 1796085273071,
+      "rssBytes": 4198330368,
+      "cpuSeconds": 373.703125,
+      "gpu": "1105, 20, 15"
+    },
+    {
+      "at": 1796085273650,
+      "rssBytes": 4370296832,
+      "cpuSeconds": 373.8125,
+      "gpu": "1152, 21, 15"
+    },
+    {
+      "at": 1796085274236,
+      "rssBytes": 4541329408,
+      "cpuSeconds": 373.859375,
+      "gpu": "1152, 26, 16"
+    },
+    {
+      "at": 1796085274822,
+      "rssBytes": 4713099264,
+      "cpuSeconds": 373.953125,
+      "gpu": "1154, 44, 21"
+    },
+    {
+      "at": 1796085275422,
+      "rssBytes": 5237960704,
+      "cpuSeconds": 375.09375,
+      "gpu": "1155, 32, 16"
+    },
+    {
+      "at": 1796085276011,
+      "rssBytes": 5253464064,
+      "cpuSeconds": 378.53125,
+      "gpu": "1155, 27, 15"
+    },
+    {
+      "at": 1796085276595,
+      "rssBytes": 5253464064,
+      "cpuSeconds": 382.09375,
+      "gpu": "1155, 22, 14"
+    },
+    {
+      "at": 1796085277215,
+      "rssBytes": 5256085504,
+      "cpuSeconds": 385.703125,
+      "gpu": "1155, 34, 26"
+    },
+    {
+      "at": 1796085277840,
+      "rssBytes": 5256097792,
+      "cpuSeconds": 389.421875,
+      "gpu": "1103, 35, 28"
+    },
+    {
+      "at": 1796085278465,
+      "rssBytes": 5256372224,
+      "cpuSeconds": 393.171875,
+      "gpu": "1103, 36, 28"
+    },
+    {
+      "at": 1796085279079,
+      "rssBytes": 5256384512,
+      "cpuSeconds": 396.875,
+      "gpu": "1151, 30, 17"
+    },
+    {
+      "at": 1796085279709,
+      "rssBytes": 5256237056,
+      "cpuSeconds": 400.5625,
+      "gpu": "1151, 26, 15"
+    },
+    {
+      "at": 1796085280355,
+      "rssBytes": 5256224768,
+      "cpuSeconds": 404.34375,
+      "gpu": "1150, 25, 14"
+    },
+    {
+      "at": 1796085280987,
+      "rssBytes": 5257719808,
+      "cpuSeconds": 408.0625,
+      "gpu": "1101, 37, 27"
+    },
+    {
+      "at": 1796085281615,
+      "rssBytes": 5257732096,
+      "cpuSeconds": 411.703125,
+      "gpu": "1109, 42, 29"
+    }
+  ],
+  "rows": [
+    {
+      "backend": "gpu",
+      "cold": true,
+      "wallMs": 20452.691000000003,
+      "loadMs": 19877.7381,
+      "promptTokens": 39,
+      "promptMs": 199.561,
+      "outputTokens": 14,
+      "generationMs": 370.602,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 416.6769999999997,
+      "loadMs": 6.671,
+      "promptTokens": 40,
+      "promptMs": 51.145,
+      "outputTokens": 14,
+      "generationMs": 353.297,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "keep",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 381.21630000000005,
+      "loadMs": 6.2269,
+      "promptTokens": 39,
+      "promptMs": 28.575,
+      "outputTokens": 14,
+      "generationMs": 341.954,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 400.0501000000004,
+      "loadMs": 5.6734,
+      "promptTokens": 40,
+      "promptMs": 28.582,
+      "outputTokens": 14,
+      "generationMs": 360.264,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "keep",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 381.0563000000002,
+      "loadMs": 5.6257,
+      "promptTokens": 39,
+      "promptMs": 27.326,
+      "outputTokens": 14,
+      "generationMs": 343.594,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "gpu",
+      "cold": false,
+      "wallMs": 396.4406000000017,
+      "loadMs": 5.7493,
+      "promptTokens": 40,
+      "promptMs": 28.506,
+      "outputTokens": 14,
+      "generationMs": 356.89,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "keep",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "cpu",
+      "cold": true,
+      "wallMs": 11679.531900000002,
+      "loadMs": 8457.4464,
+      "promptTokens": 39,
+      "promptMs": 942.455,
+      "outputTokens": 14,
+      "generationMs": 2264.987,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "cancel",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    },
+    {
+      "backend": "cpu",
+      "cold": false,
+      "wallMs": 2712.0014999999985,
+      "loadMs": 7.8126,
+      "promptTokens": 40,
+      "promptMs": 420.887,
+      "outputTokens": 14,
+      "generationMs": 2277.787,
+      "doneReason": "stop",
+      "valid": true,
+      "value": {
+        "action": "keep",
+        "person": "Morgan"
+      },
+      "semanticCorrect": true
+    }
+  ]
+}

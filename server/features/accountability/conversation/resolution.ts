@@ -84,6 +84,11 @@ export function parseDays(value: string): number[] {
   if (!days.size) throw new ToolError('INVALID_INPUT', `"${value}" names no weekday. Use day names such as "Thursday", "weekdays" or "weekends".`);
   return [...days].sort();
 }
+/** Extract named weekdays without interpreting clock/duration numbers as days. */
+export function mentionedWeekdays(value:string):number[]{
+  const words=value.match(/\b(?:mon(?:day)?s?|tue(?:s(?:day)?)?s?|wed(?:nesday)?s?|thu(?:rs?(?:day)?)?s?|fri(?:day)?s?|sat(?:urday)?s?|sun(?:day)?s?|weekends?|weekdays?|every ?day|daily|all week|all days)\b/gi);
+  return words?parseDays(words.join(' ')):[];
+}
 export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const toTime = (n: number) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
 export const windowId = (day: number, s: number, e: number) => `voice-${day}-${toTime(s).replace(':', '')}-${toTime(e).replace(':', '')}`;

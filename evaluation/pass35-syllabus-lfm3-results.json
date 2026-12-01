@@ -1,0 +1,158 @@
+{
+  "model": "lfm3:1.7b-q4_K_M",
+  "implementationHash": "6278025877ca0bcd060dd60fa4f2b9eb87653a5a6ef37289616e22e98f549807",
+  "evaluatedAt": "2026-12-01T01:13:56.247Z",
+  "note": "Small source-based regression corpus from Pass 3; copyrighted full texts/drafts stay in ignored data. Unknown=null counts as correct when annotated. Office count is not person/time association accuracy. Flagged/missing counts are review-effort proxies, not measured student usability. Errors excluded, never silently scored as AI success. Plain/layout use a common metadata header task; bulk extraction differs in row formatting. Focused splits tasks; hybrid also retrieves sections and preserves parser facts.",
+  "rows": [
+    {
+      "id": "ubc-stat302",
+      "variant": "baseline",
+      "sha256": "efc1087f498e1a0ead2433493d51268b5257ef815ca0f5d45fa72742236ffef9",
+      "tasks": 0,
+      "milliseconds": 0,
+      "pages": 5,
+      "courseCodeCorrect": false,
+      "extracted": 0,
+      "expected": 5,
+      "truePositives": 0,
+      "fields": [
+        {
+          "label": "Quizzes",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "WebWork",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Homework assignments",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Midterm",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            5
+          ],
+          "start": "10:30",
+          "end": "12:00",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 0,
+      "flagged": 0,
+      "missingFields": 0
+    },
+    {
+      "id": "ubc-stat302",
+      "variant": "hybrid",
+      "sha256": "efc1087f498e1a0ead2433493d51268b5257ef815ca0f5d45fa72742236ffef9",
+      "tasks": 8,
+      "milliseconds": 18584,
+      "pages": 5,
+      "courseCodeCorrect": false,
+      "extracted": 4,
+      "expected": 5,
+      "truePositives": 4,
+      "fields": [
+        {
+          "label": "Quizzes",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "WebWork",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Homework assignments",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Midterm",
+          "found": false,
+          "dateCorrect": false,
+          "weightCorrect": false,
+          "expectedDate": null,
+          "expectedWeight": null
+        },
+        {
+          "label": "Final exam",
+          "found": true,
+          "dateCorrect": true,
+          "weightCorrect": true,
+          "date": null,
+          "expectedDate": null,
+          "weight": null,
+          "expectedWeight": null
+        }
+      ],
+      "falsePositives": [],
+      "recurrences": [
+        {
+          "kind": "lecture",
+          "days": [
+            1,
+            5
+          ],
+          "start": "10:30",
+          "end": "12:00",
+          "found": true
+        }
+      ],
+      "officeExpected": 2,
+      "officeFound": 0,
+      "flagged": 4,
+      "missingFields": 8
+    }
+  ]
+}

@@ -1,0 +1,297 @@
+{
+  "evaluatedAt": "2026-12-01T02:12:42.488Z",
+  "scenarios": 9,
+  "successful": 9,
+  "turns": 37,
+  "method": "Development acceptance dialogues; success requires the final domain result and protected history, not merely a clarification reply.",
+  "rows": [
+    {
+      "name": "ambiguous meeting, correction, cancellation and undo",
+      "success": true,
+      "turns": [
+        {
+          "text": "My meeting's cancelled",
+          "reply": "Which commitment? 1. Meeting with Rob (2026-10-20T14:00:00-04:00); 2. Meeting with Pat (2026-10-20T16:00:00-04:00)",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "the first one",
+          "reply": "I selected \"Meeting with Rob\" on 2026-10-20T14:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "Nah, the other one",
+          "reply": "I selected \"Meeting with Pat\" on 2026-10-20T16:00:00-04:00. Cancel this commitment?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "cancel it",
+          "tool": "remove_commitment",
+          "reply": "Okay, let’s work with your decision.\n\nCancelled \"Meeting with Pat\" on 2026-10-20. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "decision": "execute"
+        },
+        {
+          "text": "undo",
+          "tool": "undo",
+          "reply": "Undid the edit. Your study history is preserved. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 270 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion.",
+          "mutated": true,
+          "decision": "execute"
+        }
+      ]
+    },
+    {
+      "name": "party slots, short hour and corrected date",
+      "success": true,
+      "turns": [
+        {
+          "text": "I have a party Friday",
+          "reply": "Which day and start time?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "Eight",
+          "reply": "Starting at 20:00. What time does it end?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "Actually Saturday",
+          "reply": "Starting at 20:00. What time does it end?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "until ten",
+          "tool": "addCommitment",
+          "reply": "Add commitment: Party: 2026-10-24T20:00:00-04:00–2026-10-24T22:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 270 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "decision": "execute"
+        }
+      ]
+    },
+    {
+      "name": "goal investigation, engine-backed weekend alternative and approvals",
+      "success": true,
+      "turns": [
+        {
+          "text": "This five hours a week thing isn't working",
+          "reply": "We can explore why five hours a week feels challenging for Calculus II.\n\nCalculus II: your saved goal is 300 min/week toward 85%. What is making the plan difficult: the total workload, the days, or the session length? We can consider fewer hours, weekends, or shorter sessions. I have not changed your goal.",
+          "mutated": false,
+          "decision": "suggest"
+        },
+        {
+          "text": "During the week",
+          "reply": "We can explore options to manage your Calculus II study time better.\n\nCalculus II: 274 minutes cannot fit across the remaining term with this alternative. Midterm is due 2026-10-23, before the next weekend; weekend-only study provides no preparation before that deadline. Your saved weekend windows are Saturday 14:00–20:00, Sunday 14:00–20:00. We can move this course to weekends while preserving other courses' study days, or try shorter weekday sessions. Which would you prefer?",
+          "mutated": false,
+          "decision": "suggest"
+        },
+        {
+          "text": "Weekends sound good",
+          "tool": "updateAcademicGoal",
+          "reply": "Let’s make this manageable.\n\nCalculus II: 274 minutes cannot fit across the remaining term with this alternative. Midterm is due 2026-10-23, before the next weekend; weekend-only study provides no preparation before that deadline. Set this course to weekend study while preserving its grade and weekly-minute targets. Other courses' study days and shared availability are unchanged. I prepared a major schedule change: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; plus 283 more changes. 274 minutes could not fit in your availability. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "decision": "execute"
+        },
+        {
+          "text": "yes",
+          "tool": "approve_schedule_change",
+          "reply": "I updated your calendar: Calculus II \"Practice and review\" is removed; Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; plus 283 more changes. 274 minutes could not fit in your availability. Motion's calendar now shows the new plan.",
+          "mutated": true
+        }
+      ]
+    },
+    {
+      "name": "course form interrupted, resumed and restored after restart",
+      "success": true,
+      "turns": [
+        {
+          "text": "Add a course named \"Sociology\" code SOC101",
+          "reply": "What color should it use? Give a hex color, such as #3366cc.",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "Show my progress",
+          "tool": "get_progress",
+          "reply": "You have logged 180 minutes across 4 completed sessions, with 420 planned minutes remaining and a 79% average grade.",
+          "mutated": false,
+          "decision": "read"
+        },
+        {
+          "text": "resume",
+          "reply": "What color should it use? Give a hex color, such as #3366cc.",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "#3366cc",
+          "reply": "How difficult is it, from 1 to 5?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "3",
+          "reply": "How confident do you feel, from 1 to 5?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "4",
+          "reply": "What percentage are you aiming for?",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "86 percent",
+          "tool": "saveCourse",
+          "reply": "Save course: Sociology (SOC101), target 86%, difficulty 3/5, confidence 4/5, color #3366cc. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 341 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "decision": "execute"
+        }
+      ]
+    },
+    {
+      "name": "partial and missed check-in, approval and refreshed briefing",
+      "success": true,
+      "turns": [
+        {
+          "text": "Evening check-in",
+          "reply": "We can discuss how Calculus II went and plan the rest of your study session.\n\nYou had 45 minutes of Calculus II, 45 minutes of Data Structures, 45 minutes of Cognitive Psychology, 45 minutes of Mechanics planned today. How did Calculus II go?",
+          "mutated": false,
+          "decision": "read"
+        },
+        {
+          "text": "Only 20 minutes",
+          "reply": "Okay, 20 minutes for Calculus II. Did you complete your Data Structures session?",
+          "mutated": false,
+          "decision": "read"
+        },
+        {
+          "text": "I missed it",
+          "reply": "Got it, I'll mark Data Structures as missed. Did you complete your Cognitive Psychology session?",
+          "mutated": false,
+          "decision": "read"
+        },
+        {
+          "text": "skip the rest",
+          "tool": "submit_check_in",
+          "reply": "Here is what I will save for your evening check-in: Study logs — Calculus II: 20 min completed; Data Structures: missed. Confirm to save and re-plan your schedule?",
+          "mutated": false,
+          "decision": "confirm"
+        },
+        {
+          "text": "yes",
+          "tool": "submit_check_in",
+          "reply": "Saved your evening check-in (2 session reports). I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 272 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion.",
+          "mutated": true
+        },
+        {
+          "text": "yes",
+          "tool": "approve_schedule_change",
+          "reply": "I updated your calendar: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 272 more changes. Motion's calendar now shows the new plan.",
+          "mutated": true
+        },
+        {
+          "text": "Morning briefing",
+          "tool": "get_daily_briefing",
+          "reply": "Let’s make this manageable.\n\nGood morning, Alex. For 2026-10-19, you have 315 minutes planned and 20 minutes logged today: Data Structures (45 min, flexible), Calculus II (45 min, flexible), Cognitive Psychology (45 min, 16:00), Mechanics (45 min, 17:00), Calculus II (25 min, 19:00), Mechanics (20 min, 19:30), Calculus II (45 min, 22:00), Data Structures (45 min, 23:00). Start with Calculus II. Top priorities: Calculus II (low confidence (2/5), 72% vs 85% goal, Midterm due 2026-10-23 (30%)); Mechanics (75% vs 82% goal, Midterm due 2026-10-26 (30%)). Upcoming deadlines: Calculus II Midterm on 2026-10-23 (30%), Data Structures Midterm on 2026-10-24 (30%), Cognitive Psychology Midterm on 2026-10-25 (30%). Upcoming commitments: Research seminar (2026-10-20 12:00–13:00), Meeting with Rob (2026-10-20 14:00–15:00), Meeting with Pat (2026-10-20 16:00–17:00). Alex, you have 315 minutes planned and 20 minutes logged today. Cognitive Psychology: 45 min at 16:00; Mechanics: 45 min at 17:00; Calculus II: 25 min at 15:00; Calculus II: 45 min at 18:00; Data Structures: 45 min at 19:00; Data Structures: 45 min flexible; Calculus II: 45 min flexible; Mechanics: 20 min at 15:30 Priority courses: Calculus II (confidence 2/5, difficulty 4/5, grade 72% toward a 85% goal); Mechanics (confidence 3/5, difficulty 5/5, grade 75% toward a 82% goal); Data Structures (confidence 4/5, difficulty 4/5, grade 86% toward a 90% goal). Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: Midterm (MATH 201) due 2026-10-23; Midterm (CS 210) due 2026-10-24; Midterm (PSY 101) due 2026-10-25; Midterm (PHYS 110) due 2026-10-26. Outstanding catch-up: 70 min; 70 min currently scheduled. Past unreported work: 0 min; report its actual result before recovery. ",
+          "mutated": false,
+          "decision": "read"
+        }
+      ]
+    },
+    {
+      "name": "compound academic and availability edits with undo",
+      "success": true,
+      "turns": [
+        {
+          "text": "I got 65 on my calculus midterm and I can't study Wednesday",
+          "reply": "I can help you review your schedule changes.\n\nRecord grade: Midterm: 65%. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 270 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion.\n\nDo you mean Campus café shift on 2026-10-21T17:00:00-04:00? You can say undo.",
+          "mutated": true,
+          "decision": "execute"
+        },
+        {
+          "text": "undo",
+          "tool": "undo",
+          "reply": "Undid the edit. Your study history is preserved. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 270 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion.",
+          "mutated": true,
+          "decision": "execute"
+        }
+      ]
+    },
+    {
+      "name": "correct an unexecuted deadline change",
+      "success": true,
+      "turns": [
+        {
+          "text": "Change my calculus midterm deadline to November 21, 2026",
+          "reply": "Save assessment: Calculus II: Midterm, due 2026-11-21, worth 30%, 2026-10-23T10:00:00-04:00–2026-10-23T12:00:00-04:00. Confirm to save this change.",
+          "mutated": false,
+          "decision": "confirm"
+        },
+        {
+          "text": "Actually make that November 22, 2026",
+          "tool": "service_action",
+          "reply": "Save assessment: Calculus II: Midterm, due 2026-11-22, worth 30%, 2026-11-22T10:00:00-05:00–2026-11-22T12:00:00-05:00. Confirm to save this change.",
+          "mutated": false,
+          "decision": "confirm"
+        },
+        {
+          "text": "yes",
+          "tool": "saveAssessment",
+          "reply": "Save assessment: Calculus II: Midterm, due 2026-11-22, worth 30%, 2026-11-22T10:00:00-05:00–2026-11-22T12:00:00-05:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 268 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true
+        }
+      ]
+    },
+    {
+      "name": "ambiguous hypothetical retains simulation semantics",
+      "success": true,
+      "turns": [
+        {
+          "text": "What if I cancelled my meeting?",
+          "reply": "Let’s make this manageable.\n\nWhich commitment should I simulate changing? 1. Meeting with Rob (2026-10-20T14:00:00-04:00); 2. Meeting with Pat (2026-10-20T16:00:00-04:00). Nothing has been saved.",
+          "mutated": false,
+          "decision": "simulate"
+        },
+        {
+          "text": "Rob",
+          "tool": "simulateScheduleChanges",
+          "reply": "Simulation only; nothing saved. Removing Meeting with Rob on 2026-10-20: 272 session changes; 0 minutes could not fit.",
+          "mutated": false,
+          "decision": "read"
+        }
+      ]
+    },
+    {
+      "name": "missing destination and same-time reference",
+      "success": true,
+      "turns": [
+        {
+          "text": "Move my meeting with Rob",
+          "reply": "What day or time should \"Meeting with Rob\" move to? I will retain its 60-minute duration.",
+          "mutated": false,
+          "decision": "clarify"
+        },
+        {
+          "text": "next week, same time",
+          "tool": "editCommitment",
+          "reply": "We can review the significant schedule changes you've proposed together.\n\nUpdate commitment: Meeting with Rob: 2026-10-26T14:00:00-04:00–2026-10-26T15:00:00-04:00. I prepared a major schedule change: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Nothing moves until you approve it. Say \"approve the schedule change\" or review the suggestion beside the calendar in Motion. You can say undo.",
+          "mutated": true,
+          "decision": "execute"
+        },
+        {
+          "text": "yes",
+          "tool": "approve_schedule_change",
+          "reply": "I updated your calendar: Calculus II \"Prepare for assessment\" is removed; Data Structures \"Prepare for assessment\" is removed; Cognitive Psychology \"Prepare for assessment\" is removed; plus 269 more changes. Motion's calendar now shows the new plan.",
+          "mutated": true
+        }
+      ]
+    }
+  ]
+}
