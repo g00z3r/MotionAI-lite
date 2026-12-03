@@ -179,7 +179,6 @@ export function VoiceExperience({
   const [attachment,setAttachment]=useState<{filename:string;base64:string}|undefined>();
   const [status, setStatus] = useState('Ready');
   const [level, setLevel] = useState(0);
-  const [editorOpen, setEditorOpen] = useState(false);
   const [responseOpen, setResponseOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
@@ -187,7 +186,7 @@ export function VoiceExperience({
   const [memory] = useState<{ id: string; history: ChatTurn[]; response?: VoiceCommandResult | null }>(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(memoryKey) || 'null');
-      if (saved?.id && Array.isArray(saved.history)) return saved;
+      if (saved?.id && Array.isArray(saved.history)) return {...saved,response:saved.clockKey===context.clock?.key?saved.response:null};
     } catch {}
     return { id: crypto.randomUUID(), history: [] };
   });
@@ -204,7 +203,9 @@ export function VoiceExperience({
   const autoDay = useRef('');
   const previousSchedule = useRef(JSON.stringify(context.sessions));
   const conversationBottom = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const conversationId = useRef(memory.id);
+  const lastClock = useRef(context.clock?.key);
   const recognition = useRef<Recognition | null>(null);
   const detach = useRef<(() => void) | null>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -257,9 +258,9 @@ export function VoiceExperience({
     if (startingRef.current || recognition.current || processingRef.current) return;
     endRecording();
     setText('');
-    setEditorOpen(true);
+    setResponseOpen(true);
     const Constructor = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
-    if (!Constructor) { setStatus('Speech unavailable - type above'); return; }
+    if (!Constructor) { setStatus('Speech unavailable. Type your message below.'); return; }
     const attempt = ++epoch.current;
     startingRef.current = true;
     setStarting(true);
@@ -358,7 +359,7 @@ export function VoiceExperience({
       const finalResult = result as VoiceCommandResult;
       setHistory(prev => {
         const cleaned = tool === 'approve_schedule_change'
-          ? prev.filter(t => !(t.card?.kind === 'proposal' && t.card.status === 'pending'))
+          ? prev.map(t => t.card?.kind === 'proposal' && t.card.status === 'pending' ? {role:t.role,text:t.text} : t)
           : prev;
         return [...cleaned.slice(-39), { role: 'assistant', text: finalResult.reply, ...(finalResult.card ? { card: finalResult.card } : {}) }];
       });
@@ -378,8 +379,15 @@ export function VoiceExperience({
   }
 
   useEffect(() => {
-    try { sessionStorage.setItem(memoryKey, JSON.stringify({ id: conversationId.current, history, response })); } catch {}
+    try { sessionStorage.setItem(memoryKey, JSON.stringify({ id: conversationId.current, history, response, clockKey:lastClock.current })); } catch {}
   }, [history, response, memoryKey]);
+
+  useEffect(() => {
+    if (lastClock.current===context.clock?.key) return;
+    lastClock.current=context.clock?.key;
+    importSource.current=null;
+    setResponse(null);
+  }, [context.clock?.key]);
 
   function received(result: VoiceCommandResult) {
     setSpeaking(true);
@@ -421,10 +429,9 @@ export function VoiceExperience({
     if (processing || busy || !sessionRequest || seenRequest.current === sessionRequest.id) return;
     seenRequest.current = sessionRequest.id;
     setResponseOpen(true);
-    if (sessionRequest.kind === 'reopen') { setEditorOpen(true); return; }
+    if (sessionRequest.kind === 'reopen') return;
     if (sessionRequest.kind === 'evening') {
       ending.current = true;
-      setEditorOpen(true);
       void submit("Let's do my evening check-in.");
     } else {
       void submit('Morning briefing');
@@ -432,6 +439,7 @@ export function VoiceExperience({
   }, [sessionRequest, processing, busy]);
 
   useEffect(() => {
+    if (context.clock?.mode === 'simulation') return;
     const key = `motion-briefing:${context.profile.id}:${context.semester.id}:${context.today}`;
     if (autoDay.current === key) return;
     autoDay.current = key;
@@ -473,39 +481,15 @@ export function VoiceExperience({
 
   return (
     <>
-      <section hidden={!editorOpen} className="voice-window voice-transcript" aria-label="Transcript editor">
-        <div className="voice-window-heading">
-          <strong>Your words</strong>
-          <button className="voice-close" aria-label="Close transcript editor" onClick={() => { endRecording(); setEditorOpen(false); }}>×</button>
-        </div>
-        <textarea
-          aria-label="Command transcript"
-          placeholder='Try "Morning briefing", "I&apos;m caught up with calculus", or "I wanna party tonight"'
-          value={text}
-          onChange={e => { if (listening || starting) endRecording(); setText(e.target.value); }}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !pending && !listening && !starting && text.trim()) { e.preventDefault(); void submit(); } }}
-        />
-        <div className="voice-editor-actions">
-          <label>Attach file <input type="file" disabled={pending} onChange={async e=>{
-            const file=e.target.files?.[0];if(!file)return;
-            if(file.size>10*1024*1024){setError('Choose a file smaller than 10 MB.');return;}
-            const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
-            setAttachment({filename:file.name,base64:btoa(binary)});if(!text.trim())setText(file.name.toLowerCase().endsWith('.pdf')?'Review this academic document':'Save this document');
-          }}/></label>
-          {attachment&&<small>{attachment.filename} <button type="button" onClick={()=>setAttachment(undefined)}>Remove attachment</button></small>}
-          <button disabled={pending || listening || starting || !text.trim()} onClick={() => void submit()}>Send</button>
-        </div>
-      </section>
-
       <CompanionDock
         state={companionState}
         open={responseOpen}
         onToggle={() => setResponseOpen(prev => !prev)}
         bubble={
-          <section hidden={!responseOpen} className={`companion-bubble${editorOpen ? ' with-transcript' : ''}`} role="region" aria-label="Mr. Motion response" aria-busy={processing}>
+          <section hidden={!responseOpen} className="companion-bubble" role="region" aria-label="Mr. Motion chat" aria-busy={processing}>
             <div className="voice-window-heading">
               <strong>Mr. Motion</strong>
-              <button className="voice-close" aria-label="Close AI response" onClick={() => setResponseOpen(false)}>×</button>
+              <button className="voice-close" aria-label="Close chat" onClick={() => { endRecording(); setResponseOpen(false); }}>×</button>
             </div>
 
           {reminder && (
@@ -540,11 +524,7 @@ export function VoiceExperience({
           )}
 
           <div className="voice-response-content" aria-live="polite">
-            {processing ? (
-              <div className="voice-loading"><span /><span /><span />{rescheduling?<p role="status">Adapting your schedule...</p>:<LocalAIProgress document={!!attachment}/>}</div>
-            ) : error ? (
-              <p className="voice-error" role="alert">{error}</p>
-            ) : history.length > 0 ? (
+            {history.length > 0 ? (
               history.slice(-8).map((turn, i) => (
                 <div key={i} className={`chat-turn ${turn.role}`}>
                   <p className={turn.role === 'user' ? 'voice-user-turn' : 'voice-reply'}>{turn.text}</p>
@@ -554,8 +534,8 @@ export function VoiceExperience({
             ) : (
               <p className="voice-reply">{response?.reply || 'Ask me anything about your schedule.'}</p>
             )}
-            <div ref={conversationBottom} />
-          </div>
+            {processing && <div className="voice-loading"><span /><span /><span />{rescheduling?<p role="status">Adapting your schedule...</p>:<LocalAIProgress document={!!attachment}/>}</div>}
+            {error && <p className="voice-error" role="alert">{error}</p>}
           {processing&&!rescheduling&&inferenceRequest.current&&<button className="text-button" onClick={()=>inferenceRequest.current?.abort()}>Stop waiting</button>}
           {!processing&&!!response?.data?.intelligence&&<small className="quiet" role="status">{(response.data.intelligence as {used?:boolean;fallback?:boolean}).fallback?'Local AI fallback · deterministic assistant':(response.data.intelligence as {used?:boolean}).used?response?.tool==='conversation'?'Local conversation · no planner changes':'Local AI · checked application results':''}</small>}
 
@@ -566,10 +546,8 @@ export function VoiceExperience({
               </button>
               <button
                 className="secondary"
-                onClick={() => {
-                  setResponse(null);
-                  setHistory(prev => [...prev.slice(-39), { role: 'assistant', text: 'Cancelled. Nothing was changed.' }]);
-                }}
+                disabled={pending}
+                onClick={() => void submit('Never mind')}
               >
                 Cancel
               </button>
@@ -588,21 +566,34 @@ export function VoiceExperience({
               </button>
               <button
                 className="secondary"
-                onClick={() => {
-                  setResponse(prev => (prev ? { ...prev, schedule: undefined } : null));
-                  setHistory(prev => [...prev.slice(-39), { role: 'assistant', text: 'Left unchanged for now. You can approve it anytime from the sidebar.' }]);
-                }}
+                disabled={pending}
+                onClick={() => void submit('Never mind')}
               >
                 Keep current
               </button>
             </div>
           )}
 
-          <div className="companion-compose">
-            <button className="text-button" onClick={() => setEditorOpen(true)}>Reply</button>
-            <button className="text-button" disabled={pending} onClick={() => void submit('Morning briefing')}>Briefing</button>
-            <button className="text-button" disabled={pending} onClick={() => void submit("I'm done studying for today.")}>Check-in</button>
+            <div ref={conversationBottom} />
           </div>
+          <form className="companion-compose" onSubmit={e=>{e.preventDefault();void submit();}}>
+            <textarea ref={composer} aria-label="Message Mr. Motion" placeholder="Message Mr. Motion" rows={2} value={text}
+              onChange={e=>{if(listening||starting)endRecording();setText(e.target.value);}}
+              onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!pending&&!listening&&!starting)void submit();}}}/>
+            <div className="chat-compose-actions">
+              <label>Attach file <input type="file" aria-label="Attach file" disabled={pending} onChange={async e=>{
+                const file=e.target.files?.[0];if(!file)return;
+                e.target.value='';
+                if(file.size>10*1024*1024){setError('Choose a file smaller than 10 MB.');return;}
+                const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
+                setAttachment({filename:file.name,base64:btoa(binary)});if(!text.trim())setText(file.name.toLowerCase().endsWith('.pdf')?'Review this academic document':'Save this document');
+              }}/></label>
+              <button type="button" className="text-button" disabled={pending} onClick={()=>listening||starting?endRecording():void start()}>{listening||starting?'Stop mic':'Mic'}</button>
+              <button disabled={pending||listening||starting||!text.trim()}>Send</button>
+            </div>
+            {attachment&&<small>{attachment.filename} <button type="button" onClick={()=>setAttachment(undefined)}>Remove attachment</button></small>}
+            {(listening||starting||status!=='Ready'&&status!=='Stopped')&&<small role="status">{status}</small>}
+          </form>
           </section>
         }
       />
@@ -619,7 +610,7 @@ export function VoiceExperience({
           <button disabled={processing} onClick={() => (listening || starting ? endRecording() : void start())}>
             {listening || starting ? 'Stop Recording' : 'Start Recording'}
           </button>
-          <button className="text-button" aria-label="Open transcript editor" onClick={() => setEditorOpen(true)}>Type</button>
+          <button className="text-button" onClick={() => { endRecording(); onClose(); setResponseOpen(true); requestAnimationFrame(()=>composer.current?.focus()); }}>Open chat</button>
         </div>
       </section>
     </>

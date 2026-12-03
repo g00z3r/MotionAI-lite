@@ -1,4 +1,18 @@
 import type { StudentContext, StudySession } from '../../shared/types';
+import { localParts } from '../../shared/calendarTime';
+import { randomUUID } from 'node:crypto';
+
+export function emptyProfile(now: number, timezone: string): StudentContext {
+  const today = localParts(now, timezone).date;
+  const end = new Date(Date.parse(`${today}T00:00Z`) + 120 * 86400000).toISOString().slice(0, 10);
+  return {
+    semester: { id: randomUUID(), label: 'My semester', start: today, end },
+    profile: { id: randomUUID(), name: 'Student', timezone, semesterStart: today, semesterEnd: end, preferredSessionMinutes: 45, studyPreference: 'afternoon' },
+    revision: 0, today, documents: [], courses: [], assessments: [], goals: [], availability: [],
+    commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], academicVersion: 1,
+    academicActivities: [], academicExceptions: [], syllabusImports: []
+  };
+}
 export const DEMO_MIDTERM_TIMES: Record<string, { dueDate: string; start: string; end: string }> = {
   'midterm-calculus': { dueDate: '2026-10-23', start: '2026-10-23T10:00:00-04:00', end: '2026-10-23T12:00:00-04:00' },
   'midterm-cs': { dueDate: '2026-10-24', start: '2026-10-24T13:00:00-04:00', end: '2026-10-24T15:00:00-04:00' },

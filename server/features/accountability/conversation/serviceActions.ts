@@ -6,6 +6,7 @@ import { ServiceError } from '../../../core/errors';
 import { capabilities } from './capabilities';
 import { describeProposal } from './resolution';
 import { say, buildProposalCard } from './responses';
+import { localParts } from '../../../../shared/calendarTime';
 const allowed = new Set(Object.values(capabilities).map(c => c.service));
 export function describeChange(service: string, a: Record<string, unknown>, ctx: StudentContext): string {
     const course = ctx.courses.find(c => c.id === a.courseId);
@@ -38,8 +39,12 @@ export function describeChange(service: string, a: Record<string, unknown>, ctx:
             startTime: string;
             endTime: string;
         }[]).map(w => `${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][w.weekday - 1]} ${w.startTime}–${w.endTime}`).join('; ') || 'no study windows';
-    if (service === 'addCommitment' || service === 'editCommitment')
-        return `${a.title}: ${a.start}–${a.end}`;
+    if (service === 'addCommitment' || service === 'editCommitment') {
+        const start=localParts(Date.parse(String(a.start)),ctx.profile.timezone);
+        const end=localParts(Date.parse(String(a.end)),ctx.profile.timezone);
+        const time=(m:number)=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+        return `${a.title}, ${start.date} ${time(start.minutes)}–${end.date===start.date?'':`${end.date} `}${time(end.minutes)}`;
+    }
     if (service === 'generateSemesterPlan')
         return `${a.start}–${a.end}`;
     if(service==='logStudySession'){
@@ -51,7 +56,12 @@ export function describeChange(service: string, a: Record<string, unknown>, ctx:
         const activity=a.activity as Record<string,unknown>, schedule=activity.schedule as Record<string,unknown>|undefined;
         return `${activity.title} (${activity.kind}) for ${ctx.courses.find(c=>c.id===activity.courseId)?.name||'the selected course'}; ${activity.optional?'optional':'mandatory'}, ${activity.confirmed?'confirmed':'unconfirmed'}${schedule?`; ${schedule.startDate}–${schedule.endDate}, ${(schedule.weekdays as number[]).map(d=>['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][d-1]).join(', ')}, ${schedule.startTime}–${schedule.endTime}`:'; timing unknown'}`;
     }
-    if(service==='editAcademicActivity')return `${ctx.academicActivities?.find(x=>x.id===a.id)?.title||'Academic activity'}; ${a.scope} from ${a.date}; changes ${JSON.stringify(a.patch)}`;
+    if(service==='editAcademicActivity') {
+        const title=ctx.academicActivities?.find(x=>x.id===a.id)?.title||'Academic activity';
+        const patch=a.patch as {cancelled?:boolean};
+        if (a.scope==='one' && patch.cancelled!==undefined) return `${title} on ${a.date} ${patch.cancelled?'cancelled':'restored'}`;
+        return `${title}; ${a.scope} from ${a.date}; changes ${JSON.stringify(a.patch)}`;
+    }
     return typeof a.reason === 'string' ? a.reason : '';
 }
 export async function runServiceAction(services: ApplicationServices, service: string, args: Record<string, unknown>): Promise<AssistantResponse> {

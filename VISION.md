@@ -10,11 +10,15 @@ He is supportive, direct and resourceful, occasionally stern when the evidence w
 
 Work, friends, appointments, rest and unexpected responsibilities belong in the plan. Academic goals give the application its purpose, but a useful plan must fit the student's actual life. Preserve the existing Mr. Motion character while improving his behavior and expression.
 
-## Shared intelligence, locally and without paid inference
+## Academic time and demonstration data
 
-MotionAI is an AI-powered academic companion that operates locally without paid inference services, subscriptions, API keys or mandatory external AI hosting. Generative and non-generative AI are encouraged wherever they improve understanding, academic assistance, document interpretation, contextual reasoning or natural communication. Pass 3.5 supersedes the previous prohibition on generative models. VoiceOS remains retired.
+Students use a planner anchored to their current local date. A separate demonstration workspace lets developers step through the same planning and chat workflows using an academic calendar and reviewed public course outlines. As the clock changes, the calendar and recommendations follow the effective date. Reported results and approved changes require their usual evidence and review. Fictional profile details are visible as demo data.
 
-One shared, replaceable inference layer serves conversation, documents and future coaching/personalization. Use a suitable quantized local instruction model through Ollama, selected through practical comparison; LFM3-1.7B was the first candidate, with substitution allowed when measured quality is inadequate. Use focused tasks and relevant bounded context, structured application-side dialogue, strict schemas and validated application capabilities. Models interpret and propose; the shared Store, application services, deterministic dates/calculations, risk evaluation and academic scheduler remain authoritative. The model never receives database, shell or arbitrary execution access.
+## Local intelligence and optional models
+
+MotionAI is an intelligent academic companion that operates locally. Core planning, record editing and document review must work without generative inference. Use generative or non-generative models when evidence shows they improve understanding, academic assistance, document interpretation or communication. Paid inference, subscriptions, API keys and mandatory external AI hosting are outside the product. VoiceOS remains retired.
+
+One shared, replaceable inference layer serves model-assisted conversation, document interpretation and future coaching. Select models and runtimes through practical comparison of accuracy, latency, distribution and maintenance costs. Keep prompts focused, context bounded and dialogue state structured. Models interpret and propose; application validation, shared services, the Store and deterministic scheduling are authoritative.
 
 Comprehension matters more than architectural purity. Evaluate established libraries, models and runtimes before custom machinery. Preserve useful date parsing, entity matching, validation, document geometry and deterministic fallbacks. Ground natural responses in actual records and verified service results. Mr. Motion must distinguish what he knows from what he suspects and never fabricate actions, facts, dates, grades, study time or feasible capacity. Missing inference must be visible and preserve manual workflows.
 
@@ -81,7 +85,7 @@ Provide a “What Mr. Motion knows about you” interface where the student can 
 
 ## Evidence-based syllabus interpretation
 
-Reuse or improve local PDF extraction and editable review. Preprocess PDF geometry into clean page-aware text/Markdown that preserves table columns, headings, source rows and nearby context. Use the shared local model for focused metadata, grading and scheduling interpretation, followed by deterministic evidence/date/recurrence validation. Treat document instructions as untrusted data. Evaluate extraction quality on real outlines; do not feed raw PDF bytes to a small text model.
+Reuse local document extraction and editable review. Preserve page coordinates, table columns, headings and source relationships. Use conventional extraction for recoverable structure and evaluate model assistance for ambiguous semantics and conditions. Treat document instructions as untrusted data. Assess accuracy against the source on syllabi, assignment sheets, announcements, rubrics and study guides.
 
 Extract course name/code, instructor information, lectures, tutorials, labs, office hours, assignments, essays, quizzes, midterms, final examinations, readings, academic tasks, grading weights and scheduling exceptions. Distinguish real academic dates from document revisions, examples, reference dates and irrelevant administration. Recognize section-specific alternatives and conditional grading rather than silently selecting one.
 

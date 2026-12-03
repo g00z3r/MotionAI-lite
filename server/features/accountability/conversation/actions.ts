@@ -7,6 +7,7 @@ import { adapt,addDays,codeOf,courseName,dayWindows,describeProposal,editAvailab
 export { ToolError } from './errors';
 import { ToolError } from './errors';
 import { scheduleIntent } from '../../../core/validation';
+import { localParts } from '../../../../shared/calendarTime';
 
 export type ToolPayload = Record<string, unknown>;
 export interface ToolDefinition { name: string; title: string; description: string; readOnly: boolean; inputSchema: z.ZodRawShape; run: (args: unknown) => Promise<ToolPayload> }
@@ -17,7 +18,7 @@ function defineTool<S extends z.ZodRawShape>(def: { name: string; title: string;
 
 export * from './resolution';
 // ---------- tools ----------
-const DATE_NOTE = 'Dates are relative to the planner\'s simulated today (see planner_overview), not the real calendar date.';
+const DATE_NOTE = 'Resolve relative dates from the planner date and student timezone.';
 const courseArg = z.string().min(1).max(100).describe('Course name, code or nickname as the student said it, e.g. "calc", "Calculus II", "MATH 201", "physics".');
 
 export function createTools(services: ApplicationServices): ToolDefinition[] {
@@ -57,7 +58,7 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
       async handler() {
         const ctx = await services.getStudentContext({});
         const courses = ctx.courses.map(c => ({ id: c.id, code: c.code, name: c.name, currentGrade: c.currentGrade, targetGrade: c.targetGrade, confidence: c.confidence, difficulty: c.difficulty, weeklyGoalMinutes: ctx.goals.find(g => g.courseId === c.id)?.weeklyMinutes ?? null, studyDays:ctx.goals.find(g=>g.courseId===c.id)?.studyWeekdays?.map(d=>WEEKDAYS[d-1]) }));
-        const pending = ctx.proposals.filter(p => p.status === 'pending' && p.sourceRevision === ctx.revision).map(p => describeProposal(ctx, p));
+        const pending = ctx.proposals.filter(p => p.status === 'pending' && p.sourceRevision === ctx.revision && p.clockKey === ctx.clock?.key).map(p => describeProposal(ctx, p));
         const today = ctx.sessions.filter(s => s.date === ctx.today);
         const average = courses.length ? Math.round(courses.reduce((n, c) => n + c.currentGrade, 0) / courses.length) : 0;
         return {
@@ -85,21 +86,26 @@ export function createTools(services: ApplicationServices): ToolDefinition[] {
         const deadlines = schedule.assessments.map(a => ({ course: courseName(ctx, a.courseId), title: a.title, dueDate: a.dueDate, weightPercent: a.weightPercent }));
         return {
           start: from, end: to, sessions, deadlines, commitments: schedule.commitments.map(c => ({ title: c.title, start: c.start, end: c.end })),
+          classes: schedule.activities?.filter(a=>a.confirmed&&!a.optional).map(a=>{
+            const format = (value:string) => new Intl.DateTimeFormat('en-CA',{timeZone:ctx.profile.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
+            return {courseId:a.courseId,kind:a.kind,title:a.title,date:localParts(Date.parse(a.start),ctx.profile.timezone).date,time:`${format(a.start)}–${format(a.end)}`};
+          }) || [],
           
         };
       }
     }),
     defineTool({
-      name: 'get_daily_briefing', title: 'Daily briefing', readOnly: true, inputSchema: {},
+      name: 'get_daily_briefing', title: 'Daily briefing', readOnly: true, inputSchema: {date:z.string().optional()},
       description: 'Read today\'s Motion morning briefing: what to study today, upcoming deadlines, top course priorities and why, unfinished or missed work from earlier days, upcoming commitments, and recommended study allocations. Use when the user asks for their morning briefing, what to study today, what to prioritize, or their plan for today.',
-      async handler() {
+      async handler({date}) {
         const ctx = await services.getStudentContext({});
-        const briefing = await services.getDailyBriefing({ date: ctx.today });
-        const details = buildMorningBriefing(ctx, ctx.today);
-        const sessions = ctx.sessions.filter(s => s.date === ctx.today).map(s => sessionView(ctx, s));
+        const day = resolveDate(ctx, date);
+        const briefing = await services.getDailyBriefing({ date: day });
+        const details = buildMorningBriefing(ctx, day);
+        const sessions = ctx.sessions.filter(s => s.date === day).map(s => sessionView(ctx, s));
         return {
           briefing,
-          today: ctx.today,
+          today: day,
           priorities: details.priorities,
           upcomingAssessments: details.upcomingAssessments,
           unfinishedWork: details.unfinishedWork,

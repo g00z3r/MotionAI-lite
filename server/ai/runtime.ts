@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { inferenceOptions, selectedModel } from './profiles';
 import models from '../../shared/localModels.json';
+import { recordTurnInference, trace } from './trace';
 
 const requestScope = new AsyncLocalStorage<AbortSignal>();
 export function withInferenceSignal<T>(signal: AbortSignal, work: () => Promise<T>) { return requestScope.run(signal, work); }
@@ -74,14 +75,17 @@ export class OllamaInference implements Inference {
       }
       for(let attempt=0;attempt<(schema?2:1);attempt++){
         aiStatus.requests++;
-        const response=await fetch(`${endpoint}/api/chat`,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        const payload={
           model,stream:false,...(profile.thinking?{think:task.thinking??false}:{}),keep_alive:'5m',...(jsonSchema?(toolFormat?{tools:[{type:'function',function:{name:'interpret',description:'Return a typed interpretation. This function does not execute actions.',parameters:jsonSchema}}]}:{format:jsonSchema}):{}),
           options:{...inferenceOptions(model,!schema),num_predict:maxTokens},
           messages:[{role:'system',content:system+(attempt?'\nThe previous response failed validation. Use exact schema types and enum values.':'')},...messages],
-        })});
+        };
+        trace('inference.request', {task:task.name, attempt, ...payload});
+        const response=await fetch(`${endpoint}/api/chat`,{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
         if(!response.ok)throw new InferenceError(response.status===404?`Model ${model} is missing. Run npm run setup:ai.`:`Local runtime returned HTTP ${response.status}.`);
         const envelope=await boundedJSON(response);
         const measurement:InferenceMeasurement={task:task.name,model,queueMs:Math.round(queueMs),totalMs:Math.round(performance.now()-started),loadMs:(envelope.load_duration||0)/1e6,promptMs:(envelope.prompt_eval_duration||0)/1e6,generationMs:(envelope.eval_duration||0)/1e6,promptTokens:envelope.prompt_eval_count||0,outputTokens:envelope.eval_count||0,attempt,success:false};
+        trace('inference.response', {message:envelope.message, stop:envelope.done_reason, measurement});
         inferenceMeasurements.push(measurement);if(inferenceMeasurements.length>300)inferenceMeasurements.shift();
         if(envelope.done_reason==='length'||!toolFormat&&envelope.message?.tool_calls?.length)throw new InferenceError('Inference was incomplete or returned unexpected tools.');
         try{
@@ -91,8 +95,9 @@ export class OllamaInference implements Inference {
           if(!toolFormat&&(typeof content!=='string'||!content.trim()))throw new Error('Empty model response.');
           const result=schema?schema.parse(toolFormat?calls[0].function.arguments:JSON.parse(content)):content.trim() as T;
           measurement.success=true;Object.assign(aiStatus,{state:'ready',model,detail:'',lastMs:Math.round(performance.now()-started)});
+          trace('inference.parsed', {task:task.name, result});
           return result;
-        }catch{if(!schema||attempt)throw new InferenceError(`Invalid ${schema?'structured output':'response'} for ${task.name}.`);}
+        }catch(error){trace('inference.validation', {task:task.name, attempt, error});if(!schema||attempt)throw new InferenceError(`Invalid ${schema?'structured output':'response'} for ${task.name}.`);}
       }
       throw new InferenceError('No structured output.');
     }catch(error){
@@ -104,9 +109,19 @@ export class OllamaInference implements Inference {
   }
 }
 let inference:Inference=new OllamaInference();
-export const intelligence={generate:<T>(task:InferenceTask<T>)=>inference.generate(task),converse:(task:ConversationTask)=>{
-  if(!inference.converse)throw new InferenceError('Conversation inference is unavailable.');return inference.converse(task);
-}};
+export const intelligence={
+  async generate<T>(task:InferenceTask<T>) {
+    const result=await inference.generate(task);
+    recordTurnInference();
+    return result;
+  },
+  async converse(task:ConversationTask) {
+    if(!inference.converse)throw new InferenceError('Conversation inference is unavailable.');
+    const result=await inference.converse(task);
+    recordTurnInference();
+    return result;
+  }
+};
 export function useTestInference(value:Inference){
   if(!process.env.NODE_TEST_CONTEXT)throw new Error('Test runner only.');inference=value;return()=>{inference=new OllamaInference();};
 }

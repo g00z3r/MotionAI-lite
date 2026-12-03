@@ -1,8 +1,17 @@
 import type { ApplicationServices, ServiceInput, ServiceName, ServiceOutput } from '../shared/services';
+import type { AcademicTime } from '../shared/types';
 let activeSemester = "";
-export function setActiveSemester(id:string){activeSemester=id;}
+let activeClock = '';
+export function setActiveSemester(id:string, clock?:string){activeSemester=id;if(clock!==undefined)activeClock=clock;}
+const headers = () => ({ 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}), ...(activeClock ? {'X-Academic-Clock':activeClock}: {}) });
+export async function setAcademicClock(input: {mode:'real'} | {mode:'simulation';date?:string;time?:string}): Promise<AcademicTime> {
+  const response = await fetch('/api/dev/clock', {method:'POST', headers:headers(), body:JSON.stringify(input)});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message || response.statusText);
+  return result.data;
+}
 export async function callService<K extends ServiceName>(name: K, input: ServiceInput<K>, signal?:AbortSignal): Promise<ServiceOutput<K>> {
-  const response = await fetch(`/api/services/${name}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+  const response = await fetch(`/api/services/${name}`, { method: 'POST', signal, headers: headers(), body: JSON.stringify(input) });
   const result = await response.json();
   if (!response.ok) throw new Error(`${result.error?.code || 'REQUEST_FAILED'}: ${result.error?.message || response.statusText}`);
   return result.data;
@@ -37,7 +46,7 @@ export interface VoiceCommandResult {
   card?: VoiceAssistantCard;
 }
 export async function sendVoiceCommand(input: { text: string; requestId?:string; attachment?:{filename:string;base64:string}; sessionId?: string } | { confirm: { tool: string; args: Record<string, unknown> }; sessionId?: string }, signal?:AbortSignal): Promise<VoiceCommandResult> {
-  const response = await fetch('/api/voice/command', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+  const response = await fetch('/api/voice/command', { method: 'POST', signal, headers: headers(), body: JSON.stringify(input) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || response.statusText);
   return result.data;

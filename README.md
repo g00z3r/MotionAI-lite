@@ -10,15 +10,14 @@ Use Node 22.12+ (verified on 22.23.4):
 
 ```sh
 npm ci
-npm run setup:ai
 npm run dev
 ```
 
-Open [the planner](http://127.0.0.1:5173). The API listens on localhost:3001. After initial setup, `npm run dev` checks/starts the local runtime and launches API plus Vite with one command. No AI credentials, account, paid inference, MCP server or voice integration is needed. Stop the app with Ctrl+C; Ollama releases an idle model after five minutes.
+Open [the planner](http://127.0.0.1:5173). The API listens on localhost:3001. Planning, editing, supported assistant operations and text PDF review are available as soon as the app starts. Stop the app with Ctrl+C.
 
-`setup:ai` uses the official Windows WinGet package when Ollama is missing, starts a loopback-only server with cloud disabled when needed, downloads `qwen2.5:7b` (Q4_K_M, about 4.7 GB) and verifies real structured inference. LFM3 1.7B was tested first; Qwen2.5 was selected after stronger practical action/document results. Initial downloads require internet; subsequent inference stays local. On macOS/Linux install the official Ollama runtime before the same setup command. If installation needs OS approval, use the normal installer/permission flow. See [Pass 3.5 results](docs/PASS35_RESULTS.md) for exact installed versions, measurements and model licensing.
+Run `npm run setup:ai` if you want open-ended conversation and optional model-assisted interpretation and PDF extraction. Setup can install Ollama via Windows WinGet, starts a loopback-only server when needed, downloads the configured model (default `qwen3.5:2b`), and verifies structured inference. Initial downloads require internet. On macOS/Linux install Ollama before running the same command. Once set up, `npm run dev` can start the local runtime. Set `MOTION_AI=off` to skip it. See [Pass 3.7 checkpoint](docs/PASS37_CHECKPOINT.md) for model and runtime evidence.
 
-If inference fails, manual forms, deterministic syllabus review and the prior assistant remain usable. Review and conversation show AI/fallback status. Optional `npm run setup:nlp` prepares the older MiniLM fallback encoder; it is not needed for the primary local model.
+If inference fails, manual forms, deterministic syllabus review and supported assistant operations remain usable. Review and conversation report when they used model assistance.
 
 ```sh
 npm run build
@@ -29,18 +28,24 @@ npm start
 
 `npm start` serves the built frontend and API at [localhost:3001](http://127.0.0.1:3001). The optional Windows helper `scripts/start-local.ps1` starts API and Vite, checks ports and records its processes for restart.
 
-Optional settings are `PORT`, `DB_PATH`, `UPLOAD_DIR`, `NLP_MODEL_CACHE`, `MOTION_AI_MODEL`, `MOTION_AI_URL`, `MOTION_AI=off` and `MOTION_AI_RESPONSES=off`. Runtime URL must be HTTP loopback; cloud model names are rejected. `setup:ai`/`dev` load `.env` when present. Direct `npm start` uses shell variables (or `node --env-file=.env --import tsx server/index.ts`) and expects the local runtime already available. Vite proxies to port 3001; update that proxy if changing the API port.
+Optional settings include `PORT`, `DB_PATH`, `UPLOAD_DIR`, `NLP_MODEL_CACHE`, `MOTION_AI_MODEL`, `MOTION_AI_URL` and `MOTION_AI=off`. Use an HTTP loopback origin for local inference. `setup:ai` and `dev` load `.env` when present. Direct `npm start` uses shell variables or `node --env-file=.env --import tsx server/index.ts`. Vite proxies to the configured API port.
+
+Set `MOTION_AI_TRACE=1` during local development to append assistant turn diagnostics to ignored `data/motion-ai-trace.jsonl`. `MOTION_AI_TRACE_PATH` can select a different local file. Traces can contain student text and document excerpts. Use isolated test data and keep traces local. The trace is off by default and disabled in production mode.
 
 ## Data and manual verification
 
-Local records live in ignored `data/db.json`, documents in `data/uploads`. Run one API writer per database; use separate DB_PATH and UPLOAD_DIR for another process. Pass 3 adds academic schema version 1 to each existing v2 term: activities, teaching exceptions and import receipts. This additive migration preserves existing records and advances revision once to invalidate stale reviews. Back up the database and uploads together before opening a real workspace; recovery instructions are in the Pass 3 report.
+The ordinary launch uses the real clock in the profile's timezone. A fresh profile in ignored `data/profile/db.json` starts with an empty planner and keeps documents in `data/profile/uploads`. Set `MOTION_PROFILE_TIMEZONE` to choose an IANA timezone when creating the profile. To reopen an older local profile, point `DB_PATH` and `UPLOAD_DIR` at its existing database and uploads. Keep one API writer per database. The previous October example database is preserved as `data/db.json` on the development PC, with a copy under `data/backups/pass38-original-demo`.
 
-The seed uses October 19, 2026 in America/Toronto as the simulated planner date. Relative requests use that date, not the computer clock. New semesters start on their start date.
+### McMaster Fall 2026 demo
+
+On the prepared development PC, run `npm run dev:demo`. The demo starts September 1, 2026 at 9:00 a.m. in America/Toronto and loads five reviewed McMaster syllabuses. Classes begin September 8. The simulation toolbar can set the date and time, switch to the real profile, and resume the stored simulated time. The demo database, uploads, and clock settings live under ignored `data/fall-2026-demo`.
+
+Stop the demo API before running `npm run setup:demo -- --reset`. The command backs up the existing demo database and clock, then recreates the profile from the local source PDFs and reviewed drafts under `data/fall-2026-sources`. The backup still references its original immutable uploads. Source downloads, an extraction command, and the course selection notes are in the [Pass 3.8 checkpoint](docs/PASS38_CHECKPOINT.md). On a fresh checkout the local PDFs and reviewed drafts need to be restored from that cache or reviewed again.
 
 - Open the calendar and switch Daily/Weekly/Monthly views. Courses and Settings retain manual academic entry, preferences and availability. Semester creation/selection and document management remain available.
 - Open Mr. Motion and type “What's my schedule tomorrow?” or “Give me my daily briefing.” Speech transcription enters the same pipeline where browser SpeechRecognition is available; browser support and vendor speech services vary. Typing always works.
 - Try “I have work tomorrow from 2 pm to 6 pm.” A clear reversible commitment saves directly and appears in the shared calendar; say “undo” to reverse the recent edit. Review and approve the separate major schedule proposal.
-- Try “I missed calculus today” (review the immutable report), or “I got 70 percent on my calculus midterm” (direct reversible grade edit). Review the resulting adaptation. Use Check-in for the existing multi-turn evening report. Completed/past sessions and logs remain protected.
+- Try “I’m done studying for today” for a multi-turn check-in. Answer questions and approve a reviewed major change from the same chat. Completed and past sessions remain protected.
 - Import a text PDF from Import syllabus or attach one to Mr. Motion with “Review this syllabus.” Review extracted course information, assessments, source evidence, classes and optional opportunities. Unknown dates/weights may remain blank as incomplete academic facts. Select tutorial sections and explicitly confirm protected classes. Review differences before updating an existing course. Generate or approve the separate schedule proposal. Image-only/scanned PDFs need OCR; OCR and DOCX import are not supported.
 
 A confirmed import saves reviewed academic records and document metadata in one Store transaction. The PDF blob is immutable; a failed transaction removes its new blob. Identical source bytes reuse the saved import even after restart. Revised sources compare normalized assessment titles and retain grades/history; changed confirmed facts require explicit replacement approval. Ambiguous matches still require manual review. Re-extract/refresh a stale review rather than silently applying it.
@@ -66,7 +71,7 @@ npm run eval:nlp
 npm run eval:local
 ```
 
-`npm run setup:nlp` downloads the optional non-generative MiniLM q8 fallback encoder once (about 23.7 MB) and verifies its asset hashes. That fallback lazily loads local assets when Ollama is disabled/unavailable; it does not run a competing semantic model during healthy local AI inference. Remote encoder loading is disabled. Missing/mismatched encoder assets use conservative lexical handling; `/api/health.nlp` reports its state. Primary semantic understanding uses the Ollama setup above. Student text and documents stay on the local inference path.
+`npm run setup:nlp` downloads the optional non-generative MiniLM q8 fallback encoder once (about 23.7 MB) and verifies its asset hashes. The fallback loads verified local assets when needed. Without those assets, the assistant still uses lexical matching, date parsing and application dialogue. `/api/health.nlp` reports encoder status.
 
 ```sh
 npm run eval:brain

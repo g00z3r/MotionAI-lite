@@ -18,7 +18,7 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  const receipt=state.syllabusImports?.find(r=>r.key===input.importKey);
  if(receipt)return {...receipt,assessments:0,activities:0,reused:true};
  if(input.semesterId!==state.semester.id)throw new ServiceError('SEMESTER_CHANGED','This review belongs to another semester.');
- if(input.sourceRevision!==state.revision)throw new ServiceError('STALE_REVIEW','The planner changed since extraction. Refresh the review and inspect differences before confirming.');
+ if(input.sourceRevision!==state.revision || input.clockKey!==state.clock?.key)throw new ServiceError('STALE_REVIEW','The planner or effective date changed since extraction. Refresh the review and inspect differences before confirming.');
  const draft=input.draft;
  if(!draft.courseName||!draft.courseCode)throw new ServiceError('INVALID_INPUT','Enter the reviewed course name and code.');
  let course=input.courseId?requireRecord(state.courses.find(c=>c.id===input.courseId),'Course'):undefined;

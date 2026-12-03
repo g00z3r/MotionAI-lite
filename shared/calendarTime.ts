@@ -15,3 +15,7 @@ export function instant(date: string, minutes: number, zone: string) {
   }
   throw new Error('Time falls in a daylight-saving clock gap.');
 }
+
+export function overlapsLocalDates(start: string, end: string, first: string, last: string, zone: string) {
+  return localParts(Date.parse(start),zone).date <= last && localParts(Date.parse(end)-1,zone).date >= first;
+}

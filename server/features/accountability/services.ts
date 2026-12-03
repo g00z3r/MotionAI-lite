@@ -89,7 +89,7 @@ export function buildMorningBriefing(state: StudentContext, date: string): Brief
     .sort((a, b) => a.start.localeCompare(b.start))
     .map(c => ({ title: c.title, start: c.start, end: c.end }));
 
-  const pendingProposals = state.proposals.filter(p => p.status === 'pending' && p.sourceRevision === state.revision && p.changes.length > 0).length;
+  const pendingProposals = state.proposals.filter(p => p.status === 'pending' && p.sourceRevision === state.revision && p.clockKey === state.clock?.key && p.changes.length > 0).length;
 
   const firstName = state.profile.name.split(' ')[0] || 'There';
   const parts: string[] = [];
@@ -144,7 +144,7 @@ export function accountabilityServices(store: Store): Pick<ApplicationServices, 
   return {
     logStudySession: input => store.mutate(state => recordStudy(state, input)),
     submitCheckIn: input => store.mutate(state => {
-      if (input.date !== state.today) throw new ServiceError('INVALID_DATE', 'Check in for the simulated current date.');
+      if (input.date !== state.today) throw new ServiceError('INVALID_DATE', 'Check in for the current planner date.');
       if (new Set(input.reports.map(r => r.sessionId)).size !== input.reports.length) throw new ServiceError('DUPLICATE_REPORT', 'Report each session once.');
       input.reports.forEach(report => recordStudy(state, report));
       for (const [id, value] of Object.entries(input.confidence)) requireRecord(state.courses.find(c => c.id === id), 'Course').confidence = value;

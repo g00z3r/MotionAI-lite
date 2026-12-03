@@ -15,11 +15,29 @@ import { capabilities } from './capabilities';
 import { academicDialogue, importSummary } from './academicDialogue';
 import { interpretTurn, aiAction, type AITurn } from './intelligence';
 import { aiStatus, checkInferenceCancellation } from '../../../ai/runtime';
-import { converse } from './conversation';
+import { converse, conversationalControl } from './conversation';
 import { academicAnswer, needsAcademicFacts } from './academicAnswer';
+import { resolveRemoval } from './removal';
+import { plannerRead } from './interpret';
+import { declaresCommitment } from './entities';
+import { trace, turnInferenceCount, withTurnTrace } from '../../../ai/trace';
 const queues = new Map<string, Promise<unknown>>();
+const readTopics: Record<string,string> = {getSchedule:'get_schedule', getAcademicProgress:'get_progress', getDailyBriefing:'get_daily_briefing'};
+
+function hasReadTopic(turn: AITurn, text: string) {
+    const expected = readTopics[turn.service];
+    if (!expected || expected === plannerRead(text)) return true;
+    trace('override', {service:turn.service, reason:'No matching read topic'});
+    return false;
+}
+
 export async function handleVoiceCommand(rawServices: ApplicationServices, rawInput: VoiceCommandInput): Promise<AssistantResponse> {
+    return withTurnTrace(() => processTurn(rawServices, rawInput));
+}
+
+async function processTurn(rawServices: ApplicationServices, rawInput: VoiceCommandInput): Promise<AssistantResponse> {
     let input = voiceCommandInput.parse(rawInput);
+    trace('input', 'text' in input ? {text:input.text, attachment:!!input.attachment} : {confirm:input.confirm});
     const key = input.sessionId || input.conversationId || 'default';
     if (!queues.has(key) && queues.size >= 100)
         throw new ServiceError('BUSY', 'Too many active conversations. Try again shortly.');
@@ -27,18 +45,24 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
     const operation = previous.catch(() => undefined).then(async (): Promise<AssistantResponse> => {
         const ctx = await rawServices.getStudentContext({});
         const services = Object.fromEntries(Object.entries(rawServices).map(([name, fn]) => [name, (value: unknown) => {
-                const parsed = schemas[name as ServiceName].parse(value);
-                return fn(parsed as never);
+                const noisy = ['getStudentContext', 'getConversation', 'saveConversation'].includes(name);
+                try {
+                    const parsed = schemas[name as ServiceName].parse(value);
+                    if (!noisy) trace('service.invoke', {name, args:name === 'undoAcademicEdit' ? undefined : parsed});
+                    return fn(parsed as never);
+                } catch (error) {
+                    trace('service.validation', {name, error});
+                    throw error;
+                }
             }])) as unknown as ApplicationServices;
         const session = getSession(key, ctx.semester.id);
         const saved = await services.getConversation({ id: key });
-        if (saved && saved.semesterId === ctx.semester.id)
+        for (const field of Object.keys(session)) delete (session as unknown as Record<string, unknown>)[field];
+        if (saved && saved.semesterId === ctx.semester.id && saved.clockKey === ctx.clock?.key) {
             Object.assign(session, saved);
-        // Never carry confirmation or entity context across a semester switch.
-        if (!saved || saved.semesterId !== ctx.semester.id) {
-            for (const field of Object.keys(session))
-                delete (session as unknown as Record<string, unknown>)[field];
-            Object.assign(session, { semesterId: ctx.semester.id, messages: [] });
+        } else {
+            Object.assign(session, { semesterId: ctx.semester.id, clockKey: ctx.clock?.key, messages: [],
+                ...(saved?.semesterId === ctx.semester.id ? {receipts: saved.receipts} : {}) });
         }
         session.touched = Date.now();
         if (input.semesterId && input.semesterId !== ctx.semester.id)
@@ -49,6 +73,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
         if (receipt) {
             if (receipt.hash !== requestHash)
                 throw new ServiceError('CONFLICT', 'That request ID was already used for different input.');
+            trace('receipt', {tool:receipt.response.tool, reply:receipt.response.reply});
             return receipt.response;
         }
         if (requestId) {
@@ -59,10 +84,20 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
         let text = 'text' in input ? input.text : '';
         let aiTurn: AITurn | undefined, inferenceFailure: string | undefined;
         const originalText = text;
-        if ('text' in input && !input.attachment) {
+        const combined = /;|\band then\b|\b(?:and|but)\s+(?:I\b|my\b|add\b|set\b|record\b|show\b|change\b|cancel\b|update\b|create\b|move\b|open\b)/i.test(text);
+        const originalMeaning = 'text' in input ? await understand(text, ctx, false) : undefined;
+        const control = originalMeaning && !combined && 'text' in input && !input.attachment
+            ? conversationalControl(text) || resolveRemoval(text, ctx, originalMeaning, session) : null;
+        const explicitPlannerRead = originalMeaning?.question && (
+            !!plannerRead(text) && /\b(?:my|today|tomorrow|yesterday|next|this week)\b/i.test(text) ||
+            /\b(?:syllabus|outline|rubric)\b/i.test(text) && /\b(?:say|according to)\b/i.test(text));
+        const localRoute = !combined && (explicitPlannerRead || originalMeaning?.actionAuthorized && declaresCommitment(text));
+        trace('context', {revision:ctx.revision, recent:session.messages.slice(-4), draft:session.task?.kind, selection:session.selection, pending:session.pending?.action.tool});
+        if ('text' in input && !input.attachment && !control && !localRoute) {
             try {
-                aiTurn = await interpretTurn(text, ctx, session);
-                const guard = await understand(originalText, ctx);
+                const guard = originalMeaning!;
+                aiTurn = await interpretTurn(text, ctx, session, guard);
+                trace('interpretation', {turn:aiTurn, guard});
                 if (guard.negative) aiTurn.mode = 'deny';
                 if (guard.uncertain) aiTurn.mode = 'uncertain';
                 if (guard.hypothetical) aiTurn.mode = 'hypothetical';
@@ -75,7 +110,11 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                 if (aiTurn.followup === 'other') text = 'the other one';
                 if (aiTurn.followup === 'undo' && aiTurn.mode==='request') text = 'undo';
                 if (aiTurn.followup === 'resume' && aiTurn.mode==='request') text = 'resume';
-            } catch (error) { inferenceFailure = error instanceof Error ? error.message : 'Inference failed'; }
+            } catch (error) { inferenceFailure = error instanceof Error ? error.message : 'Inference failed'; trace('fallback', {reason:inferenceFailure}); }
+        }
+        if (control) {
+            trace('control', {reply:control.reply, pending:control.pendingAction?.args});
+            session.selection = undefined;
         }
         session.reviewRequested = /^review before saving:\s*/i.test(text);
         text = text.replace(/^review before saving:\s*/i, '');
@@ -107,6 +146,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
             session.suspended = undefined;
             session.studyMove = undefined;
             session.pendingMove = undefined;
+            session.classCancellation = undefined;
             session.reviewedProposal = undefined;
             text = abandoned[1] || 'cancel';
         }
@@ -169,7 +209,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
             else if (confirmed)
                 result = await executeVoiceCommand(services, input);
             else {
-                const meaning = await understand(text, ctx);
+                const meaning = aiTurn && text === originalText ? originalMeaning! : await understand(text, ctx);
                 if (aiTurn) {
                     meaning.source = aiTurn.source==='control'?'dialogue-control':'local-llm';
                     meaning.negative = aiTurn.mode === 'deny';
@@ -181,7 +221,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                 }
                 const compound = aiTurn ? aiTurn.clauses.length > 1 : /;|\b(?:and then|(?:and|but)\s+(?:I\b|my\b|add|set|record|show|change|cancel|update|create|move))\b/i.test(text);
                 const activeLegacyDialogue = session.simulation || session.academicCreate || session.academicSuggestion || session.academicEdit || session.syllabusReview || session.task || session.selection || session.goalDialogue || session.personalTime || session.checkIn && !session.checkInPaused || session.studyMove || session.pendingMove || session.awaitingBehindCourse || session.awaitingFinishMinutes;
-                let intelligentResult: AssistantResponse | null = null;
+                let intelligentResult = control;
                 if (aiTurn?.service === 'conversation' && !compound) {
                     try { intelligentResult = await converse(originalText, ctx, session); }
                     catch (error) { inferenceFailure = error instanceof Error ? error.message : 'Conversation unavailable'; intelligentResult = say('Local conversation is unavailable right now. You can still use the planner controls or try again shortly.'); }
@@ -189,7 +229,8 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                 if (!intelligentResult && aiTurn?.mode === 'read' && !activeLegacyDialogue && needsAcademicFacts(aiTurn.service,originalText,ctx)) {
                     try { intelligentResult = await academicAnswer(services, originalText, ctx); } catch (error) { inferenceFailure = error instanceof Error ? error.message : 'Explanation unavailable'; }
                 }
-                if (!intelligentResult && aiTurn && !activeLegacyDialogue && !compound && !aiTurn.clauses.length && !['undo', 'abandon', 'reject'].includes(aiTurn.followup)) {
+                const supportedRead = !aiTurn || hasReadTopic(aiTurn, originalText);
+                if (!intelligentResult && aiTurn && supportedRead && !activeLegacyDialogue && !compound && !aiTurn.clauses.length && !['undo', 'abandon', 'reject'].includes(aiTurn.followup)) {
                     try { intelligentResult = await aiAction(services, originalText, aiTurn, ctx, session); }
                     catch (error) {
                         inferenceFailure = error instanceof Error ? error.message : 'Action interpretation failed';
@@ -245,17 +286,18 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                             const partMeaning = parts.length === 1 ? meaning : await understand(part, current);
                             const activeDialogue = session.academicCreate || session.academicSuggestion || session.academicEdit || session.syllabusReview || session.task || session.selection || session.goalDialogue || session.personalTime || session.checkIn && !session.checkInPaused || session.studyMove || session.pendingMove || session.awaitingBehindCourse || session.awaitingFinishMinutes || /^(?:undo\b|resume\b|continue\b|back to\b)/i.test(part);
                             const effectWord = /\b(?:cancel|delete|remove|move|save|record|apply|add)\b/i.test(part);
-                            const unlicensed = !partMeaning.actionAuthorized && !partMeaning.dissatisfied && !partMeaning.question && (!activeDialogue || effectWord) && (['cancel', 'add', 'move', 'grade', 'goal', 'course', 'assessment', 'semester', 'profile', 'document', 'availability', 'study', 'plan'].includes(partMeaning.intent) || effectWord);
+                            const unlicensed = !partMeaning.actionAuthorized && !partMeaning.dissatisfied && !partMeaning.question && effectWord;
                             const activeLegacy = !session.task && (session.checkIn && !session.checkInPaused || session.personalTime || session.awaitingFinishMinutes || session.awaitingBehindCourse) && !/\b(?:what|show|briefing|progress|calendar)\b/i.test(part);
-                            let directPart: AssistantResponse | null = null;
-                            if (aiTurn && parts.length > 1 && !activeDialogue) {
+                            let directPart = parts.length > 1 ? conversationalControl(part) || resolveRemoval(part, current, partMeaning, session) : null;
+                            if (!directPart && aiTurn && parts.length > 1 && !activeDialogue) {
                                 try {
                                     const interpreted = await interpretTurn(part, current, session);
                                     partMeaning.negative ||= interpreted.mode === 'deny'; partMeaning.uncertain ||= interpreted.mode === 'uncertain'; partMeaning.hypothetical ||= interpreted.mode === 'hypothetical';
                                     if (partMeaning.negative) interpreted.mode='deny';
                                     else if (partMeaning.uncertain) interpreted.mode='uncertain';
                                     else if (partMeaning.hypothetical) interpreted.mode='hypothetical';
-                                    directPart = interpreted.service === 'conversation' ? await converse(part,current,session) : await aiAction(services, part, interpreted, current, session);
+                                    if (hasReadTopic(interpreted, part))
+                                        directPart = interpreted.service === 'conversation' ? await converse(part,current,session) : await aiAction(services, part, interpreted, current, session);
                                 } catch(error) { if ((await services.getStudentContext({})).revision !== current.revision) throw error; }
                             }
                             result = directPart || (partMeaning.negative || partMeaning.uncertain ? say(`I left that part unchanged${partMeaning.uncertain ? ' because its details are uncertain' : ''}.`) : partMeaning.hypothetical ? (await simulate(services, part, current, session, partMeaning))! : unlicensed ? say('Are you asking me to change the planner, or discussing a possibility? I have not saved anything.') :
@@ -268,6 +310,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                                 session.lastVacatedSlot = { start: removed[0].start, end: removed[0].end };
                             replies.push(result.reply);
                             mutated ||= result.mutated;
+                            trace('step', {text:part, tool:result.tool, before:current.revision, after:updated.revision, mutated:result.mutated});
                             completedSteps.push({ text: part, tool: result.tool, mutated: result.mutated, reply: result.reply });
                             if (result.pendingAction || session.task || session.selection || session.personalTime || session.checkIn || session.studyMove || session.pendingMove) {
                                 session.agenda = parts.slice(i + 1);
@@ -288,7 +331,8 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
                 }
                 result.data = { ...result.data, understanding: { ...meaning, decision: result.pendingAction ? 'confirm' : meaning.hypothetical ? 'simulate' : result.mutated ? 'execute' : session.goalDialogue ? 'suggest' : session.task || session.selection || session.pendingMove || session.studyMove ? 'clarify' : 'read', tone: meaning.dissatisfied ? 'concerned' : 'neutral' } };
             }
-            result.data = { ...result.data, intelligence: { used: !!aiTurn&&aiTurn.source!=='control', model: aiTurn&&aiTurn.source!=='control' ? aiStatus.model : undefined, interpretedService: aiTurn?.service, disposition: aiTurn?.mode, fallback: !!inferenceFailure, detail: inferenceFailure } };
+            const calls = turnInferenceCount();
+            result.data = { ...result.data, intelligence: { used: calls > 0, calls, model: calls ? aiStatus.model : undefined, interpretedService: aiTurn?.service, disposition: aiTurn?.mode, fallback: !!inferenceFailure, detail: inferenceFailure } };
             if (result.pendingAction)
                 session.pending = { action: structuredClone(result.pendingAction), revision: (await services.getStudentContext({})).revision, expires: Date.now() + 10 * 60000 };
             if (result.schedule?.needsApproval)
@@ -299,7 +343,7 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
             if (after.semester.id !== ctx.semester.id) {
                 for (const field of Object.keys(session))
                     delete (session as unknown as Record<string, unknown>)[field];
-                Object.assign(session, { semesterId: after.semester.id, messages: [] });
+                Object.assign(session, { semesterId: after.semester.id, clockKey: after.clock?.key, messages: [] });
             }
             if (result.mutated && result.tool !== 'undo' && after.semester.id === ctx.semester.id && !['log_study', 'submit_check_in', 'evening_check_in', 'logStudySession', 'approve_schedule_change', 'applyScheduleChanges', 'confirmSyllabus'].includes(result.tool || '') && ['profile', 'courses', 'assessments', 'goals', 'availability', 'commitments', 'documents', 'academicActivities', 'academicExceptions'].some(k => JSON.stringify(ctx[k as keyof typeof ctx]) !== JSON.stringify(after[k as keyof typeof after]))) {
                 session.undo = { before: ctx, after, expires: Date.now() + 10 * 60000 };
@@ -324,9 +368,11 @@ export async function handleVoiceCommand(rawServices: ApplicationServices, rawIn
             if (requestId)
                 rememberReceipt(session, requestId, requestHash, result);
             await services.saveConversation({ id: key, state: session as unknown as Record<string, unknown> });
+            trace('result', {tool:result.tool, before:ctx.revision, after:after.revision, mutated:result.mutated, reply:result.reply});
             return result;
         }
         catch (e) {
+            trace('turn.error', e);
             const current = await services.getStudentContext({});
             if (current.revision !== ctx.revision) {
                 const partial = say(`${completedSteps.filter(s => s.mutated).map(s => s.reply).join('\n')}\nSome changes were saved, but the request did not finish: ${e instanceof Error ? e.message : 'Action failed'}. Review the current planner before retrying the remaining work.`, { mutated: true, data: { partial: true, steps: completedSteps } });

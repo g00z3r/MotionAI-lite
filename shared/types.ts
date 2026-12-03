@@ -17,9 +17,10 @@ export interface DailyBriefing { id: ID; date: LocalDate; text: string; plannedM
 export interface ScheduleChange { id: ID; sessionId: ID; before: StudySession | null; after: StudySession | null; reason: string }
 export interface ScheduleIntent { excludeDates?: LocalDate[]; excludeCourseDates?: {courseId: ID; date: LocalDate}[]; moves?:{sessionId:ID;start:Timestamp;end:Timestamp}[] }
 export type SimulationEdit = {kind:'removeCommitment';id:ID} | {kind:'editCommitment';id:ID;title:string;start:Timestamp;end:Timestamp} | {kind:'availability';availability:Availability[]} | {kind:'goalDays';goalId:ID;days:number[]};
-export interface ScheduleChangeProposal { id: ID; sourceRevision: number; reason: string; intent?: ScheduleIntent; changes: ScheduleChange[]; severity: 'minor' | 'major'; status: 'pending' | 'applied'; unscheduledMinutes: number }
-export interface AcademicProgress { completedMinutes: number; plannedMinutes: number; completedSessions: number; averageGrade: number }
-export interface StudentContext extends WorkspaceContext { revision: number; today: LocalDate; profile: StudentProfile; courses: Course[]; assessments: Assessment[]; goals: AcademicGoal[]; availability: Availability[]; commitments: Commitment[]; sessions: StudySession[]; logs: StudyLog[]; checkIns: DailyCheckIn[]; proposals: ScheduleChangeProposal[] }
+export interface AcademicTime { mode: 'real' | 'simulation'; instant: Timestamp; zone: string; key: string; adjustable: boolean }
+export interface ScheduleChangeProposal { id: ID; sourceRevision: number; clockKey?: string; reason: string; intent?: ScheduleIntent; changes: ScheduleChange[]; severity: 'minor' | 'major'; status: 'pending' | 'applied'; unscheduledMinutes: number }
+export interface AcademicProgress { completedMinutes: number; plannedMinutes: number; completedSessions: number; averageGrade: number; gradedCourses?:number }
+export interface StudentContext extends WorkspaceContext { revision: number; today: LocalDate; clock?: AcademicTime; profile: StudentProfile; courses: Course[]; assessments: Assessment[]; goals: AcademicGoal[]; availability: Availability[]; commitments: Commitment[]; sessions: StudySession[]; logs: StudyLog[]; checkIns: DailyCheckIn[]; proposals: ScheduleChangeProposal[] }
 export interface Schedule { sessions: StudySession[]; commitments: Commitment[]; assessments: Assessment[]; activities?: AcademicOccurrence[] }
 export interface StudyReport { sessionId: ID; actualMinutes: number; status: 'completed' | 'missed'; confidence?: number }
 export interface CheckInInput { date: LocalDate; confidence: Record<ID, number>; note: string; reports: StudyReport[] }
@@ -37,9 +38,9 @@ export interface DraftActivity extends Omit<AcademicActivity,'id'|'courseId'> { 
 export interface AcademicDocumentFact { kind: 'requirement'|'rubric'|'reading'|'policy'|'choice'|'cancellation'|'opportunity'; text:string; evidence:SourceEvidence[]; include?:boolean }
 export interface SyllabusDraft { knowledge?:AcademicDocumentFact[]; courseName: string | null; courseCode: string | null; details?:CourseDetails; assessments: DraftAssessment[]; activities?:DraftActivity[]; exceptions?:Omit<AcademicException,'id'|'courseId'>[]; warnings: string[] }
 // Preview only. Legacy assessments contains complete rows; draft retains incomplete rows for review.
-export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft; importKey?:string; sourceRevision?:number; semesterId?:string; extraction?:{pages:number;rows:number;tables:number;milliseconds:number;ai?:{used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number;partial?:boolean}} }
-export interface Semester { id: string; label: string; start: LocalDate; end: LocalDate }
-export interface CourseDocument { knowledge?:AcademicDocumentFact[]; id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp }
+export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft; importKey?:string; sourceRevision?:number; semesterId?:string; clockKey?:string; extraction?:{pages:number;rows:number;tables:number;milliseconds:number;ai?:{used:boolean;tasks:number;cached?:boolean;detail?:string;milliseconds?:number;partial?:boolean}} }
+export interface Semester { id: string; label: string; start: LocalDate; end: LocalDate; sessional?: { teachingEnd: LocalDate; examsStart: LocalDate; sourceUrl: string } }
+export interface CourseDocument { knowledge?:AcademicDocumentFact[]; id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp; provenance?: {sourceUrl:string;term:string;courseCode:string;sha256:string;format:'source-pdf'|'official-html-print';review:'source-checked'} }
 export interface WorkspaceContext { semester: Semester; documents: CourseDocument[] }
 export interface StudentContext { academicActivities?:AcademicActivity[]; academicExceptions?:AcademicException[]; syllabusImports?:{key:string;courseId:ID;documentId:ID}[]; academicVersion?:1 }
-export interface ConfirmSyllabusInput { importKey:string; sourceRevision:number; semesterId:ID; courseId?:ID; filename:string;pdfBase64:string;draft:SyllabusDraft }
+export interface ConfirmSyllabusInput { importKey:string; sourceRevision:number; semesterId:ID; clockKey?:string; courseId?:ID; filename:string;pdfBase64:string;draft:SyllabusDraft }

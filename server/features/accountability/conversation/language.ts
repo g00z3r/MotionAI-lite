@@ -1,6 +1,6 @@
 import nlp from 'compromise';
 import { fuzzy } from 'fast-fuzzy';
-import { parse } from 'chrono-node';
+import { datesMentioned } from './resolution';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -92,12 +92,12 @@ export interface Meaning {
     actionAuthorized: boolean;
     question: boolean;
 }
-export async function understand(text: string, ctx: StudentContext): Promise<Meaning> {
+export async function understand(text: string, ctx: StudentContext, useEncoder = true): Promise<Meaning> {
     text = normalizeTypos(text.replace(/[‘’]/g, "'"));
     const doc = nlp(text);
     const expanded=nlp(text);expanded.contractions().expand();
     const grammaticalText=expanded.text();
-    const model = await load();
+    const model = useEncoder ? await load() : null;
     let scores: {
         intent: string;
         score: number;
@@ -132,14 +132,14 @@ export async function understand(text: string, ctx: StudentContext): Promise<Mea
     const deniedAction = effect.test(negativeRoots) || /\bdo\b/i.test(negativeRoots) && effect.test(allRoots);
     const caughtUp = /\b(?:caught up|ahead of schedule|finished early)\b/i.test(text) && !effect.test(allRoots);
     const deniedDesire = !caughtUp && /\b(?:want|need|intend|mean|going|plan|suppose|think|believe|ask|expect|allow|permit|agree|authorize)\b/i.test(negativeRoots);
-    const question = /^(?:what|which|where|when|how|who|did|do i|is|are|was|were|has|have i|can i|could i)\b/i.test(text) || /\b(?:tell|show|know|check|ask|see|find out|remember)\b.{0,30}\b(?:if|whether|when|what|who|why)\b/i.test(text);
+    const question = /^(?:(?:hi|hello|hey)[, ]+|according to [^,]+,\s*)?(?:what|which|where|when|how|who|why|did|do i|is|are|was|were|has|have i|can i|could i)\b/i.test(text) || /\b(?:tell|show|know|check|ask|see|find out|remember)\b.{0,30}\b(?:if|whether|when|what|who|why)\b/i.test(text);
     const past = allVerbs.some(row => row.verb?.grammar?.tense === 'PastTense');
     // A small authorization vocabulary complements imperfect imperative tagging;
     // it neither selects an intent nor supplies a target or any missing fields.
     const explicitRequest = /^(?:(?:actually|okay|well|no|yeah|hey)[, ]+)*(?:please\s+)?(?:get rid of|cancel|delete|remove|move|reschedule|shift|push|add|book|schedule|set|update|change|record|log|generate|build|make|rename|extend|shorten|replan|reduce|raise|approve|accept|put|drop|clear|take)\b/i.test(text);
     const reportedMove = /\b(?:is now|has been moved|was moved|has moved|got moved|was rescheduled)\b/i.test(text) && recordMatches(text, ctx.commitments, c => [c.title]).length === 1;
     const actionAuthorized = !question && (explicitRequest || reportedMove || doc.verbs().isImperative().out('array').length > 0 || past || /\b(?:can|could|would|will)\s+(?:you|we)\b|\b(?:i have|i've got|i got|i am|i'm|i will|i'll|i want|i need|i'd like|i would like|my name is)\b|\bi\s+(?:wanna|gotta|prefer|study|aim|(?:can|cannot|can't) study)\b|\b(?:is|'s|has been)\s+(?:cancelled|canceled|called off)\b|\b(?:no longer|anymore|not going|won't be happening)\b/i.test(text));
-    const dates = parse(text, { instant: new Date(`${ctx.today}T12:00:00Z`), timezone: 0 }, { forwardDate: true }).filter(r => r.start.isCertain('day') || r.start.isCertain('weekday') || /\b(?:today|tomorrow|yesterday|weeks?|months?)\b/i.test(r.text)).flatMap(r => [r.start, ...(r.end ? [r.end] : [])]).map(c => `${c.get('year')}-${String(c.get('month')).padStart(2, '0')}-${String(c.get('day')).padStart(2, '0')}`);
+    const dates = datesMentioned(text, ctx);
     return { intent: best.intent, score: best.score, margin: best.score - ranked[1].score, source: model ? 'embedding' : 'fuzzy', candidates: ranked.slice(0, 3), people: doc.people().out('array'), dates, negatedPredicates: negatives, urgent: /\b(?:urgent|asap|right away|immediately)\b/i.test(text), actionAuthorized, question,
         negative: preserve || deniedAction || deniedDesire || /\bleave\b.{0,80}\balone\b/i.test(text) || /\b(?:do not|don't|dont|never|not|wouldn't|shouldn't|can't|won't|will not|cannot|should not|no need to)\s+(?:please\s+)?(?:cancel|remove|delete|move|change|add|save|record|log|switch|apply)\b/i.test(text) || (/\b(?:cancel|delete|remove|move|save|record|apply|add)\b/i.test(text) && /\b(?:actually (?:no|don't)|but (?:no|don't|do not)|not to)\b/i.test(text)),
         uncertain: /\b(?:maybe|might|perhaps|not sure|possibly|may have|thinking about|considering|contemplating|haven't decided|have not decided)\b/i.test(text) || /\bdecide\b/.test(negativeRoots),

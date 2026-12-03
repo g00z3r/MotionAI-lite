@@ -155,3 +155,13 @@ body{background:#faf9fd}.workspace-shell{min-height:100vh;color:#302d3c}.topbar{
 
 .positioned-event.event-opportunity { border: 1px dashed #9b91aa; opacity: .8; }
 .positioned-event.event-class { box-shadow: inset 0 0 0 1px #776c8d44; }
+
+.simulation-clock{display:flex;align-items:center;flex-wrap:wrap;gap:8px;background:#f3edf9}
+.simulation-clock input{min-width:0}
+.companion-bubble .voice-response-content{min-height:60px;overflow:auto;overscroll-behavior:contain}
+.companion-compose{display:grid;gap:5px;flex-shrink:0}
+.companion-compose textarea{width:100%;min-height:52px;resize:vertical;max-height:120px;padding:8px;border:1px solid #ded4ec;border-radius:8px;font:inherit;color:#342764;box-sizing:border-box}
+.chat-compose-actions{display:flex;align-items:center;gap:7px}
+.chat-compose-actions label{font-size:11px;flex:1}
+.chat-compose-actions input{max-width:130px;font-size:10px}
+.calendar-now{position:absolute;z-index:3;left:0;right:0;border-top:2px solid #af4260;pointer-events:none}.calendar-now:before{content:"";position:absolute;top:-4px;left:-3px;width:6px;height:6px;border-radius:50%;background:#af4260}.term-dates{margin:6px 16px}

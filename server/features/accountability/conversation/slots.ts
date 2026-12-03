@@ -1,8 +1,8 @@
 import nlp from 'compromise';
 import type { StudentContext } from '../../../../shared/types';
 import { capabilities } from './capabilities';
-import { extractTimeRange, extractSingleTime, findDateToken, findMentionedCourse, parseMinutesMention } from './entities';
-import { editAvailability, localTimestamp, parseDays, resolveCourse, resolveDate } from './resolution';
+import { commitmentTitle, extractTimeRange, extractSingleTime, findDateToken, findMentionedCourse, parseMinutesMention } from './entities';
+import { addDays, editAvailability, localTimestamp, parseDays, resolveCourse, resolveDate } from './resolution';
 import { recordMatches, type Meaning } from './language';
 import type { SessionState } from './state';
 export function fillSlots(task: NonNullable<SessionState['task']>, text: string, ctx: StudentContext, meaning: Meaning, session: SessionState) {
@@ -161,7 +161,9 @@ export function fillSlots(task: NonNullable<SessionState['task']>, text: string,
             a.change = true;
     }
     if (kind === 'commitment') {
-        const title = quoted || text.match(/\b(?:have|got|add|book|attending|at)\s+(?:a |an |my )?(.+?)(?:\s+(?:on|today|tomorrow|from|at|next|this|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b|$)/i)?.[1];
+        const title = quoted || commitmentTitle(text);
+        if (/^(?:no[, ]+|actually[, ]+)?(?:it(?:'s| is)\s+)?(?:a |another )?new (?:one|commitment|shift|meeting|appointment|event)[.! ]*$/i.test(text) && a.title)
+            return;
         if (title && !a.title)
             a.title = title;
         if (date)
@@ -169,11 +171,13 @@ export function fillSlots(task: NonNullable<SessionState['task']>, text: string,
         if (range) {
             a.startTime = range.startTime;
             a.endTime = range.endTime;
+            a.endNextDay = !!range.endNextDay;
         }
         else if (clock) {
-            if (waiting === 'end')
+            if (waiting === 'end') {
                 a.endTime = clock;
-            else
+                a.endNextDay = clock === '00:00';
+            } else
                 a.startTime = clock;
         }
         const bare = normalizedText.trim().match(/^(?:at\s+|from\s+|until\s+|to\s+)?(\d{1,2})(?:\s*(am|pm))?[.! ]*$/i);
@@ -192,14 +196,12 @@ export function fillSlots(task: NonNullable<SessionState['task']>, text: string,
         if (a.date && a.startTime)
             a.start = localTimestamp(String(a.date), String(a.startTime), ctx.profile.timezone);
         const minutes = parseMinutesMention(normalizedText);
-        if (minutes !== undefined && a.start && !range && /\b(?:for|lasts?|duration)\b/i.test(text)) {
+        if (minutes !== undefined && a.start && !range && (waiting === 'end' || /\b(?:for|lasts?|duration)\b/i.test(text))) {
             a.end = new Date(Date.parse(String(a.start)) + minutes * 60000).toISOString();
             a.endTime = undefined;
         }
-        if (a.date && a.startTime)
-            a.start = localTimestamp(String(a.date), String(a.startTime), ctx.profile.timezone);
         if (a.date && a.endTime)
-            a.end = localTimestamp(String(a.date), String(a.endTime), ctx.profile.timezone);
+            a.end = localTimestamp(a.endNextDay ? addDays(String(a.date), 1) : String(a.date), String(a.endTime), ctx.profile.timezone);
     }
     if (kind === 'availability') {
         const days = text.match(/\b(?:weekends?|weekdays?|every day|(?:mon|tues|wednes|thurs|fri|satur|sun)day(?:s)?)\b/ig)?.join(' ');

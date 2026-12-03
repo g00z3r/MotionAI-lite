@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Last updated: November 30, 2026. Product authority: [VISION.md](VISION.md). Current behavior: [CONTRACTS.md](CONTRACTS.md). Repository evidence, risks and researched candidates: [audit](docs/REPOSITORY_AUDIT.md).
+Last updated December 3, 2026. Product authority is in [VISION.md](VISION.md), and current behavior is in [CONTRACTS.md](CONTRACTS.md).
 
 This roadmap replaces independent A/B/C assignments. Work through integrated passes, each ending with a runnable demonstration. Check an item only when its acceptance criteria have evidence; record limitations beside the result. Later passes are planned, not implemented or authorized by the Pass 0 documentation work.
 
@@ -11,6 +11,9 @@ This roadmap replaces independent A/B/C assignments. Work through integrated pas
 | 2 | Natural conversation, contextual dialogue and full action access | Implemented; verification and limits below |
 | 3 | Evidence-based syllabus interpretation and academic relationships | Implemented with bounded extraction/review; evidence and limits below |
 | 3.5 | Shared local generative intelligence and improved document/conversation understanding | Implemented with bounded extraction/review; evidence and limits in Pass 3.5 results |
+| 3.6 | Smaller default model, typed routing, optional conversation and document excerpts | Landed in `0f62817` with reliability gaps documented in the Pass 3.7 checkpoint |
+| 3.7 | Reuse, simplification and conversation reliability | Implemented for the initial reliability scope. See below for evidence and remaining work. |
+| 3.8 | Practical intelligence and a realistic Fall 2026 environment | Implemented. See the Pass 3.8 checkpoint for verification and model limits. |
 | 4 | Constructive resistance and proactive accountability | Planned |
 | 5 | Persistent personal learning and personalization | Planned |
 | 6 | Voice quality, character expression and visual cohesion | Planned |
@@ -120,6 +123,27 @@ See [Pass 3.5 results](docs/PASS35_RESULTS.md) for implementation and measured r
 Implemented November 30, 2026. Official signed Ollama 0.40.19 and four quantized model candidates were installed/tested; Qwen2.5 7B Q4_K_M is the shared default after LFM3's inadequate action completion. One-command development startup was exercised. The 26-case comparison completed 10/10 requested actions with Qwen versus 5/10 deterministic and 1/10 LFM3, with zero unintended writes/incorrect automatic actions. Contextual scenarios passed 24/24 versus 9/24 deterministic; existing dialogues passed 9/9 (37 turns). Six affected read scenarios passed after constraining academic answers to actual fact IDs. Final build, 95/95 tests and the required isolated HTTP adaptation smoke passed. A copied-store preservation check retained all original records; original database bytes/hash are unchanged.
 
 Six-outline scripted hybrid extraction detected 58/58 annotated components versus 52/58 baseline, with zero versus two extras; deadline fields were correct for 57/58 versus 50/58, including annotated unknowns. These development reruns are not blind accuracy estimates. A separate rendered UBC import found 4/5 components, mislabelled the title and needed activity cleanup. Manual correction, source review, explicit class protection, atomic save, refreshed assistant facts and return to the existing test calendar were demonstrated. Missing dates/percentages stayed unknown; office hours stayed optional. Remaining work includes extraction repeatability, wrapped dates, metadata/activity relationships and review usability; OCR/DOCX, microphone quality, desktop packaging and advanced coaching remain outside this pass. Full performance, source provenance, model licenses and limitations are in the report.
+
+## Pass 3.7 — Reuse, simplification and conversation reliability
+
+- [x] Make library and algorithm evaluation, partial reuse, conventional software and measured AI value permanent development requirements.
+- [x] Reproduce failure modes against the committed baseline and test the repair against the shared Store. Remove similarity-only briefing fallback and date-only commitment matching. Provide grounded capability answers and constrain ambiguous or unsupported removals.
+- [x] Review a resolved academic cancellation with its actual class and date. Verify confirmation changes one occurrence and preserves other occurrences, commitments, grades and logs.
+- [x] Exercise model-free source lookup and compare PDF.js against Xberg on two public outlines. Keep PDF.js, remove the unused PDF wrapper and retain editable review with evidence.
+- [x] Test pretrained FunctionGemma locally and record adoption decisions for runtimes, NLU and document candidates. Keep models optional.
+- [x] Add opt-in local diagnosis of interpretation, inference, validation and actual changes.
+- [ ] Expand unseen multi-turn qualification on the installed optional model and add a source-labeled assignment or rubric with conditional grading. Prioritize measured regressions before considering a wider interpreter or parser replacement.
+
+See the [Pass 3.7 checkpoint](docs/PASS37_CHECKPOINT.md) for the baseline, measurements, candidate decisions and next experiment.
+
+## Pass 3.8 — Practical intelligence and Fall 2026 simulation
+
+- [x] Use a shared server clock with isolated profiles and persisted simulation controls.
+- [x] Assemble the McMaster demo through the reviewed import and scheduling services. Preserve the old demo and verify an offline recreation from reviewed sources.
+- [x] Preserve chat context for dates, commitment creation, clarification and cancellation. Put typed input and action review in the same conversation.
+- [x] Exercise Qwen3.5 2B against genuine course data. Keep clear planner requests on validated deterministic paths and retain supplementary local inference.
+
+[Pass 3.8 checkpoint](docs/PASS38_CHECKPOINT.md) records the selected sections, source decisions, practical checks and model limits.
 
 ## Pass 4 — Constructive resistance and proactive accountability
 

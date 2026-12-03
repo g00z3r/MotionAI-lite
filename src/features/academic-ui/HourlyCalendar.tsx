@@ -8,14 +8,14 @@ const fmtMin = (m: number) => {
   const mm = String(m % 60).padStart(2, '0');
   return `${h % 12 || 12}:${mm} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
 };
-function shortTz(tz: string): string {
+function shortTz(tz: string, at?:string): string {
   if (/Toronto|New_York|Detroit|Montreal/i.test(tz)) return 'ET';
   if (/Chicago|Winnipeg/i.test(tz)) return 'CT';
   if (/Denver|Edmonton/i.test(tz)) return 'MT';
   if (/Los_Angeles|Vancouver/i.test(tz)) return 'PT';
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' })
-      .formatToParts(new Date())
+      .formatToParts(at ? new Date(at) : new Date())
       .find(p => p.type === 'timeZoneName')?.value || tz;
   } catch {
     return tz;
@@ -69,11 +69,12 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
   }, [days[0], earliestMinute]);
 
   const hasDeadlines = days.some(day => s.assessments.some(a => a.dueDate === day));
+  const current = s.clock ? zonedParts(s.clock.instant,s.profile.timezone) : undefined;
 
   return (
     <div className="hourly-calendar">
       <div className="hourly-head">
-        <div className="timezone-label" title={s.profile.timezone}>{shortTz(s.profile.timezone)}</div>
+        <div className="timezone-label" title={s.profile.timezone}>{shortTz(s.profile.timezone,s.clock?.instant)}</div>
         {days.map(day => (
           <div className={`hourly-day ${day === s.today ? 'today' : ''}`} key={day}>
             <span>{new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))}</span>
@@ -154,6 +155,7 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
               {Array.from({ length: 24 }, (_, h) => (
                 <div className="hour-line" style={{ top: h * 64 }} key={h} />
               ))}
+              {current?.date===day&&<div className="calendar-now" title={`Planner time ${fmtMin(current.minute)}`} style={{top:current.minute/60*64}}/>}
               {blocks.map(x => {
                 const isCommitment = x.kind === 'Commitment';
                 const isAssessment = x.kind === 'Assessment';

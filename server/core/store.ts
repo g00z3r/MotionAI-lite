@@ -2,7 +2,8 @@ import { JSONFilePreset } from 'lowdb/node';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { StudentContext, Semester } from '../../shared/types';
+import type { AcademicTime, StudentContext, Semester } from '../../shared/types';
+import { localParts } from '../../shared/calendarTime';
 import { createSeed, DEMO_MIDTERM_TIMES } from './seed';
 import { ServiceError } from './errors';
 interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext>; conversations?: Record<string,{expires:number;state:Record<string,unknown>}> }
@@ -13,13 +14,19 @@ export interface Store {
   list(): Semester[];
   create(input: Omit<Semester,'id'>): Promise<Semester>;
   select(id: string): Promise<StudentContext>;
-  scope(id?: string): Store;
+  scope(id?: string, assertCurrent?: () => void): Store;
   conversation(id:string): Record<string,unknown> | null;
   saveConversation(id:string,state:Record<string,unknown>): Promise<void>;
 }
-export async function openStore(filename = process.env.DB_PATH || 'data/db.json'): Promise<Store> {
+interface StoreOptions {
+  seed?: () => StudentContext;
+  uploadDirectory?: string;
+  clock?: (zone: string) => AcademicTime;
+}
+
+export async function openStore(filename = process.env.DB_PATH || 'data/db.json', options: StoreOptions = {}): Promise<Store> {
   await mkdir(dirname(filename), { recursive: true });
-  const db = await JSONFilePreset<Database | StudentContext>(filename, createSeed());
+  const db = await JSONFilePreset<Database | StudentContext>(filename, (options.seed || createSeed)());
   if (!('version' in db.data)) {
     const old = db.data;
     const semester = old.semester || { id: 'fall-2026', label: 'Fall 2026', start: old.profile.semesterStart, end: old.profile.semesterEnd };
@@ -59,23 +66,44 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
       return structuredClone(output);
     }); queue = result.catch(() => undefined); return result;
   }
-  function scoped(expected?: string): Store {
-    const check = (state: Database) => { if (expected && expected !== state.activeId) throw new ServiceError('SEMESTER_CHANGED','Semester changed. Refresh before saving.'); };
+  function withClock(term: StudentContext) {
+    if (!options.clock) return { ...term };
+    const clock = options.clock(term.profile.timezone);
+    return { ...term, clock, today: localParts(Date.parse(clock.instant), clock.zone).date };
+  }
+  function scoped(expected?: string, assertCurrent?: () => void): Store {
+    const check = (state: Database) => {
+      assertCurrent?.();
+      if (expected && expected !== state.activeId) throw new ServiceError('SEMESTER_CHANGED','Semester changed. Refresh before saving.');
+    };
     return {
-      uploadDirectory: resolve(process.env.UPLOAD_DIR || `${dirname(filename)}/uploads`),
-      read() { check(data()); return structuredClone({ ...data().terms[data().activeId], revision: data().revision }); },
-      mutate: work => transaction(draft => { check(draft); draft.terms[draft.activeId].revision = draft.revision; const result=work(draft.terms[draft.activeId]); for(const term of Object.values(draft.terms))term.profile.name=draft.terms[draft.activeId].profile.name;return result; }),
-      list: () => Object.values(data().terms).map(t => structuredClone(t.semester)),
+      uploadDirectory: resolve(options.uploadDirectory || process.env.UPLOAD_DIR || `${dirname(filename)}/uploads`),
+      read() { check(data()); return structuredClone({ ...withClock(data().terms[data().activeId]), revision: data().revision }); },
+      mutate: work => transaction(draft => {
+        check(draft);
+        const original = draft.terms[draft.activeId];
+        const term = { ...withClock(original), revision: draft.revision };
+        const result = work(term);
+        if (options.clock) {
+          delete term.clock;
+          term.today = original.today;
+        }
+        draft.terms[draft.activeId] = term;
+        for (const item of Object.values(draft.terms)) item.profile.name = term.profile.name;
+        return result;
+      }),
+      list: () => { check(data()); return Object.values(data().terms).map(t => structuredClone(t.semester)); },
       create: input => transaction(draft => {
         check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
         draft.terms[semester.id] = { ...createSeed(), semester, profile: { ...current.profile, semesterStart: input.start, semesterEnd: input.end }, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
         return semester;
       }),
-      select: id => transaction(draft => { check(draft);if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...draft.terms[id], revision: draft.revision+1 }; }).then(result=>{if(expected)expected=id;return result;}),
-      scope: scoped
-      ,conversation(id) { const entry=data().conversations?.[id]; return entry && entry.expires>Date.now()?structuredClone(entry.state):null; }
+      select: id => transaction(draft => { check(draft);if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...withClock(draft.terms[id]), revision: draft.revision+1 }; }).then(result=>{if(expected)expected=id;return result;}),
+      scope: (id, guard) => scoped(id, guard || assertCurrent)
+      ,conversation(id) { check(data()); const entry=data().conversations?.[id]; return entry && entry.expires>Date.now()?structuredClone(entry.state):null; }
       ,saveConversation: (id,state) => transaction(draft=>{
+        check(draft);
         const entries=draft.conversations ||= {};
         for(const [key,value] of Object.entries(entries)) if(value.expires<=Date.now()) delete entries[key];
         if(!entries[id]&&Object.keys(entries).length>=100) delete entries[Object.keys(entries)[0]];

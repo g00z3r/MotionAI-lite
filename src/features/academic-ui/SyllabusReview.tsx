@@ -17,13 +17,15 @@ export function ActivityFields({value,onChange,lockKind=false}:{value:DraftActiv
 export function SyllabusReview({s,preview,source,save,onSaved,dirty=()=>{}}:{s:StudentContext;preview:SyllabusResult;source:{filename:string;base64:string};save:(work:()=>Promise<unknown>)=>Promise<void>;onSaved:()=>void;dirty?:(v:boolean)=>void}){
  const [draft,setDraft]=useState<SyllabusDraft>(()=>structuredClone(preview.draft!));
  const [courseId,setCourseId]=useState(s.courses.find(c=>c.code.toLowerCase()===preview.draft?.courseCode?.toLowerCase())?.id||'');
- const [revision,setRevision]=useState(preview.sourceRevision??s.revision),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const [reviewAt,setReviewAt]=useState({revision:preview.sourceRevision??s.revision,clockKey:preview.clockKey});
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const stale=reviewAt.revision!==s.revision||reviewAt.clockKey!==s.clock?.key;
  const update=(value:SyllabusDraft)=>{setDraft(value);dirty(true);};
  const differences=syllabusDifferences(draft,s,courseId),activityDiffs=activityDifferences(draft,s,courseId);
  return <form className="edit-form syllabus-review" onSubmit={async e=>{e.preventDefault();setBusy(true);setNotice('');try{
   const included=draft.activities?.filter(a=>a.include!==false)||[];
   for(const a of included)if(a.schedule&&!a.schedule.weekdays.length)throw new Error(`${a.title}: select at least one weekday.`);
-  await save(()=>services.confirmSyllabus({importKey:preview.importKey!,sourceRevision:revision,semesterId:preview.semesterId!,courseId:courseId||undefined,filename:source.filename,pdfBase64:source.base64,draft}));dirty(false);onSaved();
+  await save(()=>services.confirmSyllabus({importKey:preview.importKey!,sourceRevision:reviewAt.revision,clockKey:reviewAt.clockKey,semesterId:preview.semesterId!,courseId:courseId||undefined,filename:source.filename,pdfBase64:source.base64,draft}));dirty(false);onSaved();
  }catch(error){setNotice(error instanceof Error?error.message:'Could not save review.');}finally{setBusy(false);}}}>
  <h3>Mr. Motion’s academic document review</h3><p>Review extracted facts before confirming. Confidence is an evidence score, not a calibrated probability. Unknown dates and weights can stay blank.</p>
  {preview.extraction?.ai&&<p className="quiet" role="status">{preview.extraction.ai.partial?'Some AI sections failed; known parser facts are retained. Check the warnings and source.':preview.extraction.ai.used?'Interpreted with local AI and checked against source evidence.':'Local AI unavailable — showing deterministic extraction for manual review.'}</p>}
@@ -43,8 +45,8 @@ export function SyllabusReview({s,preview,source,save,onSaved,dirty=()=>{}}:{s:S
  {draft.knowledge?.map((fact,i)=><fieldset key={i}><legend>{fact.kind}</legend><label><input type="checkbox" checked={fact.include!==false} onChange={e=>update({...draft,knowledge:draft.knowledge!.map((f,n)=>n===i?{...f,include:e.target.checked}:f)})}/>Keep this source note</label><p style={{whiteSpace:'pre-wrap'}}>{fact.text}</p><Evidence evidence={fact.evidence}/></fieldset>)}
  <h3>Teaching exceptions</h3>{draft.exceptions?.map((a,i)=><fieldset key={i}><label>Exception title<input required value={a.title} onChange={e=>update({...draft,exceptions:draft.exceptions!.map((r,n)=>n===i?{...r,title:e.target.value}:r)})}/></label><div className="form-grid">{(['startDate','endDate'] as const).map(k=><label key={k}>{k}<input required type="date" value={a[k]} onChange={e=>update({...draft,exceptions:draft.exceptions!.map((r,n)=>n===i?{...r,[k]:e.target.value}:r)})}/></label>)}</div><Evidence evidence={a.evidence}/><button type="button" onClick={()=>update({...draft,exceptions:draft.exceptions!.filter((_,n)=>n!==i)})}>Exclude exception</button></fieldset>)}
  <button type="button" className="secondary" onClick={()=>update({...draft,exceptions:[...(draft.exceptions||[]),{title:'Reading week',startDate:s.today,endDate:s.today}]})}>+ Teaching exception</button>
- {revision!==s.revision&&<p role="status">The planner changed. Inspect the updated differences, then <button type="button" onClick={()=>{setRevision(s.revision);setNotice('Review refreshed. Confirm only after checking the differences.');}}>Refresh review revision</button>.</p>}
+ {stale&&<p role="status">The planner or effective date changed. Inspect the updated differences, then <button type="button" onClick={()=>{setReviewAt({revision:s.revision,clockKey:s.clock?.key});setNotice('Review refreshed. Confirm only after checking the differences.');}}>Refresh review</button>.</p>}
  <p>New courses start with an 85% target and 240 min/week goal. Incomplete assessments stay in course information until resolved; optional opportunities reserve no time. Schedule changes use the existing approval flow.</p>
- {notice&&<p role="alert">{notice}</p>}<button disabled={busy||revision!==s.revision}>{busy?'Saving reviewed course…':'Confirm reviewed course structure'}</button>
+ {notice&&<p role="alert">{notice}</p>}<button disabled={busy||stale}>{busy?'Saving reviewed course…':'Confirm reviewed course structure'}</button>
  </form>;
 }

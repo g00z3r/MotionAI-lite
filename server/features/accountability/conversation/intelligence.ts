@@ -2,15 +2,16 @@ import { z } from 'zod';
 import type { ApplicationServices, ServiceName } from '../../../../shared/services';
 import type { StudentContext } from '../../../../shared/types';
 import { intelligence, checkInferenceCancellation } from '../../../ai/runtime';
+import { trace } from '../../../ai/trace';
 import { schemas } from '../../../core/validation';
 import { capabilities } from './capabilities';
 import { routeTurn } from './routing';
 import { navigationPanel } from '../../../../shared/navigation';
 import { recordMatches, understand } from './language';
-import { extractTimeRange, extractSingleTime, splitModificationClauses, durationMinutesBetween, addMinutesToLocal, parseMinutesMention, findMentionedCourse, findMatchingCommitments } from './entities';
+import { declaresCommitment, extractTimeRange, extractSingleTime, splitModificationClauses, durationMinutesBetween, addMinutesToLocal, parseMinutesMention, findMentionedCourse, findMatchingCommitments } from './entities';
 import { localTimestamp, addDays, mentionedWeekdays } from './resolution';
 import { runServiceAction, describeChange } from './serviceActions';
-import { say, formatReadReply, buildBriefingCard } from './responses';
+import { say, formatReadReply, buildBriefingCard, documentReply } from './responses';
 import { createTools } from './actions';
 import { cancelCommitment, completeTask, moveCommitment, isUndoRequest } from './dialogue';
 import { fillSlots } from './slots';
@@ -61,9 +62,8 @@ export function actionContext(text:string,ctx:StudentContext,session:SessionStat
   const keys=['today','timezone','semester','active','recent',...(groups[service]||['courses','sessions','goals'])];
   return Object.fromEntries(Object.entries(all).filter(([key])=>keys.includes(key)));
 }
-export async function interpretTurn(text: string, ctx: StudentContext, session: SessionState): Promise<AITurn> {
-  const context = conversationContext(text, ctx, session);
-  const guard = await understand(text, ctx);
+export async function interpretTurn(text: string, ctx: StudentContext, session: SessionState, guard?: Awaited<ReturnType<typeof understand>>): Promise<AITurn> {
+  guard ??= await understand(text, ctx, false);
   if(session.selection&&(guard.question||guard.hypothetical))session.selection=undefined;
   if(session.selection&&guard.uncertain)session.selection.index=undefined;
   if(isUndoRequest(text)){session.selection=undefined;return {mode:'request',service:'none',followup:'undo',utterance:text,clauses:[],source:'control'};}
@@ -93,7 +93,7 @@ export async function interpretTurn(text: string, ctx: StudentContext, session: 
     const {replyType}=await intelligence.generate({name:'conversation.followup',maxTokens:70,
       schema:z.object({replyType:z.enum(['affirm','reject','uncertain','abandon','other','undo','resume','answer','new_request'])}).strict(),
       instruction:'Classify how the current message relates to the active conversation. affirm=definite agreement to the last question; reject=no to that question; uncertain=hedged/undecided; abandon=stop the current request; other=choose another candidate; undo=reverse the last saved edit; resume=return to a paused form; answer=supply requested missing information; new_request=a self-contained new topic or operation. A reported calendar cancellation is a new_request, not abandon. Do not execute actions.',
-      input:{message:text,lastQuestion:session.messages.at(-1)?.content.slice(-900),active:context.active}});
+      input:{message:text,lastQuestion:session.messages.at(-1)?.content.slice(-900),active:conversationContext(text, ctx, session).active}});
     if(replyType!=='new_request')return {mode:replyType==='uncertain'?'uncertain':'request',service:'none',followup:replyType==='uncertain'?'answer':replyType,utterance:text.replace(/\bhrs?\b/gi,'hour'),clauses:[]};
   }
   const route = await routeTurn(text, ctx, session);
@@ -138,6 +138,10 @@ export async function aiAction(services: ApplicationServices, original: string, 
     return null;
   }
   const service = turn.service === 'none' ? session.aiTask?.service : turn.service;
+  if (declaresCommitment(original) && ['editCommitment','removeCommitment'].includes(service || '')) {
+    trace('override', {service,reason:'A new commitment declaration does not authorize editing an existing event'});
+    return null;
+  }
   if(service==='navigate'&&['request','read'].includes(turn.mode)){
     const panel=navigationPanel(original)||(await intelligence.generate({name:'interface.navigate',maxTokens:50,schema:z.object({panel:z.enum(['calendar','courses','settings','documents'])}).strict(),instruction:'Select the existing panel requested by the student. No academic records change.',input:{message:original}})).panel;
     return say(`Opening ${panel}.`,{tool:'navigate',data:{navigation:{panel}}});
@@ -207,12 +211,25 @@ export async function aiAction(services: ApplicationServices, original: string, 
       instruction:'Select ONLY the activity fields the student explicitly wants to change. Cancel/restore a class occurrence changes cancelled. Moving its date/time changes schedule. Renaming changes title. Changing the room changes location. Do not select existing facts that merely identify the class. No default fields.',input:{message:original}});
     parameterSchema=z.object({...schema.shape,patch:z.object(Object.fromEntries([...new Set(fields)].map(f=>[f,patchShape[f]]))).strict()}).partial().strict();
   }
-  const readInput = service==='getAcademicProgress'?{}:service==='getDailyBriefing'?{date:parsedDates.dates[0]||ctx.today}:service==='getSchedule'?{start:parsedDates.dates[0]||ctx.today,end:parsedDates.dates.at(-1)||addDays(ctx.today,6)}:undefined;
-  const output = readInput ? {input:readInput} : await intelligence.generate({ name: `action.${service}`, maxTokens: 1000,
+  const rangeStart = parsedDates.dates[0] || ctx.today;
+  const rangeEnd = /\bnext week\b/i.test(original)||!parsedDates.dates.length ? addDays(rangeStart,6) : parsedDates.dates.at(-1)!;
+  const readInput = service==='getAcademicProgress'?{}:service==='getDailyBriefing'?{date:rangeStart}:service==='getSchedule'?{start:rangeStart,end:rangeEnd}:undefined;
+  const newCommitment = service==='addCommitment' && !Object.keys(prior).length;
+  const output = readInput ? {input:readInput} : newCommitment ? await intelligence.generate({
+    name:'action.addCommitment',maxTokens:80,
+    schema:z.object({input:z.object({title:z.string().min(1).max(150).optional()}).strip()}).strict(),
+    instruction:'Extract the new personal event name as stated. Omit dates, times, politeness and command words. Omit title if unspecified.',
+    input:{message:original}
+  }) : await intelligence.generate({ name: `action.${service}`, maxTokens: 1000,
     schema: z.object({ input: parameterSchema }).strict(),
     instruction: `Extract only parameters for ${service}. Reuse exact IDs from candidates; ambiguous/unknown references and missing values must be OMITTED. Never invent IDs, dates, times, grades, minutes or defaults. Retain draft fields unless corrected. Copy unchanged required fields only when updating that identified record. Use supplied deterministic date/time anchors. Missing AM/PM stays unknown. For an existing commitment identify its id; the application preserves its duration when moving it. Event titles and student names exclude command wording. For academic activity edits, patch contains ONLY requested changes: cancelling means cancelled=true; restoring means cancelled=false. One dated occurrence means scope=one; never change the whole series unless requested. Do not replace commitments through availability. No responses or questions: return only the partial input object.`,
     input: { message: original, anchors, draft: prior, context: actionContext(original, ctx, session, service), semesters } });
   const args = {...structuredClone(prior),...output.input} as Record<string, unknown>;
+  if (newCommitment && typeof args.title==='string') {
+    const terms=(text:string)=>text.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+    const stated=new Set(terms(original));
+    if (!terms(args.title).length || terms(args.title).some(word=>!stated.has(word))) delete args.title;
+  }
   if(service==='inspectDocument')args.question=original;
   if(service==='saveDocument') {
     // File bytes only come from the attachment transport, never generated text.
@@ -327,11 +344,8 @@ export async function aiAction(services: ApplicationServices, original: string, 
   if (course && targetCourse && course.id !== targetCourse) return say(`That record does not belong to ${course.name}. Which item should I use?`);
   if (['removeCommitment','editCommitment'].includes(service)) {
     const sourceText = splitModificationClauses(original)?.source || original;
-    let matches = findMatchingCommitments(ctx,sourceText,session);
-    const people=nlp(sourceText).people().out('array') as string[];
-    const named=ctx.commitments.filter(c=>c.start.slice(0,10)>=ctx.today&&people.some(p=>c.title.toLowerCase().includes(p.toLowerCase())));
-    if(named.length)matches=named;
-    if (!matches.length) matches = recordMatches(sourceText,ctx.commitments.filter(c=>c.start.slice(0,10)>=ctx.today),c=>[c.title]);
+    const sourceDate = service === 'removeCommitment' && parsedDates.dates.length === 1 ? parsedDates.dates[0] : undefined;
+    const matches = findMatchingCommitments(ctx,sourceText,session,sourceDate);
     if (!matches.length) {
       const {relation}=await intelligence.generate({name:'event.reference',maxTokens:70,schema:z.object({relation:z.enum(['new_personal_plan','change_to_existing','unclear'])}).strict(),
         instruction:'Does this message announce a NEW personal plan, or change/cancel an EXISTING event? A future intention to socialize is a new plan unless it explicitly refers to an existing event. No event matching the message was found. Do not invent a target or execute anything.',input:{message:original}});
@@ -354,7 +368,7 @@ export async function aiAction(services: ApplicationServices, original: string, 
   }
   // Model dates must be grounded in parsed user language, the active draft, or
   // an unchanged existing record. The model cannot independently do calendar math.
-  const knownDates = new Set([ctx.today, ...parsedDates.dates, ctx.semester.start, ctx.semester.end,...Object.values(readInput||{}).filter((v):v is string=>typeof v==='string')]);
+  const knownDates = new Set([ctx.today, ...parsedDates.dates, ctx.semester.start, ctx.semester.end,...anchors.flatMap(a=>a.end?[a.end.slice(0,10)]:[]),...Object.values(readInput||{}).filter((v):v is string=>typeof v==='string')]);
   const record = [...ctx.commitments, ...ctx.assessments].find(r => r.id === args.id) as unknown as Record<string, unknown> | undefined;
   if (service === 'editCommitment' && record) {
     if (!clock && !parsedDates.dates.length && (!args.title || args.title === record.title)) {
@@ -404,12 +418,9 @@ export async function aiAction(services: ApplicationServices, original: string, 
   if (!readServices.has(service) || session.aiTask?.service === service) session.aiTask = undefined;
   if (readServices.has(service)) {
     const tool = ({ getSchedule: 'get_schedule', getDailyBriefing: 'get_daily_briefing', getAcademicProgress: 'get_progress' } as Record<string, string>)[service];
-    const data = tool ? await createTools(services).find(t => t.name === tool)!.run(service === 'getSchedule' ? parsed.data as Record<string, unknown> : {}) : await (services[service as ServiceName] as (input: unknown) => Promise<unknown>)(parsed.data);
+    const data = tool ? await createTools(services).find(t => t.name === tool)!.run(parsed.data) : await (services[service as ServiceName] as (input: unknown) => Promise<unknown>)(parsed.data);
     if(service==='listSemesters')return say((data as StudentContext['semester'][]).map(s=>`${s.label}: ${s.start}–${s.end}`).join('\n'),{tool:service,data:{result:data}});
-    if(service==='inspectDocument'){
-      const result=data as Awaited<ReturnType<ApplicationServices['inspectDocument']>>;
-      return say(`${result.title}${result.ai.used?'':' (source search; local AI unavailable)'}:\n${result.passages.length?result.passages.map(p=>`Page ${p.page}: ${p.text}`).join('\n\n'):'I could not find an answer in the selected source passages.'}${result.partial?'\nThese are selected excerpts. Open the source for full context.':''}`,{tool:service,data:{result,documents:ctx.documents.filter(d=>d.id===result.documentId)}});
-    }
+    if(service==='inspectDocument')return documentReply(ctx,data as Awaited<ReturnType<ApplicationServices['inspectDocument']>>);
     return say(tool ? formatReadReply(tool, data as Record<string, unknown>) : JSON.stringify(data), { tool: tool || service, data: { result: data }, ...(service === 'getDailyBriefing' ? { card: buildBriefingCard(ctx) } : {}) });
   }
   const cap = Object.values(capabilities).find(c => c.service === service);

@@ -10,6 +10,7 @@ import { openStore } from '../server/core/store';
 import { createServices } from '../server/core/services';
 import { schemas } from '../server/core/validation';
 import { allocate,validateSchedule } from '../server/features/academic/engine';
+import { legacyHttpFixture } from './http-fixture';
 
 const directory=await mkdtemp(join(tmpdir(),'motion-adaptation-'));
 try {
@@ -78,7 +79,7 @@ try {
   assert.equal((await apply('repeat missed day')).changes.length,0);
   const listener=createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');
   const port=(listener.address() as import('node:net').AddressInfo).port;await new Promise<void>(resolve=>listener.close(()=>resolve()));
-  const child=spawn(process.execPath,['--import','tsx','server/index.ts'],{env:{...process.env,PORT:String(port),DB_PATH:join(directory,'http.json'),UPLOAD_DIR:join(directory,'http-uploads')},stdio:['ignore','pipe','pipe'],windowsHide:true});
+  const child=spawn(process.execPath,['--import','tsx','server/index.ts'],{env:await legacyHttpFixture(directory,port),stdio:['ignore','pipe','pipe'],windowsHide:true});
   let startup='';child.stderr.on('data',data=>startup+=String(data));
   try {
     await new Promise<void>((resolve,reject)=>{

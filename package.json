@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "node scripts/develop.mjs",
+    "dev:demo": "node scripts/develop.mjs --demo",
+    "setup:demo": "tsx scripts/setup-fall-demo.ts",
     "setup:ai": "node scripts/local-ai.mjs --setup",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
@@ -24,7 +26,6 @@
     "chrono-node": "2.10.3",
     "express": "5.1.0",
     "lowdb": "7.0.1",
-    "pdf-parse": "2.4.5",
     "pdfjs-dist": "5.4.296",
     "react": "19.2.0",
     "react-dom": "19.2.0",

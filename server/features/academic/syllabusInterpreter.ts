@@ -47,7 +47,7 @@ export function syllabusWeekdays(text:string):number[]{
  return days;
 }
 export function syllabusClock(text:string):{startTime:string;endTime:string}|null {
- const clean=text.replace(/[–—−]/g,'-').replace(/\b([ap])\.?m\.?/gi,'$1m');
+ const clean=text.replace(/[–—−]/g,'-').replace(/(?<![a-z])([ap])\.?m\.?(?![a-z])/gi,'$1m');
  const m=clean.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
  if(!m)return null;
  const h1=Number(m[1]),h2=Number(m[4]);
@@ -84,18 +84,29 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext):Syllabu
   }
  }
  const top=rows.slice(0,45);
- const termRow=top.find(r=>/\b(?:Fall|Winter|Spring|Summer|Autumn|Term\s+[I123])\b.{0,25}\b(?:19|20)\d{2}\b|\b(?:19|20)\d{2}\s*[–/-]\s*(?:20)?\d{2}\b|\b(?:19|20)\d{2}\s+(?:Fall|Winter|Spring|Summer)\b/i.test(r.text));
+ const termRow=top.find(r=>/\b(?:Fall|Winter|Spring|Summer|Autumn|Term\s+[I123])\b.{0,25}\b(?:19|20)\d{2}\b|\b(?:19|20)\d{2}\s+(?:Fall|Winter|Spring|Summer)\b/i.test(r.text))
+  ||top.find(r=>/\b(?:19|20)\d{2}\s*[–/]\s*(?:20)?\d{2}\b|\b(?:19|20)\d{2}\s*-\s*(?:20\d{2}|\d{2}(?!-\d))\b/.test(r.text));
  const term=termRow?.text??null;
  const teachingRow=rows.find(r=>/\b(?:teaching period|classes (?:begin|start|run|from)|lectures (?:begin|start|run|from))\b/i.test(r.text)&&syllabusDates(r.text,term,state).dates.length===2);
  const teachingDates=teachingRow?syllabusDates(teachingRow.text,term,state).dates:[];
- const codeRow=top.find(r=>/course code\s*:/i.test(r.text))||top.find(r=>/^(?:History|Philosophy|Sociology|Biochemistry|Mathematics|Physics)\s+\d{3}/i.test(r.text))||top.find(r=>/\b[A-Z][A-Z &]{1,14}\s+\d[A-Z\d]{2,5}\b/.test(r.text));
- const codeMatch=codeRow?.text.match(/(?:course code\s*:\s*)?([A-Z][A-Z &]{1,14}\s+\d[A-Z\d]{2,5})\b/)||codeRow?.text.match(/^((?:History|Philosophy|Sociology|Biochemistry|Mathematics|Physics)\s+\d{3})/i);
- const courseCode=codeMatch?.[1].trim().replace(/(\d[A-Z]\d{2})[AB]$/,'$1')??null;
+ const headerCode=/^([A-Z][A-Z &]{1,18}?\s+\d[A-Z]{1,3}\d[A-Z\d]{0,3})\b/i;
+ const generalCode=/\b([A-Z][A-Z &]{1,14}\s+\d[A-Z\d]{2,5})\b/;
+ const codeRow=top.find(r=>/course code\s*:/i.test(r.text))
+  ||top.find(r=>headerCode.test(r.text)&&!negative.test(r.text))
+  ||top.find(r=>/^(?:History|Philosophy|Sociology|Biochemistry|Mathematics|Physics)\s+\d{3}/i.test(r.text))
+  ||top.find(r=>generalCode.test(r.text)&&!/^(?:office|room|location|prerequisite)\b/i.test(r.text));
+ const codeMatch=codeRow?.text.match(headerCode)||codeRow?.text.match(generalCode)||codeRow?.text.match(/^((?:History|Philosophy|Sociology|Biochemistry|Mathematics|Physics)\s+\d{3})/i);
+ const courseCode=codeMatch?.[1].trim().toUpperCase().replace(/(\d[A-Z]\d{2})[AB]$/,'$1')??null;
  const nameRow=top.find(r=>/course name\s*:/i.test(r.text));
- let courseName=nameRow?nameRow.text.replace(/^.*?course name\s*:\s*/i,'').split(/course code\s*:/i)[0].trim():codeRow&&courseCode?codeRow.text.replace(codeMatch![1],'').replace(/^[:\s–—-]+|[:\s–—-]+$/g,'').trim():null;
+ let courseName=nameRow?nameRow.text.replace(/^.*?course name\s*:\s*/i,'').split(/course code\s*:/i)[0].trim():codeRow&&courseCode?codeRow.text.replace(codeMatch![1],'').replace(/^\s*-\s*C[O0]\d\b/i,'').replace(/^[:\s–—-]+|[:\s–—-]+$/g,'').trim():null;
  if(courseName&&/^[,/AB\s]+$|\b(?:Fall|Winter|Spring|Summer)\s+\d{4}\b/i.test(courseName))courseName=null;
  if(courseName&&/^(?:course outline|fall|winter|spring|summer|\d{4})/i.test(courseName))courseName=null;
- if(!courseName&&codeRow){const i=rows.indexOf(codeRow),next=rows[i+1];if(next&&next.text.length<100&&!/\b(?:term|outline|fall|winter|prerequisite|instructor|faculty)\b|^\d/.test(next.text.toLowerCase()))courseName=next.text.trim();}
+ if(!courseName&&codeRow){
+  const i=rows.indexOf(codeRow);
+  const isTitle=(r:PdfRow|undefined)=>r?.page===codeRow.page&&r.text.length<100&&!/\b(?:term|outline|fall|winter|prerequisite|instructor|faculty|university)\b|^\d|^this\b/i.test(r.text);
+  const title=[rows[i+1],rows[i-1]].find(isTitle);
+  if(title)courseName=title.text.trim();
+ }
  const contacts=[...new Set((text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[]))].slice(0,30);
  const instructorRows=top.filter(r=>/\b(?:instructor|professor|Dr\.)/i.test(r.text)&&r.text.length<250&&!/office hours|policy/i.test(r.text));
  const instructors=instructorRows.flatMap(r=>{let value=r.text.replace(/^.*?(?:instructor|professor)\s*:?\s*/i,'').replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'').trim();if(!value){const next=rows[rows.indexOf(r)+1];if(next&&next.page===r.page)value=(nlp(next.text).people().out('array') as string[]).join(', ');}return value?[value]:[];}).slice(0,10);

@@ -1,7 +1,16 @@
 import type { StudentContext,StudyReport } from '../../../../shared/types';
+import type { ApplicationServices } from '../../../../shared/services';
 import { buildMorningBriefing } from '../services';
 import { parseDays,parseTime,resolveAssessment,resolveCourse,resolveDate,type ScheduleSummary } from './actions';
 import { AssistantCard,ExtraAction,AssistantResponse } from './state';
+
+export function documentReply(ctx: StudentContext, result: Awaited<ReturnType<ApplicationServices['inspectDocument']>>) {
+  const heading = result.title + (result.ai.used ? '' : ' (source evidence)');
+  const passages = result.passages.map(p => 'Page ' + p.page + ': ' + p.text);
+  const body = passages.join('\n\n') || 'I could not find an answer in the selected source passages.';
+  const context = result.partial ? '\nThese are selected excerpts. Open the source for full context.' : '';
+  return say(heading + ':\n' + body + context, {tool:'inspectDocument', data:{result, documents:ctx.documents.filter(d => d.id === result.documentId)}});
+}
 export function formatReadReply(toolName: string, data: Record<string, unknown>): string {
   if (typeof data.message === 'string' && data.message) return data.message;
   if (toolName === 'planner_overview') {
@@ -25,9 +34,11 @@ export function formatReadReply(toolName: string, data: Record<string, unknown>)
     const sessionsList = (data.sessions as Array<{ course: string; title: string; when: string; durationMinutes: number; status: string }>) ?? [];
     const deadlines = (data.deadlines as Array<{ course: string; title: string; dueDate: string }>) ?? [];
     const commitments = (data.commitments as Array<{ title: string; start: string; end: string }>) ?? [];
+    const classes = (data.classes as Array<{title:string;date:string;time:string}>) ?? [];
     const rangeLabel = start === end ? `on ${start}` : `from ${start} to ${end}`;
     const parts: string[] = [];
-    if (sessionsList.length) parts.push(`Study sessions: ${sessionsList.map(s => `${s.course} "${s.title}" (${s.when}, ${s.durationMinutes} min, ${s.status})`).join('; ')}.`);
+    if (classes.length) parts.push(`Classes and exams: ${classes.slice(0,12).map(a=>`${a.title} (${a.date}, ${a.time})`).join('; ')}${classes.length>12?`; ${classes.length-12} more on the calendar`:''}.`);
+    if (sessionsList.length) parts.push(`Study sessions: ${sessionsList.slice(0,10).map(s => `${s.course} "${s.title}" (${s.when}, ${s.durationMinutes} min, ${s.status})`).join('; ')}${sessionsList.length>10?`; ${sessionsList.length-10} more on the calendar`:''}.`);
     if (commitments.length) parts.push(`Commitments: ${commitments.map(c => `${c.title} (${c.start.slice(0, 16).replace('T', ' ')}–${c.end.slice(11, 16)})`).join('; ')}.`);
     if (deadlines.length) parts.push(`Deadlines: ${deadlines.map(d => `${d.course} ${d.title} due ${d.dueDate}`).join('; ')}.`);
     return parts.length ? `Schedule ${rangeLabel}: ${parts.join(' ')}` : `Nothing is scheduled ${rangeLabel}.`;
@@ -37,8 +48,8 @@ export function formatReadReply(toolName: string, data: Record<string, unknown>)
     return b?.text || 'Daily briefing loaded.';
   }
   if (toolName === 'get_progress') {
-    const p = data.progress as { completedMinutes: number; plannedMinutes: number; completedSessions: number; averageGrade: number } | undefined;
-    return p ? `You have logged ${p.completedMinutes} minutes across ${p.completedSessions} completed sessions, with ${p.plannedMinutes} planned minutes remaining and a ${p.averageGrade}% average grade.` : 'Progress loaded.';
+    const p = data.progress as { completedMinutes: number; plannedMinutes: number; completedSessions: number; averageGrade: number; gradedCourses?:number } | undefined;
+    return p ? `You have logged ${p.completedMinutes} minutes across ${p.completedSessions} completed sessions, with ${p.plannedMinutes} planned minutes remaining. ${p.gradedCourses===0?'No grades are recorded yet.':`Your average grade is ${p.averageGrade}%.`}` : 'Progress loaded.';
   }
   return 'Done.';
 }
@@ -117,8 +128,8 @@ export function summarizePendingAction(ctx: StudentContext, toolName: string, ti
   }
 }
 
-export function buildBriefingCard(ctx: StudentContext): AssistantCard {
-  const details = buildMorningBriefing(ctx, ctx.today);
+export function buildBriefingCard(ctx: StudentContext, date = ctx.today): AssistantCard {
+  const details = buildMorningBriefing(ctx, date);
   const firstName = ctx.profile.name.split(' ')[0] || 'there';
   const plannedToday = details.todaySessions.filter(s => s.status === 'planned');
   const colorOf = (name: string) => ctx.courses.find(c => c.name === name)?.color ?? '#7c65d3';

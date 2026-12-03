@@ -4,6 +4,7 @@ import { ExtraAction,SessionState } from './state';
 import { ToolError } from './errors';
 import nlp from 'compromise';
 import {recordMatches} from './matching';
+import { localParts } from '../../../../shared/calendarTime';
 export function findMentionedCourse(ctx: StudentContext, text: string): string | undefined {
   const lower = text.toLowerCase();
   const hasWord = (token: string) => new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lower);
@@ -25,6 +26,17 @@ export function findDateToken(text: string): string | undefined {
   const wd = text.match(/\b((?:this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i);
   if (wd) return wd[0];
   return undefined;
+}
+
+export function commitmentTitle(text: string) {
+  const opening = text.trim().match(/^(?:(?:actually|no|please)[, ]+)*(?:(?:can|could|would) you\s+)?(?:i (?:have|got|am attending)|i've got|add|book|schedule|create|put)\s+(?:(?:a|an|my|another|new)\s+)?(.+)/i);
+  return opening?.[1].split(/\s+(?:on\s+(?=(?:the\s+)?\d|[a-z]+\s+\d|(?:this|next)\b|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|from(?=\s+\d)|at(?=\s+(?:\d|noon|midnight))|today\b|tomorrow\b|(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\d{4}-\d\d-\d\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d|for\s+\d+\s+(?:min|hour))/i)[0].trim().replace(/[.!?]+$/, '');
+}
+
+export function declaresCommitment(text: string) {
+  const title = commitmentTitle(text);
+  return !!title && /\b(?:commitment|appointment|meeting|shift|seminar|practice|event|dinner|lunch|work|volunteering|dentist|doctor|interview|reservation)\b/i.test(title)
+    && !/\b(?:has been|got|was|is now)\s+(?:moved|rescheduled|shifted|cancelled|canceled|called off)\b/i.test(text);
 }
 
 export function parseMinutesMention(text: string): number | undefined {
@@ -219,16 +231,17 @@ export function filterBySourceTime(list: StudentContext['commitments'], sourceTe
   return list;
 }
 
-export function findMatchingCommitments(ctx: StudentContext, text: string, session: SessionState) {
+export function findMatchingCommitments(ctx: StudentContext, text: string, session: SessionState, dateHint?: string) {
   const lower = text.toLowerCase();
   const nouns=nlp(text).nouns().out('text').toLowerCase();
   // A phrasal social activity remains meaningful when tagged as a verb; an
   // operation verb such as "shift" must not become a work-shift entity.
   const categories=/\b(?:go out|going out|hang out|hanging out)\b/i.test(text)?`${nouns} friends`:nouns;
   const dateToken = findDateToken(text);
-  const targetDate = dateToken ? resolveDate(ctx, dateToken) : undefined;
-  const upcoming = ctx.commitments.filter(c => c.start.slice(0, 10) >= ctx.today);
-  const byDate = targetDate ? upcoming.filter(c => c.start.slice(0, 10) === targetDate) : upcoming;
+  const targetDate = dateHint || (dateToken ? resolveDate(ctx, dateToken) : undefined);
+  const day = (start: string) => localParts(Date.parse(start), ctx.profile.timezone).date;
+  const upcoming = ctx.commitments.filter(c => day(c.start) >= ctx.today);
+  const byDate = targetDate ? upcoming.filter(c => day(c.start) === targetDate) : upcoming;
 
   // An explicit person's name must match too; a generic meeting on that day is insufficient.
   const rawPerson = text.match(/\bwith\s+([A-Za-z][A-Za-z'-]*)/i)?.[1];
@@ -259,9 +272,9 @@ export function findMatchingCommitments(ctx: StudentContext, text: string, sessi
   const direct = recordMatches(nouns,byDate,c=>[c.title]);
   if (direct.length) return filterBySourceTime(direct, text);
 
-  // Contextual pronoun ("that", "it") -> last commitment touched in this session
-  if (/\b(that|it)\b/i.test(lower) && session.lastCommitmentId) {
-    const last = upcoming.find(c => c.id === session.lastCommitmentId);
+  // A pronoun can refer to the last commitment when it is the actual target.
+  if (/\b(?:cancel|remove|delete|drop|move|reschedule|shift|change|rename|extend|shorten)\s+(?:that|it)(?=\s+(?:to|on|by|from|instead)\b|[!.? ]*$)/i.test(lower) && session.lastCommitmentId) {
+    const last = byDate.find(c => c.id === session.lastCommitmentId);
     if (last) return [last];
   }
   // If user specified a time (e.g. "My 2pm-4pm event") -> match by time
@@ -273,8 +286,7 @@ export function findMatchingCommitments(ctx: StudentContext, text: string, sessi
       : c.start.slice(11, 16) === sourceSingle);
     if (timeHits.length) return timeHits;
   }
-  // If user only specified a date (e.g. "I'm free tomorrow after all") -> return commitments on that date
-  if (targetDate) return byDate;
+  // A date constrains a match. It cannot identify the subject of an edit.
   return [];
 }
 

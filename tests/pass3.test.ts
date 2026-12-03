@@ -97,7 +97,8 @@ test('conversational source review corrections and section selection stay read-o
   const next=await talk("When's my next midterm?");assert.match(next.reply,/Midterm|midterm/);
   const lecture=await f.services.saveAcademicActivity({activity:activity()});
   const cancel=await talk('My calculus lecture is cancelled tomorrow.');assert.equal(cancel.mutated,false,'no lecture tomorrow; must not cancel a different day');
-  const change=await talk('My calculus lecture is cancelled on October 26, 2026.');assert.equal(change.mutated,true,change.reply);assert.ok(!academicOccurrences(f.store.read(),'2026-10-26','2026-10-26').some(a=>a.activityId===lecture.id));
+  const review=await talk('My calculus lecture is cancelled on October 26, 2026.');assert.ok(review.pendingAction,review.reply);assert.equal(review.mutated,false);
+  const change=await talk('yes');assert.equal(change.mutated,true,change.reply);assert.ok(!academicOccurrences(f.store.read(),'2026-10-26','2026-10-26').some(a=>a.activityId===lecture.id));
  }finally{await f.cleanup();}
 });
 test('additive migration preserves every old term, ID, grade, log and document; invalid nested academic input rolls back',async()=>{

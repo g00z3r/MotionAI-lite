@@ -27,11 +27,13 @@ export function validateActivity(state:StudentContext,activity:AcademicActivity)
  if(activity.relatedAssessmentId&&!state.assessments.some(a=>a.id===activity.relatedAssessmentId&&a.courseId===activity.courseId))throw new ServiceError('NOT_FOUND','Related assessment does not belong to this course.');
  if(activity.dueDate&&(activity.dueDate<state.semester.start||activity.dueDate>state.semester.end))throw new ServiceError('INVALID_DATE','Academic date is outside the semester.');
 }
-export function validateClassConflicts(state:StudentContext){
- const occurrences=academicOccurrences(state,state.today,state.semester.end).filter(a=>a.confirmed&&!a.optional);
+export function validateClassConflicts(state:StudentContext, edited?:{id:string;start:string;end:string}){
+ const occurrences=academicOccurrences(state,edited?.start||state.today,edited?.end||state.semester.end).filter(a=>a.confirmed&&!a.optional);
  for(let i=0;i<occurrences.length;i++){
   const a=occurrences[i];
-  if(occurrences.slice(i+1).some(b=>overlaps(a,b))||state.commitments.some(c=>overlaps(a,c))||state.assessments.some(b=>b.start&&b.end&&overlaps(a,{start:b.start,end:b.end})))throw new ServiceError('CONFLICT',`${a.title} conflicts with another protected academic activity or commitment. Resolve it before saving.`);
+  if(edited&&a.activityId!==edited.id)continue;
+  const others=edited?occurrences.filter(b=>b.id!==a.id):occurrences.slice(i+1);
+  if(others.some(b=>overlaps(a,b))||state.commitments.some(c=>overlaps(a,c))||state.assessments.some(b=>b.start&&b.end&&overlaps(a,{start:b.start,end:b.end})))throw new ServiceError('CONFLICT',`${a.title} conflicts with another protected academic activity or commitment. Resolve it before saving.`);
  }
 }
 export function activityServices(store:Store):Pick<ApplicationServices,'saveAcademicActivity'|'editAcademicActivity'|'attendAcademicOpportunity'>{return {
@@ -45,7 +47,7 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==activity.id);previewAfterEdit(state,'Missing assessment details resolved: prioritize its deadline');return activity;
   }
   if(old)Object.assign(old,activity);else(state.academicActivities||=[]).push(activity);
-  validateClassConflicts(state);previewAfterEdit(state,'Academic activity saved: reconcile protected classes and study time');return activity;
+  validateClassConflicts(state,{id:activity.id,start:state.today,end:state.semester.end});previewAfterEdit(state,'Academic activity saved: reconcile protected classes and study time');return activity;
  });},
  editAcademicActivity:async raw=>{const input=editActivitySchema.parse(raw);return store.mutate(state=>{
   const activity=requireRecord(state.academicActivities?.find(a=>a.id===input.id),'Academic activity');
@@ -57,7 +59,7 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
    if(!academicOccurrences(state,date,date).some(a=>a.activityId===activity.id))throw new ServiceError('NOT_FOUND','No occurrence on that date.');
    activity.exceptions=[...(activity.exceptions||[]).filter(e=>e.date!==date),{date,patch:input.patch}];
   }else activity.changes=[...(activity.changes||[]),{from:date,patch:input.patch}];
-  validateActivity(state,activityAt(activity,date));validateActivity(state,activity);validateClassConflicts(state);previewAfterEdit(state,'Academic recurrence changed: reconcile future study sessions');return activity;
+  validateActivity(state,activityAt(activity,date));validateActivity(state,activity);validateClassConflicts(state,{id:activity.id,start:date,end:input.scope==='one'?date:state.semester.end});previewAfterEdit(state,'Academic recurrence changed: reconcile future study sessions');return activity;
  });},
  attendAcademicOpportunity:input=>store.mutate(state=>{
   const activity=activityAt(requireRecord(state.academicActivities?.find(a=>a.id===input.activityId),'Academic opportunity'),input.date);

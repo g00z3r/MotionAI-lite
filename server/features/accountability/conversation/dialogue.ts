@@ -4,15 +4,15 @@ import { schemas } from '../../../core/validation';
 import { ServiceError } from '../../../core/errors';
 import { capabilities } from './capabilities';
 import { createTools, describeProposal, resolveCourse, addDays } from './actions';
-import { findMatchingCommitments, findMentionedCourse, extractTimeRange, extractSingleTime, splitModificationClauses, addMinutesToLocal, durationMinutesBetween, parseMinutesMention } from './entities';
-import { localTimestamp } from './resolution';
+import { declaresCommitment, findDateToken, findMatchingCommitments, findMentionedCourse, extractTimeRange, extractSingleTime, splitModificationClauses, addMinutesToLocal, durationMinutesBetween, parseMinutesMention } from './entities';
+import { localTimestamp, resolveDate } from './resolution';
 import { understand, recordMatches, type Meaning } from './language';
 import { fillSlots } from './slots';
-import { say, buildProposalCard, buildBriefingCard } from './responses';
+import { say, buildProposalCard, buildBriefingCard, formatReadReply, documentReply } from './responses';
 import { runServiceAction, describeChange } from './serviceActions';
 import { goalDialogue } from './goalDialogue';
 import type { AssistantResponse, SessionState } from './state';
-import { routeLocally } from './interpret';
+import { plannerRead, routeLocally } from './interpret';
 import nlp from 'compromise';
 import { planningIntent } from './planningIntent';
 import { academicDialogue } from './academicDialogue';
@@ -21,6 +21,8 @@ export const isUndoRequest=(text:string)=>/^(?:undo(?: that| last| that change)?
 function queryRange(text: string, m: Meaning, ctx: StudentContext): Record<string, unknown> {
     if (m.dates.length >= 2)
         return { start: m.dates[0], end: m.dates.at(-1) };
+    if (/\bnext week\b/i.test(text)&&m.dates[0])
+        return { start:m.dates[0],end:addDays(m.dates[0],6) };
     if (/\b(?:next|coming)\s+(?:few|couple|\d+)\s+days\b|\brest of\b/i.test(text))
         return { start: ctx.today, end: m.dates[0] || addDays(ctx.today, 6) };
     if (/\bweek\b/i.test(text))
@@ -46,6 +48,8 @@ export async function completeTask(services: ApplicationServices, ctx: StudentCo
             options = ctx.sessions.filter(s => s.date <= ctx.today && s.status === 'planned').map(s => `${s.title} ${s.date} (${ctx.courses.find(c => c.id === s.courseId)?.name})`).join('; ');
         if (task.waiting === 'id')
             options = (task.kind === 'selectSemester' ? await services.listSemesters({}) : ctx.documents).map(r => 'label' in r ? r.label : r.title).join('; ');
+        if (task.kind==='commitment' && task.args.date && task.waiting==='start')
+            return say(`What start time should I use for ${task.args.title || 'the commitment'} on ${task.args.date}?`);
         return say(`${task.kind === 'commitment' && task.waiting === 'end' && task.args.startTime ? `Starting at ${task.args.startTime}. ` : ''}${task.kind === 'availability' && task.args.days ? `What time range for ${task.args.days}?` : cap.fields[task.waiting] || 'What value should I use?'}${options ? ` Options: ${options}.` : ''}`);
     }
     const parsed = schemas[cap.service].safeParse(task.args);
@@ -115,6 +119,12 @@ export async function moveCommitment(services: ApplicationServices, ctx: Student
 }
 export async function dialogue(services: ApplicationServices, text: string, ctx: StudentContext, session: SessionState, meaning?: Meaning): Promise<AssistantResponse | null> {
     const m = meaning || await understand(text, ctx), lower = text.toLowerCase();
+    if (m.question && /\b(?:say|according to|(?:in|from) (?:the|my))\b/i.test(text)) {
+        const owner = findMentionedCourse(ctx,text);
+        const docs = ctx.documents.filter(doc => doc.title.length > 3 && lower.includes(doc.title.toLowerCase()) || owner && /\b(?:syllabus|outline|course document)\b/i.test(text) && ctx.courses.find(c=>c.id===doc.courseId)?.name===owner);
+        if (docs.length === 1) return documentReply(ctx, await services.inspectDocument({id:docs[0].id, question:text}));
+        if (docs.length > 1) return say('Which source should I read? ' + docs.map(doc => doc.title).join(', ') + '.');
+    }
     const academic=await academicDialogue(services,text,ctx,session,m);if(academic)return academic;
     if (session.importReview && /\b(?:show|read|see)\b.+\b(?:extracted text|upload review|syllabus text|source text)\b/i.test(text))
         return say(`Extracted text from ${session.importReview.filename}. Unknown course and assessment details remain for you to enter.`, { tool: 'import_review', data: { preview: session.importReview } });
@@ -126,16 +136,23 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
     }
     if (/\b(?:delete|remove|drop)\b/i.test(text) && /\b(?:courses?|assessments?|semesters?)\b/i.test(text) && !/\b(?:documents?|files?)\b/i.test(text))
         return say('Deleting courses, assessments, or semesters is not supported. You can edit their details; study history stays preserved.');
-    if (m.question && !session.task && !session.goalDialogue && !session.selection) {
+    if (m.question && !session.goalDialogue && !session.selection) {
         if (/\b(?:semesters?|terms?)\b/i.test(text))
             return say((await services.listSemesters({})).map(s => `${s.label}: ${s.start}–${s.end}`).join('; '), { tool: 'listSemesters' });
         if (/\b(?:documents?|files?|syllabus|notes)\b/i.test(text))
             return say(ctx.documents.length ? ctx.documents.map(d => `${d.title}: /api/documents/${encodeURIComponent(d.id)}`).join('\n') : 'No course documents are saved.', { tool: 'documents', data: { documents: ctx.documents } });
-        const toolName = /\b(?:overview|academic summary)\b/i.test(text) ? 'planner_overview' : m.intent === 'briefing' ? 'get_daily_briefing' : m.intent === 'progress' ? 'get_progress' : /\b(?:calendar|meeting|appointment|work|tomorrow|today|coming up|got coming)\b/i.test(text) || m.intent === 'query' ? 'get_schedule' : 'planner_overview';
+        const toolName = plannerRead(text);
+        if (!toolName) return null;
         const tool = createTools(services).find(t => t.name === toolName)!;
-        const data = await tool.run(toolName === 'get_schedule' ? queryRange(text, m, ctx) : {});
-        const { formatReadReply } = await import('./responses');
-        return say(formatReadReply(toolName, data), { tool: toolName, data, ...(toolName === 'get_daily_briefing' ? { card: buildBriefingCard(ctx) } : {}) });
+        const data = await tool.run(toolName === 'get_schedule' ? queryRange(text, m, ctx) : toolName === 'get_daily_briefing' ? {date:m.dates[0]} : {});
+        if (toolName === 'get_schedule' && /\b(?:lecture|tutorial|lab|class)(?:es|s)?\b/i.test(text) && !/\b(?:calendar|agenda|schedule)\b/i.test(text)) {
+            const course = ctx.courses.find(c=>c.name===findMentionedCourse(ctx,text));
+            const kind = text.match(/\b(lecture|tutorial|lab)s?\b/i)?.[1].toLowerCase();
+            const classes = (data.classes as {courseId:string;kind:string;title:string;date:string;time:string}[]).filter(a=>(!course||a.courseId===course.id)&&(!kind||a.kind===kind));
+            const items = /\bnext\b/i.test(text) && !m.dates.length ? classes.slice(0,1) : classes;
+            return say(items.length?items.map(a=>`${a.title} · ${a.date}, ${a.time}`).join('\n'):`No matching class from ${data.start} to ${data.end}.`, {tool:toolName,data:{...data,classes:items}});
+        }
+        return say(formatReadReply(toolName, data), { tool: toolName, data, ...(toolName === 'get_daily_briefing' ? { card: buildBriefingCard(ctx, String(data.today)) } : {}) });
     }
     if (isUndoRequest(text)) {
         const undo = session.undo;
@@ -229,8 +246,9 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
         return moveCommitment(services, ctx, session, pending.id, text, m);
     }
     const documentEdit = /\b(?:documents?|files?|syllabus)\b/i.test(text) || /\bnotes\b/i.test(text) && !/\b(?:course|class)\b/i.test(text);
+    const creation = declaresCommitment(text);
     const commitmentNoun = /\b(?:meeting|appointment|party|shift|seminar|dentist|doctor|practice)\b/i.test(nlp(text).nouns().out('text'));
-    if (!documentEdit && (/\b(?:move|moved|reschedule|rescheduled|push|pushed|shift|shifted)\b/i.test(text) || session.lastCommitmentId && /\b(?:actually|instead|make it)\b/i.test(text)) && (commitmentNoun || !/\b(?:study|studying|sessions?)\b/i.test(text) && !course)) {
+    if (!creation && !documentEdit && (/\b(?:move|moved|reschedule|rescheduled|push|pushed|shifted)\b/i.test(text) || /^(?:(?:please|actually)[, ]+)?shift\b/i.test(text) || session.lastCommitmentId && /\b(?:actually|instead|make it)\b/i.test(text)) && (commitmentNoun || !/\b(?:study|studying|sessions?)\b/i.test(text) && !course)) {
         const source = splitModificationClauses(text)?.source || text;
         let matches = findMatchingCommitments(ctx, source, session);
         if (!matches.length && session.lastCommitmentId && /\b(?:it|that|actually|instead)\b/i.test(text))
@@ -277,9 +295,7 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
     // Data-specific cancellation must have both an intention and a resolvable target.
     const cancel = /\b(?:cancel(?:led|ed)?|called off|remove|delete|drop|not going|no longer|not have .+ anymore|don't have .+ anymore|clear .+ visit)\b/i.test(text) || m.intent === 'cancel' && m.score >= 0.53 && m.margin >= 0.06 && !/^(?:when|why|what|did|has|is)\b/i.test(text) && !/\b(?:add|book|schedule|i have|i will|i'll|going to a|going to my)\b/i.test(text);
     if (cancel && !/\b(?:documents?|files?|syllabus|courses?|assessments?|semesters?|study|sessions?|availability|window|range)\b/i.test(text)) {
-        let matches = findMatchingCommitments(ctx, text, session);
-        if (!matches.length)
-            matches = recordMatches(text, ctx.commitments.filter(c => c.start.slice(0, 10) >= ctx.today), r => [r.title]);
+        let matches = findMatchingCommitments(ctx, text, session, m.dates.length === 1 ? m.dates[0] : undefined);
         // People from NLP constrain a match instead of permitting a generic same-day event.
         const people = m.people.filter(p => !/^mr\.? motion$/i.test(p));
         if (people.length)
@@ -322,7 +338,10 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
         kind = 'course';
     if (!kind && /\b(?:generate|build|make)\b/i.test(text) && /\bplan\b/i.test(text))
         kind = 'generate';
-    if (!kind && !extractTimeRange(text) && /\b(?:have|got|going to|attending)\b/i.test(text) && (/\b(?:party|meeting|appointment|shift|work|practice|event|dinner|lunch)\b/i.test(text) || m.dates.length > 0))
+    const legacyDate = creation && findDateToken(text);
+    if (!kind && legacyDate && extractTimeRange(text) && resolveDate(ctx,legacyDate)===m.dates[0])
+        return null;
+    if (!kind && (creation || !extractTimeRange(text) && /\b(?:have|got|going to|attending)\b/i.test(text) && (/\b(?:party|meeting|appointment|shift|work|practice|event|dinner|lunch)\b/i.test(text) || m.dates.length > 0)))
         kind = 'commitment';
     if (!kind && /\b(?:can study|can't study|cannot study|available|unavailable|free|availability|study hours|range|window)\b/i.test(text) && /\b(?:weekends?|weekdays?|every day|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/i.test(text))
         kind = 'availability';
@@ -330,14 +349,14 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
         kind = 'grade';
     if (!kind && course && /\b(?:result|grade|score|mark)\b/i.test(text) && !/\b(?:goal|target|aim|want)\b/i.test(text))
         kind = 'grade';
-    if (!kind && m.intent === 'grade' && m.score >= 0.5) {
+    if (!kind && m.actionAuthorized && m.intent === 'grade' && m.score >= 0.5) {
         kind = 'grade';
         session.reviewRequested = true;
     }
     if (!kind && /\b(?:target|aim|goal)\b/i.test(text) && /\b(?:set|change|reduce|raise|target|aim|want|like|goal)\b/i.test(text))
         kind = 'goal';
     // Low-score paraphrases can safely select a question, never a write.
-    if (!kind && m.score >= 0.48 && m.margin >= 0.035 && ['course', 'assessment', 'semester', 'profile', 'document'].includes(m.intent)) {
+    if (!kind && m.actionAuthorized && m.score >= 0.48 && m.margin >= 0.035 && ['course', 'assessment', 'semester', 'profile', 'document'].includes(m.intent)) {
         kind = m.intent;
         session.reviewRequested = true;
     }
@@ -373,7 +392,7 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
             session.task.waiting = undefined;
         return completeTask(services, ctx, session);
     }
-    if (m.intent === 'add' && m.score >= 0.48 && m.margin >= 0.04) {
+    if (m.actionAuthorized && m.intent === 'add' && m.score >= 0.48 && m.margin >= 0.04) {
         const legacy = routeLocally(ctx, text, session);
         if (legacy && !('conversational' in legacy))
             return null;
@@ -381,18 +400,6 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
         session.task = { service: 'addCommitment', kind: 'commitment', args: {} };
         fillSlots(session.task, text, ctx, m, session);
         return completeTask(services, ctx, session);
-    }
-    if (m.score >= 0.38 && m.margin >= 0.025) {
-        const legacy = routeLocally(ctx, text, session);
-        if (legacy && 'name' in legacy && !['get_schedule', 'get_progress', 'get_daily_briefing'].includes(legacy.name))
-            return null;
-        const toolName = ({ query: 'get_schedule', progress: 'get_progress', briefing: 'get_daily_briefing' } as Record<string, string>)[m.intent];
-        if (toolName && (m.intent !== 'query' || !/\b(?:i have|i will|i'll|i am going|i'm going)\b/i.test(text))) {
-            const tool = createTools(services).find(t => t.name === toolName)!;
-            const data = await tool.run(toolName === 'get_schedule' ? queryRange(text, m, ctx) : {});
-            const { formatReadReply } = await import('./responses');
-            return say(formatReadReply(toolName, data), { tool: toolName, data, ...(toolName === 'get_daily_briefing' ? { card: buildBriefingCard(ctx) } : {}) });
-        }
     }
     return null;
 }

@@ -70,6 +70,7 @@ export interface SessionState {
   syllabusReview?:{preview:import('../../../../shared/types').SyllabusResult;source:{filename:string;base64:string};courseId?:string};
   academicSuggestion?:{activityId:string;date:string;revision:number;expires:number};
   academicEdit?:{id:string;scope?:'one'|'future'|'all';date:string;patch:import('../../../../shared/types').ActivityPatch};
+  classCancellation?: { text:string; date?:string; revision:number };
   academicCreate?:{kind:import('../../../../shared/types').ActivityKind;courseId?:string;weekdays?:number[];startTime?:string;endTime?:string;date?:string};
   lastVacatedSlot?:{start:string;end:string};
   studyMove?:{ids:string[];start:string;end:string};
@@ -91,6 +92,7 @@ export interface SessionState {
   touched?: number;
   pending?: { action: PendingVoiceAction; revision: number; expires: number };
   semesterId: string;
+  clockKey?: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   checkIn?: CheckInDraft;
   checkInPaused?:boolean;

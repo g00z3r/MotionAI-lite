@@ -1,8 +1,18 @@
 import type { StudentContext } from '../../../../shared/types';
-import { buildMorningBriefing } from '../services';
 import { addDays,localTimestamp,resolveCourse,resolveDate } from './actions';
 import { addMinutesToLocal,durationMinutesBetween,extractAllTimeRanges,extractCommitmentOrAvailability,extractSingleTime,extractTimeRange,findDateToken,findMatchingCommitments,findMentionedCourse,formatClockRange,normalizeSpeechTimes,normalizeTypos,parseConfidenceChange,parseMinutesMention,splitModificationClauses,wantsDayPostponed } from './entities';
 import { SessionState } from './state';
+
+export function plannerRead(text: string) {
+  if (/\b(?:morning briefing|daily briefing|briefing|what should i (?:study|focus on|prioritize)|what to study|which (?:course|class|subject) (?:should i|needs)|am i behind|unfinished work)\b/i.test(text))
+    return 'get_daily_briefing';
+  if (/\b(?:progress|how many minutes|how much have i studied|average grade|study stats)\b/i.test(text))
+    return 'get_progress';
+  if (/\b(?:overview|academic summary|upcoming deadlines|course list|overall grades|how am i doing|planner status)\b/i.test(text))
+    return 'planner_overview';
+  if (/\b(?:agenda|schedule|calendar|sessions?|commitments?|appointments?|meetings?|classes|lectures?|tutorials?|(?:my|do i) work|am i working|what do i have|what have i got|what['’]?s on|rest of my week)\b/i.test(text))
+    return 'get_schedule';
+}
 export function routeLocally(ctx: StudentContext, raw: string, session: SessionState):
   | { name: string; args: Record<string, unknown> }
   | { conversational: string }
@@ -279,11 +289,6 @@ export function routeLocally(ctx: StudentContext, raw: string, session: SessionS
     return { startCheckIn: true };
   }
 
-  // 1. Morning briefing / priority coaching
-  if (/\b(morning briefing|daily briefing|briefing|what should i study|what to study|what should i (?:focus on|prioritize)|which (?:course|class|subject) (?:should i|needs)|am i behind|unfinished work)\b/i.test(lower)) {
-    return { name: 'get_daily_briefing', args: {} };
-  }
-
   // 2. Approve schedule change
   if (/\b(approve|accept|apply|confirm)\b.*\b(schedule|change|proposal|plan)\b|\bapprove it\b/i.test(lower)) {
     return { name: 'approve_schedule_change', args: {} };
@@ -345,34 +350,13 @@ export function routeLocally(ctx: StudentContext, raw: string, session: SessionS
     return { name: 'replan_schedule', args: { reason: text } };
   }
 
-  // 8. Schedule lookup
-  if (/\b(schedule|calendar|sessions?|commitments?|what do i have|what's on|whats on)\b/i.test(lower)) {
+  const read = plannerRead(lower);
+  const asksToRead = /^(?:please\s+)?(?:what|when|which|how|am i|show|list|give|tell|view)\b/i.test(lower);
+  if (read && (asksToRead || /^(?:(?:my|morning|daily|study)\s+)?(?:briefing|calendar|schedule|progress|overview)[.! ]*$/i.test(lower))) {
+    if (read !== 'get_schedule') return { name: read, args: {} };
     const date = findDateToken(text);
-    if (date && !/\bweek\b/i.test(lower)) return { name: 'get_schedule', args: { start: date, end: date } };
-    return { name: 'get_schedule', args: { start: date ?? 'today' } };
+    return { name: read, args: date && !/\bweek\b/i.test(lower) ? { start: date, end: date } : { start: date ?? 'today' } };
   }
-
-  // 9. Progress
-  if (/\b(progress|how many minutes|how much have i studied|average grade|study stats)\b/i.test(lower)) {
-    return { name: 'get_progress', args: {} };
-  }
-
-  // 10. Academic overview
-  if (/\b(overview|summary|courses?|deadlines?|grades?|how am i doing|upcoming|status|planner)\b/i.test(lower)) {
-    return { name: 'planner_overview', args: {} };
-  }
-
-  // 11. General greetings & conversational coaching
-  if (/^(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|help)\b/i.test(lower)) {
-    if (/good morning/i.test(lower)) return { name: 'get_daily_briefing', args: {} };
-    if (/good evening/i.test(lower)) return { startCheckIn: true };
-    if (/thanks|thank you/i.test(lower)) return { conversational: "You're welcome! Let me know whenever you want a morning briefing, evening check-in, or schedule update." };
-    const b = buildMorningBriefing(ctx, ctx.today);
-    return {
-      conversational: `Hi ${ctx.profile.name.split(' ')[0]}! Today (${ctx.today}) you have ${b.briefing.plannedMinutes} minutes planned. Ask for your "morning briefing", say "I'm done studying for today" for an evening check-in, or tell me a grade, commitment, or availability change.`
-    };
-  }
-
   return null;
 }
 

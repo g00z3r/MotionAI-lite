@@ -36,24 +36,79 @@ export const resolveCourse = (ctx: StudentContext, query: string): Course =>
 export const resolveAssessment = (ctx: StudentContext, course: Course, query: string): Assessment =>
   pick(ctx.assessments.filter(a => a.courseId === course.id), query, a => [a.id, a.title], `${course.name} assessment`, a => `${a.title} (due ${a.dueDate})`);
 
-export function resolveDate(ctx: StudentContext, value?: string): string {
-  const v = (value ?? '').trim().toLowerCase();
-  if (!v || v === 'today') return ctx.today;
-  if (v === 'yesterday') return addDays(ctx.today, -1);
-  if (v === 'tomorrow') return addDays(ctx.today, 1);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { if (Number.isFinite(Date.parse(`${v}T12:00:00Z`)) && new Date(`${v}T12:00:00Z`).toISOString().slice(0,10) === v) return v; throw new ToolError('INVALID_DATE','Invalid calendar date.'); }
+const validDate = (date: string) => {
+  const value = new Date(`${date}T12:00Z`);
+  return Number.isFinite(value.valueOf()) && value.toISOString().slice(0, 10) === date;
+};
+
+function weekdayDate(ctx: StudentContext, v: string) {
   const dayMatch = v.match(/^(?:(this|next)\s+)?(mon|tue|wed|thu|fri|sat|sun)[a-z]*$/);
   if (dayMatch) {
     const target = WEEKDAYS.findIndex(w => w.toLowerCase().startsWith(dayMatch[2])) + 1;
     const delta = (target - weekdayOf(ctx.today) + 7) % 7;
     return addDays(ctx.today, delta === 0 && dayMatch[1] === 'next' ? 7 : delta);
   }
-  // Only date expressions are accepted here; extraction from full utterances stays in interpretation.
-  const parsed = parse(v, {instant:new Date(`${ctx.today}T12:00:00Z`),timezone:0}, {forwardDate:true});
-  if (parsed.length === 1 && parsed[0].text.toLowerCase() === v && parsed[0].start.isCertain('day')) {
-    const c = parsed[0].start;
-    return `${c.get('year')}-${pad(c.get('month')!)}-${pad(c.get('day')!)}`;
+}
+
+function parsedDates(text: string, ctx: StudentContext) {
+  return parse(text, { instant: new Date(`${ctx.today}T12:00Z`), timezone: 0 }, { forwardDate: true }).flatMap(result => {
+    const phrase = result.text.toLowerCase();
+    if (phrase === 'next week') {
+      const monday = addDays(ctx.today, 8 - weekdayOf(ctx.today));
+      return [{phrase, dates: [monday]}];
+    }
+    // Chrono turns bare durations such as “45 minutes” into date/time offsets.
+    // A duration answering a slot does not change a date already supplied.
+    if (/\b(?:seconds?|minutes?|hours?|mins?|hrs?)\b/.test(phrase) && !/\b(?:today|tomorrow|yesterday)\b/.test(phrase)) return [];
+    const leadingWeekday = phrase.match(/^(?:(?:this|next)\s+)?(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?=$|\s+(?:at|from|\d)|,)/)?.[0];
+    const singleWeekday = !result.end || !result.end.isCertain('day') && result.end.get('weekday')===result.start.get('weekday');
+    const weekday = leadingWeekday && singleWeekday && weekdayDate(ctx, leadingWeekday);
+    if (weekday) return [{phrase, dates: [weekday]}];
+    let previous: string | undefined;
+    const dates = [result.start, ...(result.end ? [result.end] : [])].flatMap(part => {
+      if (!part.isCertain('day') && !part.isCertain('weekday') && !/\b(?:today|tomorrow|yesterday|weeks?|months?)\b/.test(phrase)) return [];
+      const monthDay = `${pad(part.get('month')!)}-${pad(part.get('day')!)}`;
+      let date = `${part.get('year')}-${monthDay}`;
+      if (part.isCertain('month') && part.isCertain('day') && !part.isCertain('year')) {
+        const year = Number((previous || ctx.today).slice(0, 4));
+        const choices = [...new Set([year - 1, year, year + 1, Number(ctx.semester.start.slice(0,4)), Number(ctx.semester.end.slice(0,4))])]
+          .map(y => `${y}-${monthDay}`).filter(validDate);
+        const inTerm = choices.filter(d => d >= ctx.semester.start && d <= ctx.semester.end && (!previous || d >= previous));
+        const reference = Date.parse(previous || ctx.today);
+        const nearby = choices.filter(d => (!previous || d >= previous) && Math.abs(Date.parse(d) - reference) <= 183 * 86400000)
+          .sort((a,b)=>Math.abs(Date.parse(a)-reference)-Math.abs(Date.parse(b)-reference));
+        if (inTerm.length > 1 || (!inTerm.length && !nearby.length)) return [];
+        date = inTerm[0] || nearby[0];
+      }
+      if (!validDate(date)) return [];
+      previous = date;
+      return [date];
+    });
+    return dates.length ? [{phrase, dates}] : [];
+  });
+}
+
+function ordinalDate(text: string, ctx: StudentContext) {
+  const ordinal = text.match(/(?:^|\bon\s+)(?:the\s+)?([1-9]|[12]\d|3[01])(?:st|nd|rd|th)\b/i);
+  const date = ordinal && `${ctx.today.slice(0,8)}${pad(Number(ordinal[1]))}`;
+  return date && validDate(date) ? date : undefined;
+}
+
+export function datesMentioned(text: string, ctx: StudentContext): string[] {
+  const dates = parsedDates(text, ctx).flatMap(result => result.dates);
+  const ordinal = dates.length ? undefined : ordinalDate(text, ctx);
+  return ordinal ? [ordinal] : [...new Set(dates)];
+}
+
+export function resolveDate(ctx: StudentContext, value?: string): string {
+  const v = (value ?? '').trim().toLowerCase().replace(/[.!?]+$/, '');
+  if (!v || v === 'today') return ctx.today;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    if (validDate(v)) return v;
+    throw new ToolError('INVALID_DATE','Invalid calendar date.');
   }
+  const exact = parsedDates(v, ctx).find(result => result.phrase === v)?.dates[0] || ordinalDate(v, ctx);
+  if (exact) return exact;
   throw new ToolError('INVALID_DATE', `Use "today", "yesterday", "tomorrow", a weekday like "Thursday", or YYYY-MM-DD. The planner's today is ${ctx.today}.`);
 }
 export function localTimestamp(date: string, time: string, timeZone: string): string {
@@ -123,7 +178,7 @@ export const dayWindows = (list: Availability[], day: number) => list.filter(a =
 export interface ScheduleSummary { proposalId: string; severity: 'minor' | 'major'; status: 'pending' | 'applied'; needsApproval: boolean; stale: boolean; unscheduledMinutes: number; reason: string; changes: { course: string; session: string; from: string; to: string }[]; message: string }
 export function describeProposal(ctx: StudentContext, p: ScheduleChangeProposal): ScheduleSummary {
   const changes = p.changes.map(c => { const s = (c.after ?? c.before)!; return { course: courseName(ctx, s.courseId), session: s.title, from: c.before ? when(c.before) : 'new', to: c.after ? when(c.after) : 'removed' }; });
-  const stale = p.status === 'pending' && p.sourceRevision !== ctx.revision;
+  const stale = p.status === 'pending' && (p.sourceRevision !== ctx.revision || p.clockKey !== ctx.clock?.key);
   const needsApproval = p.status === 'pending' && changes.length > 0;
   const list = changes.slice(0,3).map(c => `${c.course} "${c.session}" ${c.to === 'removed' ? 'is removed' : `moves from ${c.from} to ${c.to}`}`).join('; ');
   const shortfall = p.unscheduledMinutes ? ` ${p.unscheduledMinutes} minutes could not fit in your availability.` : '';

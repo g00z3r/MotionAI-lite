@@ -9,6 +9,7 @@ import { importSyllabus } from './syllabus';
 import { changeCommitment } from './commitments';
 import { savePlanningAvailability } from './planning';
 import { academicOccurrences } from '../../../shared/academicCalendar';
+import { overlapsLocalDates } from '../../../shared/calendarTime';
 
 function minor(changes: ScheduleChange[], today: string): boolean {
   if (!changes.length) return true;
@@ -29,7 +30,7 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
     next.delete(before.id);
   }
   for(const after of next.values()) changes.push({id:randomUUID(),sessionId:after.id,before:null,after:structuredClone(after),reason});
-  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),changes,severity:minor(changes,state.today)?'minor':'major',status:'pending',unscheduledMinutes:result.unscheduledMinutes};
+  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,...(state.clock?{clockKey:state.clock.key}:{}),reason,...(intent?{intent}:{}),changes,severity:minor(changes,state.today)?'minor':'major',status:'pending',unscheduledMinutes:result.unscheduledMinutes};
   state.proposals.push(proposal);
   return proposal;
 }
@@ -70,6 +71,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   const proposal=requireRecord(state.proposals.find(p=>p.id===proposalId),'Proposal');
   if(proposal.status==='applied') return proposal;
   if(proposal.sourceRevision!==state.revision) throw new ServiceError('STALE_PROPOSAL','State changed. Preview a fresh proposal.');
+  if(proposal.clockKey!==state.clock?.key) throw new ServiceError('STALE_PROPOSAL','The effective date changed. Preview a fresh proposal.');
   if((proposal.severity==='major' || !minor(proposal.changes,state.today)) && !approved) throw new ServiceError('APPROVAL_REQUIRED','Approve this major change first.');
   const sessions=new Map(state.sessions.map(s=>[s.id,structuredClone(s)]));
   const dates=new Set<string>(), changed=new Set<string>();
@@ -102,7 +104,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
     }),
     async getSchedule({ start, end }) {
       const state = store.read();
-      return { sessions: state.sessions.filter(s => s.date >= start && s.date <= end), assessments: state.assessments.filter(a => a.dueDate >= start && a.dueDate <= end), commitments: state.commitments.filter(c => c.start.slice(0,10) <= end && c.end.slice(0,10) >= start), activities:academicOccurrences(state,start,end) };
+      return { sessions: state.sessions.filter(s => s.date >= start && s.date <= end), assessments: state.assessments.filter(a => a.dueDate >= start && a.dueDate <= end), commitments: state.commitments.filter(c => overlapsLocalDates(c.start,c.end,start,end,state.profile.timezone)), activities:academicOccurrences(state,start,end) };
     },
     recordGrade: ({ assessmentId, gradePercent }) => store.mutate(state => {
       const assessment = requireRecord(state.assessments.find(a => a.id === assessmentId), 'Assessment');
@@ -123,7 +125,9 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
     applyScheduleChanges: ({ proposalId, approved }) => store.mutate(state => apply(state, proposalId, approved)),
     async getAcademicProgress() {
       const state = store.read();
-      return { completedMinutes: state.logs.reduce((n,l) => n+l.actualMinutes,0), plannedMinutes: state.sessions.filter(s => s.status === 'planned').reduce((n,s) => n+s.durationMinutes,0), completedSessions: state.sessions.filter(s => s.status === 'completed').length, averageGrade: Math.round(state.courses.reduce((n,c) => n+c.currentGrade,0)/Math.max(1,state.courses.length)) };
+      const logs=state.logs.filter(l=>l.date<=state.today);
+      const graded=state.courses.filter(c=>c.currentGrade!==0||state.assessments.some(a=>a.courseId===c.id&&a.gradePercent!==null));
+      return { completedMinutes: logs.reduce((n,l) => n+l.actualMinutes,0), plannedMinutes: state.sessions.filter(s => s.status === 'planned'&&s.date>=state.today).reduce((n,s) => n+s.durationMinutes,0), completedSessions: logs.filter(l=>l.status==='completed').length, averageGrade: Math.round(graded.reduce((n,c) => n+c.currentGrade,0)/Math.max(1,graded.length)), gradedCourses:graded.length };
     }
   };
 }

@@ -43,7 +43,7 @@ export async function academicDialogue(services:ApplicationServices,text:string,
   if(/^(?:confirm|save|approve|add)\b.*(?:syllabus|review|course structure)|^confirm import$/i.test(text)){
    if(review.preview.sourceRevision!==ctx.revision)return say('The planner changed. Reopen or refresh the structured review and inspect the differences before confirming.');
    const summary=`Confirm ${draft.courseName||'course'} (${draft.courseCode||'code missing'}): ${draft.assessments.filter(a=>a.include!==false).map(label).join('; ')}. Activities: ${(draft.activities||[]).filter(a=>a.include!==false).map(a=>`${a.title}: ${a.optional?'optional':a.confirmed?'protected':'unconfirmed'}, ${a.schedule?`days ${a.schedule.weekdays.join(',')} ${a.schedule.startTime}–${a.schedule.endTime}, ${a.schedule.startDate} to ${a.schedule.endDate}`:'schedule unknown'}`).join('; ')}. Optional office hours reserve no time. ${syllabusDifferences(draft,ctx,review.courseId||'').filter(d=>d.status==='conflict').map(d=>`Existing ${d.before}; proposed ${d.after}.`).join(' ')} Confirm this reviewed import?`;
-   return say(summary,{status:'needs_confirmation',tool:'service_action',pendingAction:{tool:'service_action',title:'Import syllabus',summary,args:{service:'confirmSyllabus',input:{importKey:review.preview.importKey,sourceRevision:ctx.revision,semesterId:ctx.semester.id,courseId:review.courseId,filename:review.source.filename,pdfBase64:review.source.base64,draft}}}});
+   return say(summary,{status:'needs_confirmation',tool:'service_action',pendingAction:{tool:'service_action',title:'Import syllabus',summary,args:{service:'confirmSyllabus',input:{importKey:review.preview.importKey,sourceRevision:ctx.revision,clockKey:ctx.clock?.key,semesterId:ctx.semester.id,courseId:review.courseId,filename:review.source.filename,pdfBase64:review.source.base64,draft}}}});
   }
   const candidates=draft.assessments.filter(a=>recordMatches(text,[a],r=>[r.title]).length>0||/midterm/i.test(text)&&/midterm|term test/i.test(a.title)||/exam/i.test(text)&&/exam/i.test(a.title));
   let a:DraftAssessment|undefined;
@@ -88,7 +88,7 @@ export async function academicDialogue(services:ApplicationServices,text:string,
  }
  const academic=/midterm|term test|essay|assignment|worth|weight|tutorial|lecture|classes|office hours|professor|readings|reading week|review session|help session|struggling|(?:get|academic) help/i.test(text);
  if(!academic)return null;
- const course=ctx.courses.find(c=>c.name===findMentionedCourse(ctx,text))||ctx.courses.find(c=>c.id===session.lastCourseId);
+ const course=ctx.courses.find(c=>c.name===findMentionedCourse(ctx,text))||(/\b(?:that course|this course|its)\b/i.test(text)?ctx.courses.find(c=>c.id===session.lastCourseId):undefined);
  if(course)session.lastCourseId=course.id;
  const items=(ctx.academicActivities||[]).map(a=>activityAt(a,ctx.today)).filter(a=>!course||a.courseId===course.id);
  if(!m.question&&/\b(?:due|worth|weight|percent)\b/i.test(text)){
@@ -109,9 +109,10 @@ export async function academicDialogue(services:ApplicationServices,text:string,
    return say(records.length?records.map(label).join('\n'):'No matching academic assessment records are saved.',{tool:'academic_assessments'});
   }
   if(/readings/i.test(text)){const end=calendarDay(ctx.today,6),readings=items.filter(a=>a.kind==='reading'&&(!a.dueDate||a.dueDate>=ctx.today&&a.dueDate<=end));return say(readings.length?readings.map(a=>`${a.title} · ${a.dueDate||'week not announced'}`).join('\n'):'No required readings are saved for this week.',{tool:'academic_readings'});}
-  const dates=m.dates.length?m.dates:[ctx.today,calendarDay(ctx.today,6)];
+  const dates=/\bnext week\b/i.test(text)&&m.dates[0]?[m.dates[0],calendarDay(m.dates[0],6)]:m.dates.length?m.dates:[ctx.today,calendarDay(ctx.today,13)];
   let occurrences=academicOccurrences(ctx,dates[0],dates.at(-1)!).filter(a=>!course||a.courseId===course.id);
   if(/tutorial/i.test(text))occurrences=occurrences.filter(a=>a.kind==='tutorial');
+  if(/\bnext\b/i.test(text)&&!m.dates.length)occurrences=occurrences.slice(0,1);
   const weekdays=syllabusWeekdays(text);if(weekdays.length)occurrences=occurrences.filter(a=>weekdays.includes((new Date(`${a.date}T12:00Z`).getUTCDay()+6)%7+1));
   return say(occurrences.length?occurrences.map(a=>`${a.title} · ${a.date} · ${new Date(a.start).toLocaleTimeString('en-CA',{timeZone:ctx.profile.timezone,hour:'2-digit',minute:'2-digit'})}${a.location?` · ${a.location}`:''}${a.optional?' · optional':a.confirmed?' · protected':' · unconfirmed'}`).join('\n'):'No matching academic activities are scheduled in that range.',{tool:'academic_calendar'});
  }

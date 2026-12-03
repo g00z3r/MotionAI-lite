@@ -46,7 +46,7 @@ export async function importSyllabus(input:SyllabusImport,state:StudentContext):
    return !individual;
  });
  ai.milliseconds=Math.round(performance.now()-inferenceStarted);
- return {...syllabusResult(draft,state),text:layout.text,importKey:syllabusKey(pdfBytes(input)),sourceRevision:state.revision,semesterId:state.semester.id,extraction:{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds,ai}};
+ return {...syllabusResult(draft,state),text:layout.text,importKey:syllabusKey(pdfBytes(input)),sourceRevision:state.revision,semesterId:state.semester.id,clockKey:state.clock?.key,extraction:{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds,ai}};
 }
 export const syllabusKey=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 
