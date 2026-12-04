@@ -140,7 +140,7 @@ See the [Pass 3.7 checkpoint](docs/PASS37_CHECKPOINT.md) for the baseline, measu
 
 - [x] Use a shared server clock with isolated profiles and persisted simulation controls.
 - [x] Assemble the McMaster demo through the reviewed import and scheduling services. Preserve the old demo and verify an offline recreation from reviewed sources.
-- [x] Preserve chat context for dates, commitment creation, clarification and cancellation. Put typed input and action review in the same conversation.
+- [x] Preserve chat context for dates, commitment creation, clarification and cancellation. Put typed input and action review in the same conversation. Verify that a standalone date resolves an already authorized cancellation against the saved candidates without another inference call.
 - [x] Exercise Qwen3.5 2B against genuine course data. Keep clear planner requests on validated deterministic paths and retain supplementary local inference.
 
 [Pass 3.8 checkpoint](docs/PASS38_CHECKPOINT.md) records the selected sections, source decisions, practical checks and model limits.

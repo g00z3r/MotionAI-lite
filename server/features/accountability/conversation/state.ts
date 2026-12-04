@@ -83,7 +83,7 @@ export interface SessionState {
   attachment?:{filename:string;base64:string};
   task?: {service:string;args:Record<string,unknown>;waiting?:string;kind?:string;revision?:number; pendingHour?:{field:'startTime'|'endTime';hour:number}};
   suspended?: SessionState['task'][];
-  selection?: {ids:string[];index?:number;operation:'cancel'|'edit';text:string;revision?:number};
+  selection?: {ids:string[];index?:number;operation:'cancel'|'edit';text:string;revision?:number;reviewRequested?:boolean};
   goalDialogue?: {courseId?:string;stage:'subject'|'problem'|'alternative'|'weekendTime'|'weekendCourse'};
   lastGoalId?:string;
   lastCourseId?: string;

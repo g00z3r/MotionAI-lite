@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { useTestInference, type InferenceTask } from '../server/ai/runtime';
 import { openAcademicClock } from '../server/core/academicClock';
 import { createFallDemo } from '../server/core/fallDemo';
 import { createServices } from '../server/core/services';
@@ -80,4 +81,51 @@ test('semester dates and commitment clarifications retain context without modify
   assert.equal(added.length,2);
   assert.deepEqual(added.map(c=>localParts(Date.parse(c.start),state.profile.timezone).date),['2026-10-22','2026-10-20']);
   assert.equal(Date.parse(added[1].end)-Date.parse(added[1].start),45*60000);
+});
+
+test('a cancellation report resolves a date reply against saved candidates without more inference', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'motion-cancel-date-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const clock = await openAcademicClock(join(root, 'clock.json'));
+  const store = await openStore(join(root, 'db.json'), { seed: createFallDemo, clock: zone => clock.snapshot(zone) });
+  const services = createServices(store);
+  const add = (title: string, date: string) => services.addCommitment({
+    title, start: `${date}T00:30:00Z`, end: `${date}T02:00:00Z`
+  });
+  for (const date of ['2026-09-06', '2026-09-13', '2026-09-27', '2026-10-04']) await add('Café shift', date);
+  const target = await add('Café shift', '2026-09-20'); // September 19 in Toronto
+  await add('Volunteer meeting', '2026-09-21');
+  const before = store.read();
+  const calls: string[] = [];
+  t.after(useTestInference({
+    async generate<T>(task: InferenceTask<T>) {
+      calls.push(task.name);
+      if (task.name === 'conversation.route') return task.schema.parse({ intent: 'cancel_commitment' });
+      if (task.name === 'conversation.policy') return task.schema.parse({ situation: 'definite_request_or_actual_report' });
+      if (task.name === 'conversation.selection') return task.schema.parse({ replyType: 'answer' });
+      throw new Error(`Unexpected inference task: ${task.name}`);
+    }
+  }));
+  const talk = (text: string) => handleVoiceCommand(services, { text, sessionId: 'cancel-date' });
+  const ask = await talk("my cafe shift om the 19th was cut so we're gonna have to remove it");
+  assert.match(ask.reply, /Which commitment.*2 more/);
+  assert.equal(store.read().revision, before.revision);
+  assert.match((await talk('on September 20')).reply, /None of those commitments is on 2026-09-20/);
+  assert.equal(store.read().revision, before.revision);
+  const result = await talk('the 19th of september');
+  assert.equal(result.mutated, true);
+  assert.match(result.reply, /Cancelled "Café shift" on 2026-09-19/);
+  assert.deepEqual(store.read().commitments, before.commitments.filter(event => event.id !== target.id));
+  assert.deepEqual(store.read().logs, before.logs);
+  assert.deepEqual(calls, ['conversation.route', 'conversation.policy']);
+
+  await add('Café shift', '2026-09-13');
+  const revision = store.read().revision;
+  assert.match((await talk('review before saving: cancel my café shift')).reply, /Which commitment/);
+  assert.match((await talk('September 12')).reply, /several commitments on 2026-09-12/);
+  assert.equal(store.read().revision, revision);
+  assert.match((await talk('first')).reply, /I selected.*Café shift/);
+  const review = await talk('yes');
+  assert.equal(review.status, 'needs_confirmation', review.reply);
+  assert.equal(store.read().revision, revision);
 });

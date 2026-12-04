@@ -69,7 +69,7 @@ test('semantic interpretation executes a validated shared action, and undo prese
   try {
     const event = await f.services.addCommitment({ title: 'Meeting with Rob', start: '2026-10-20T16:00:00-04:00', end: '2026-10-20T17:00:00-04:00' });
     const before = f.store.read();
-    reset = fake([turn('removeCommitment', 'Cancel my meeting with Rob'), { input: { id: event.id }, question: null }, turn('none', 'undo', { followup: 'undo' })]);
+    reset = fake([turn('removeCommitment', 'Cancel my meeting with Rob')]);
     const result = await handleVoiceCommand(f.services, { text: 'Rob bailed on me', sessionId: 'ai-remove' });
     assert.equal(result.mutated, true); assert.equal(result.data?.intelligence && (result.data.intelligence as {used:boolean}).used, true);
     assert.ok(!f.store.read().commitments.some(c => c.id === event.id));
@@ -80,7 +80,7 @@ test('semantic interpretation executes a validated shared action, and undo prese
 test('uncertain agreement, hypothetical and unknown IDs do not mutate academic state', async () => {
   const f = await fixture(); let reset = () => {};
   try {
-    reset = fake([turn('none', 'Maybe, I am not sure', { mode: 'uncertain' }), turn('removeCommitment', 'Cancel the meeting'), { input: { id: 'invented-record' }, question: null }]);
+    reset = fake([turn('none', 'Maybe, I am not sure', { mode: 'uncertain' }), turn('removeCommitment', 'Cancel the meeting')]);
     const before = f.store.read();
     await handleVoiceCommand(f.services, { text: 'kinda ig', sessionId: 'ai-safe' });
     const result = await handleVoiceCommand(f.services, { text: 'remove that appointment', sessionId: 'ai-safe' });

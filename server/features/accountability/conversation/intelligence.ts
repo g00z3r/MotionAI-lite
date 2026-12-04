@@ -9,11 +9,11 @@ import { routeTurn } from './routing';
 import { navigationPanel } from '../../../../shared/navigation';
 import { recordMatches, understand } from './language';
 import { declaresCommitment, extractTimeRange, extractSingleTime, splitModificationClauses, durationMinutesBetween, addMinutesToLocal, parseMinutesMention, findMentionedCourse, findMatchingCommitments } from './entities';
-import { localTimestamp, addDays, mentionedWeekdays } from './resolution';
+import { localTimestamp, addDays, mentionedWeekdays, standaloneDate } from './resolution';
 import { runServiceAction, describeChange } from './serviceActions';
 import { say, formatReadReply, buildBriefingCard, documentReply } from './responses';
 import { createTools } from './actions';
-import { cancelCommitment, completeTask, moveCommitment, isUndoRequest } from './dialogue';
+import { completeTask, moveCommitment, isUndoRequest, requestCommitmentCancellation } from './dialogue';
 import { fillSlots } from './slots';
 import { suggestOpportunities } from './academicDialogue';
 import nlp from 'compromise';
@@ -70,7 +70,8 @@ export async function interpretTurn(text: string, ctx: StudentContext, session: 
   if(/^(?:resume|continue)[.! ]*$/i.test(text)&&(session.suspended?.length||session.aiSuspended?.length||session.checkIn))return {mode:'request',service:'none',followup:'resume',utterance:text,clauses:[],source:'control'};
   // Typed forms already know the missing field. Literal slot answers and date
   // corrections need no second, competing interpretation of the conversation.
-  if (session.task && !guard.question && !guard.actionAuthorized && !guard.hypothetical && !guard.uncertain && !guard.negative)
+  if (!guard.question && !guard.actionAuthorized && !guard.hypothetical && !guard.uncertain && !guard.negative
+      && (session.task || session.selection?.operation === 'cancel' && standaloneDate(text, ctx)))
     return { mode:'request', service:'none', followup:'answer', utterance:text, clauses:[],source:'control' };
   let active = !!(session.pending || session.reviewedProposal || session.selection || session.task || session.aiTask || session.suspended?.length || session.aiSuspended?.length || session.goalDialogue || session.checkIn || session.academicSuggestion || session.academicCreate || session.academicEdit || session.undo);
   if(active && literalApproval(text))return {mode:'request',service:'none',followup:'affirm',utterance:text,clauses:[],source:'control'};
@@ -79,7 +80,7 @@ export async function interpretTurn(text: string, ctx: StudentContext, session: 
     const {replyType}=await intelligence.generate({name:'conversation.selection',maxTokens:70,
       schema:z.object({replyType:z.enum(['affirm','other','answer','reject','uncertain','new_request'])}).strict(),
       instruction:'Interpret a reply while resolving WHICH record an already requested edit refers to. affirm confirms the currently selected record, including a brief informal acknowledgement of the direct selection question; brevity is not hedging. other corrects the choice to another candidate and is NOT uncertainty about editing. answer supplies a candidate name/number. reject abandons the request. uncertain expresses actual indecision. new_request is a self-contained new topic. If no record is selected, require an answer rather than affirm. No actions are executed.',
-      input:{message:text,originalRequest:selection.text,operation:selection.operation,selected:selection.index!==undefined?candidates[selection.index]:null,candidates:candidates.map(c=>({title:c.title,start:c.start})),question:session.messages.at(-1)?.content.slice(-600)}});
+      input:{message:text,originalRequest:selection.text.slice(0,300),operation:selection.operation,selected:selection.index!==undefined?candidates[selection.index]:null,candidates:candidates.slice(0,3).map(c=>({title:c.title,start:c.start})),candidateCount:candidates.length,question:session.messages.at(-1)?.content.slice(-300)}});
     if(replyType==='uncertain')selection.index=undefined;
     if(replyType==='affirm'&&selection.index===undefined)return {mode:'request',service:'none',followup:'answer',utterance:text,clauses:[]};
     if(replyType!=='new_request')return {mode:replyType==='uncertain'?'uncertain':'request',service:'none',followup:replyType==='uncertain'?'answer':replyType,utterance:text,clauses:[]};
@@ -161,6 +162,12 @@ export async function aiAction(services: ApplicationServices, original: string, 
   }
   if (retainedTask && retainedTask.service !== service && !readServices.has(service)) {
     (session.aiSuspended ||= []).push(retainedTask); session.aiSuspended = session.aiSuspended.slice(-3); session.aiTask = undefined;
+  }
+  if (service === 'removeCommitment') {
+    const meaning = await understand(original, ctx, false);
+    checkInferenceCancellation();
+    session.aiTask = undefined;
+    return requestCommitmentCancellation(services, ctx, session, original, meaning);
   }
   if(service==='updateAvailability'){
     const current=await services.getStudentContext({});
@@ -342,10 +349,9 @@ export async function aiAction(services: ApplicationServices, original: string, 
   }
   const targetCourse = args.courseId || ctx.goals.find(g=>g.id===args.goalId)?.courseId || ctx.assessments.find(a=>a.id===args.assessmentId)?.courseId;
   if (course && targetCourse && course.id !== targetCourse) return say(`That record does not belong to ${course.name}. Which item should I use?`);
-  if (['removeCommitment','editCommitment'].includes(service)) {
+  if (service === 'editCommitment') {
     const sourceText = splitModificationClauses(original)?.source || original;
-    const sourceDate = service === 'removeCommitment' && parsedDates.dates.length === 1 ? parsedDates.dates[0] : undefined;
-    const matches = findMatchingCommitments(ctx,sourceText,session,sourceDate);
+    const matches = findMatchingCommitments(ctx,sourceText,session);
     if (!matches.length) {
       const {relation}=await intelligence.generate({name:'event.reference',maxTokens:70,schema:z.object({relation:z.enum(['new_personal_plan','change_to_existing','unclear'])}).strict(),
         instruction:'Does this message announce a NEW personal plan, or change/cancel an EXISTING event? A future intention to socialize is a new plan unless it explicitly refers to an existing event. No event matching the message was found. Do not invent a target or execute anything.',input:{message:original}});
@@ -354,11 +360,11 @@ export async function aiAction(services: ApplicationServices, original: string, 
     }
     if (matches.length > 1) {
       session.aiTask = undefined;
-      session.selection = {ids:matches.map(c=>c.id),operation:service==='removeCommitment'?'cancel':'edit',text:original,revision:ctx.revision};
+      session.selection = {ids:matches.map(c=>c.id),operation:'edit',text:original,revision:ctx.revision};
       return say(`Which commitment? ${matches.map((c,i)=>`${i+1}. ${c.title} (${c.start})`).join('; ')}`);
     }
     if (matches.length===1 && args.id!==matches[0].id) {
-      session.selection={ids:[matches[0].id],index:0,operation:service==='removeCommitment'?'cancel':'edit',text:original,revision:ctx.revision};
+      session.selection={ids:[matches[0].id],index:0,operation:'edit',text:original,revision:ctx.revision};
       return say(`Do you mean ${matches[0].title} on ${matches[0].start}?`);
     }
   }
@@ -429,12 +435,8 @@ export async function aiAction(services: ApplicationServices, original: string, 
     const semesterTarget=service==='selectSemester'?semesters.find(s=>s.id===args.id):undefined;
     const detail=semesterTarget?`${semesterTarget.label}: ${semesterTarget.start}–${semesterTarget.end}`:describeChange(service,args,ctx);
     const summary = `${cap?.label || service}: ${detail}. Confirm to save this change.`;
-    const action = { tool: service === 'removeCommitment' ? 'remove_commitment' : 'service_action', title: cap?.label || service, summary,
-      args: service === 'removeCommitment' ? { commitmentId: args.id } : { service, input: parsed.data } };
+    const action = { tool: 'service_action', title: cap?.label || service, summary, args: { service, input: parsed.data } };
     return say(summary, { status: 'needs_confirmation', pendingAction: action });
-  }
-  if (service === 'removeCommitment') {
-    return cancelCommitment(services,ctx,session,String(args.id));
   }
   return runServiceAction(services, service, parsed.data as Record<string, unknown>);
 }

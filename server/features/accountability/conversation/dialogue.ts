@@ -1,11 +1,12 @@
 import type { ApplicationServices } from '../../../../shared/services';
 import type { StudentContext } from '../../../../shared/types';
+import { localParts } from '../../../../shared/calendarTime';
 import { schemas } from '../../../core/validation';
 import { ServiceError } from '../../../core/errors';
 import { capabilities } from './capabilities';
 import { createTools, describeProposal, resolveCourse, addDays } from './actions';
 import { declaresCommitment, findDateToken, findMatchingCommitments, findMentionedCourse, extractTimeRange, extractSingleTime, splitModificationClauses, addMinutesToLocal, durationMinutesBetween, parseMinutesMention } from './entities';
-import { localTimestamp, resolveDate } from './resolution';
+import { localTimestamp, resolveDate, standaloneDate } from './resolution';
 import { understand, recordMatches, type Meaning } from './language';
 import { fillSlots } from './slots';
 import { say, buildProposalCard, buildBriefingCard, formatReadReply, documentReply } from './responses';
@@ -79,11 +80,33 @@ export async function completeTask(services: ApplicationServices, ctx: StudentCo
         throw error;
     }
 }
+function commitmentChoices(records: StudentContext['commitments']) {
+    const examples = records.slice(0, 3).map((r, i) => `${i + 1}. ${r.title} (${r.start})`).join(' · ');
+    return records.length > 3 ? `${examples} and ${records.length - 3} more` : examples;
+}
+
+export async function requestCommitmentCancellation(services: ApplicationServices, ctx: StudentContext, session: SessionState, text: string, m: Meaning) {
+    if (m.dates.length > 1) return say('Which single commitment and date should I cancel?');
+    const people = m.people.filter(p => !/^mr\.? motion$/i.test(p));
+    const matches = findMatchingCommitments(ctx, text, session, m.dates[0])
+        .filter(c => people.every(p => c.title.toLowerCase().includes(p.toLowerCase())));
+    if (matches.length === 1) return cancelCommitment(services, ctx, session, matches[0].id);
+    if (!matches.length) return say('I could not identify that commitment. Which event and day do you mean?');
+    session.selection = { ids: matches.map(c => c.id), operation: 'cancel', text, revision: ctx.revision, reviewRequested: session.reviewRequested };
+    return say(`Which commitment? ${commitmentChoices(matches)}. You can choose by date, name, time, or the number shown.`);
+}
+
 export async function cancelCommitment(services: ApplicationServices, ctx: StudentContext, session: SessionState, id: string) {
-    const target = ctx.commitments.find(c => c.id === id);
+    const current = await services.getStudentContext({});
+    if (current.revision !== ctx.revision || current.semester.id !== ctx.semester.id || current.clock?.key !== ctx.clock?.key)
+        return say('The planner changed since that request. Please name the commitment and date again.');
+    const target = current.commitments.find(c => c.id === id);
     if (!target)
         return say('That commitment no longer exists. Nothing was changed.');
+    const date = localParts(Date.parse(target.start), current.profile.timezone).date;
+    if (date < current.today) return say('That commitment is in the past.');
     session.lastCommitmentId = id;
+    if (session.selection?.reviewRequested) session.reviewRequested = true;
     session.selection = undefined;
     if (session.reviewRequested) {
         const summary = `Cancel "${target.title}" on ${target.start}?`;
@@ -92,7 +115,7 @@ export async function cancelCommitment(services: ApplicationServices, ctx: Stude
     await services.removeCommitment({ id });
     const updated = await services.getStudentContext({}), proposal = updated.proposals.at(-1);
     const schedule = proposal && proposal.sourceRevision === updated.revision ? describeProposal(updated, proposal) : undefined;
-    return say(`Cancelled "${target.title}" on ${target.start.slice(0, 10)}. ${schedule?.message || ''} You can say undo.`, { tool: 'remove_commitment', mutated: true, ...(schedule ? { schedule, card: buildProposalCard(schedule) } : {}) });
+    return say(`Cancelled "${target.title}" on ${date}. ${schedule?.message || ''} You can say undo.`, { tool: 'remove_commitment', mutated: true, ...(schedule ? { schedule, card: buildProposalCard(schedule) } : {}) });
 }
 export async function moveCommitment(services: ApplicationServices, ctx: StudentContext, session: SessionState, id: string, text: string, m: Meaning) {
     const target = ctx.commitments.find(c => c.id === id);
@@ -179,14 +202,23 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
     // A selection stays a question until the student commits to the chosen record.
     if (session.selection) {
         const sel = session.selection, records = sel.ids.map(id => ctx.commitments.find(c => c.id === id)).filter(c => !!c);
-        if(sel.revision!==undefined&&sel.revision!==ctx.revision){sel.revision=ctx.revision;sel.index=undefined;sel.ids=records.map(r=>r.id);return say(`The planner changed since that question. Current choices: ${records.map((r,i)=>`${i+1}. ${r.title} (${r.start})`).join('; ')||'none of the original commitments remain'}. Which one do you mean now?`);}
+        if(sel.revision!==undefined&&sel.revision!==ctx.revision){sel.revision=ctx.revision;sel.index=undefined;sel.ids=records.map(r=>r.id);return say(`The planner changed since that question. Current choices: ${commitmentChoices(records)||'none of the original commitments remain'}. Which one do you mean now?`);}
+        const date = sel.operation === 'cancel' && !m.question && !m.hypothetical && !m.uncertain && !m.negative && standaloneDate(text, ctx);
+        if (date) {
+            sel.index = undefined;
+            const matches = records.filter(r => localParts(Date.parse(r.start), ctx.profile.timezone).date === date);
+            if (!matches.length) return say(`None of those commitments is on ${date}. Which date do you mean?`);
+            if (matches.length === 1) return cancelCommitment(services, ctx, session, matches[0].id);
+            sel.ids = matches.map(r => r.id);
+            return say(`I found several commitments on ${date}. Which one? ${commitmentChoices(matches)}.`);
+        }
         const ordinal = lower.match(/\b(first|second|third|last|1|2|3)\b/)?.[1];
         let index = ordinal ? ({ first: 0, second: 1, third: 2, last: records.length - 1, '1': 0, '2': 1, '3': 2 }[ordinal]) : undefined;
         if (/\bother (?:one|meeting|event)\b/.test(lower)) {
             if (records.length === 2)
                 index = sel.index === undefined ? 1 : 1 - sel.index;
             else
-                return say(`Which other one? ${records.map((r, i) => `${i + 1}. ${r.title} ${r.start}`).join('; ')}`);
+                return say(`Which other one? ${commitmentChoices(records)}`);
         }
         if (index === undefined) {
             const matches = recordMatches(text, records, r => [r.title, r.start.slice(11, 16)]);
@@ -294,20 +326,8 @@ export async function dialogue(services: ApplicationServices, text: string, ctx:
     }
     // Data-specific cancellation must have both an intention and a resolvable target.
     const cancel = /\b(?:cancel(?:led|ed)?|called off|remove|delete|drop|not going|no longer|not have .+ anymore|don't have .+ anymore|clear .+ visit)\b/i.test(text) || m.intent === 'cancel' && m.score >= 0.53 && m.margin >= 0.06 && !/^(?:when|why|what|did|has|is)\b/i.test(text) && !/\b(?:add|book|schedule|i have|i will|i'll|going to a|going to my)\b/i.test(text);
-    if (cancel && !/\b(?:documents?|files?|syllabus|courses?|assessments?|semesters?|study|sessions?|availability|window|range)\b/i.test(text)) {
-        let matches = findMatchingCommitments(ctx, text, session, m.dates.length === 1 ? m.dates[0] : undefined);
-        // People from NLP constrain a match instead of permitting a generic same-day event.
-        const people = m.people.filter(p => !/^mr\.? motion$/i.test(p));
-        if (people.length)
-            matches = matches.filter(c => people.every(p => c.title.toLowerCase().includes(p.toLowerCase())));
-        if (matches.length === 1)
-            return cancelCommitment(services, ctx, session, matches[0].id);
-        if (matches.length > 1) {
-            session.selection = { ids: matches.map(c => c.id), operation: 'cancel', text, revision:ctx.revision };
-            return say(`Which commitment? ${matches.map((c, i) => `${i + 1}. ${c.title} (${c.start})`).join('; ')}. You can choose by name, time, or number.`);
-        }
-        return say('I could not identify that commitment. Which event and day do you mean?');
-    }
+    if (cancel && !/\b(?:documents?|files?|syllabus|courses?|assessments?|semesters?|study|sessions?|availability|window|range)\b/i.test(text))
+        return requestCommitmentCancellation(services, ctx, session, text, m);
     // Never let a semantic near-neighbor silently create a new record.
     let kind: string | undefined;
     if (!documentEdit && /\b(?:add|create|new|enrol|taking|edit|update|change)\b/i.test(text) && /\b(?:course|class)\b/i.test(text))

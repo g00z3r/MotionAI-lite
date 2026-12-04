@@ -50,9 +50,10 @@ function weekdayDate(ctx: StudentContext, v: string) {
   }
 }
 
-function parsedDates(text: string, ctx: StudentContext) {
+function parsedDates(text: string, ctx: StudentContext, dateOnly = false) {
   return parse(text, { instant: new Date(`${ctx.today}T12:00Z`), timezone: 0 }, { forwardDate: true }).flatMap(result => {
     const phrase = result.text.toLowerCase();
+    if (dateOnly && (result.end || result.start.isCertain('hour') || phrase === 'next week')) return [];
     if (phrase === 'next week') {
       const monday = addDays(ctx.today, 8 - weekdayOf(ctx.today));
       return [{phrase, dates: [monday]}];
@@ -98,6 +99,14 @@ export function datesMentioned(text: string, ctx: StudentContext): string[] {
   const dates = parsedDates(text, ctx).flatMap(result => result.dates);
   const ordinal = dates.length ? undefined : ordinalDate(text, ctx);
   return ordinal ? [ordinal] : [...new Set(dates)];
+}
+
+export function standaloneDate(text: string, ctx: StudentContext): string | undefined {
+  const value = text.trim().toLowerCase().replace(/[.!]+$/, '').replace(/^(?:on\s+)?(?:the\s+)?/, '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && validDate(value)) return value;
+  if (value === 'today') return ctx.today;
+  if (/^\d{1,2}(?:st|nd|rd|th)$/.test(value)) return ordinalDate(value, ctx) || undefined;
+  return parsedDates(value, ctx, true).find(result => result.phrase === value && result.dates.length === 1)?.dates[0];
 }
 
 export function resolveDate(ctx: StudentContext, value?: string): string {
