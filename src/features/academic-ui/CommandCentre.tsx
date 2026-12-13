@@ -82,7 +82,7 @@ export function StudyTarget({ goal, save, dirty }: { goal: AcademicGoal; save: S
   }}>
     <div className="form-grid">
       <label>Target grade (%)<input name="target" type="number" min={0} max={100} step="any" defaultValue={goal.targetGrade} required/></label>
-      <label>Minutes per week<input name="minutes" type="number" min={0} max={10080} defaultValue={goal.weeklyMinutes} required/></label>
+      <label>Course study target (minutes per week)<input name="minutes" type="number" min={0} max={10080} defaultValue={goal.weeklyMinutes} required/></label>
     </div>
     <fieldset><legend>Study days</legend><div className="weekday-choices">{weekdays.map((day, index) =>
       <label key={day}><input type="checkbox" name="day" value={index + 1} defaultChecked={!goal.studyWeekdays || goal.studyWeekdays.includes(index + 1)}/>{day}</label>)}</div></fieldset>

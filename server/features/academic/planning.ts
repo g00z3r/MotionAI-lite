@@ -1,9 +1,10 @@
 import { academicDeadlines } from '../../../shared/academicCalendar';
-import { isAllDayEvent, localParts, overlapsLocalDates } from '../../../shared/calendarTime';
+import { isAllDayEvent, localParts } from '../../../shared/calendarTime';
 import type { ApplicationServices } from '../../../shared/services';
 import type { DailyBriefing, StudentContext } from '../../../shared/types';
+import { defaultStudyWorkload } from '../../../shared/studyWorkload';
 import { ServiceError } from '../../core/errors';
-import { addDays, allocate, priority } from './engine';
+import { addDays, allocate } from './engine';
 import { previewAfterEdit } from './services';
 
 export function savePlanningAvailability(state: StudentContext, input: Parameters<ApplicationServices['updateAvailability']>[0], adapt = true) {
@@ -28,21 +29,41 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
   const today=state.sessions.filter(s=>s.date===date&&s.status==='planned');
   const plannedMinutes=today.reduce((n,s)=>n+s.durationMinutes,0);
   const completedMinutes=state.logs.filter(l=>l.date===date).reduce((n,l)=>n+l.actualMinutes,0);
-  const courses=[...state.courses].sort((a,b)=>priority(state,b,date)-priority(state,a,date));
-  const priorities=courses.slice(0,3).map(c=>`${c.name} (confidence ${c.confidence}/5, difficulty ${c.difficulty}/5, grade ${c.currentGrade}% toward a ${c.targetGrade}% goal)`).join('; ');
-  const plan=today.map(s=>`${state.courses.find(c=>c.id===s.courseId)?.name}: ${s.durationMinutes} min${s.mode==='timed'?` at ${new Intl.DateTimeFormat('en-CA',{timeZone:state.profile.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(s.start))}`:' flexible'}`).join('; ');
-  const deadlines=academicDeadlines(state).filter(a=>a.gradePercent===null&&a.dueDate>=date&&a.dueDate<=addDays(date,7)).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).map(a=>`${a.title} (${state.courses.find(c=>c.id===a.courseId)?.code}) due ${a.dueDate}`).join('; ');
-  const catchUp=state.sessions.filter(s=>s.status==='planned'&&s.date>=date&&s.title==='Catch-up study').reduce((n,s)=>n+s.durationMinutes,0);
-  const { outstandingCatchUpMinutes: outstanding, unscheduledMinutes } = allocate(state,date,state.profile.semesterEnd);
-  const unreported=state.sessions.filter(s=>s.status==='planned'&&s.date<date).reduce((n,s)=>n+s.durationMinutes,0);
-  const latest=state.proposals.at(-1);
-  const commitments = state.commitments.filter(c => overlapsLocalDates(c.start,c.end,date,addDays(date,2),state.profile.timezone)).map(c => c.title);
+  const from = addDays(date, -6), through = addDays(date, 6);
+  const deadlines=academicDeadlines(state).filter(a=>a.gradePercent===null&&a.dueDate>=date&&a.dueDate<=through)
+    .sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+  const { studyShortfalls, unscheduledMinutes } = allocate(state,date,through);
+  const short = studyShortfalls.flatMap(item=>{
+    const assessment = deadlines.find(a=>a.id===item.assessmentId);
+    return assessment ? [`${assessment.title} (${item.minutes} min)`] : [];
+  });
   const milestones=(state.academicActivities||[]).flatMap(row=>{
     const rule=row.flexible?.milestone;
     if(!row.aggregate||row.optionalAssessment||!rule||rule.before<date||rule.before>addDays(date,7))return [];
     const remaining=rule.count-(row.completions||[]).filter(day=>day<rule.before).length;
     return remaining>0?[row.title+' needs '+remaining+' more before '+rule.before]:[];
   });
-  const target = state.goals.reduce((sum, goal) => sum + goal.weeklyMinutes, 0);
-  return {id:`briefing-${date}`,date,plannedMinutes,completedMinutes,text:`${state.profile.name.split(' ')[0]}, you have ${plannedMinutes} minutes planned and ${completedMinutes} minutes logged today. ${plan||'No sessions today.'} Priority courses: ${priorities||'Start by adding a course'}. Recommendations consider confidence, difficulty, grade gaps and deadline urgency. Upcoming deadlines: ${deadlines||'none in the next seven days'}. ${milestones.length?'Flexible requirements. '+milestones.join('. ')+'. ':''}Outstanding catch-up: ${outstanding} min; ${catchUp} min currently scheduled. Past unreported work: ${unreported} min. Weekly study targets total ${target} min. ${unscheduledMinutes ? unscheduledMinutes + ' min could not fit in the remaining plan. ' : ''}Upcoming commitments: ${commitments.slice(0, 4).join(', ') || 'none in the next two days'}. ${latest?.status==='pending' && latest.sourceRevision===state.revision?`Latest proposal: ${latest.reason}; ${latest.unscheduledMinutes} min could not fit.`:''}`};
+  const outcome = state.logs.filter(log=>log.date>=from && log.date<=date && log.outcome==='finished').at(-1);
+  const finished = state.assessments.find(a=>a.id===state.sessions.find(s=>s.id===outcome?.sessionId)?.assessmentId);
+  const struggling = state.courses.find(course=>state.logs.filter(log=>log.date>=from && log.date<=date && log.outcome==='struggling' &&
+    state.sessions.some(s=>s.id===log.sessionId && s.courseId===course.id)).length >= 2);
+  const unreachable = state.courses.find(course=>{
+    if (course.details?.gradingMode && course.details.gradingMode!=='weighted') return false;
+    const items=state.assessments.filter(a=>a.courseId===course.id);
+    if (items.some(a=>a.groupId) || items.reduce((n,a)=>n+a.weightPercent,0)!==100) return false;
+    return items.reduce((n,a)=>n+(a.gradePercent ?? 100)*a.weightPercent/100,0) + .05 < course.targetGrade;
+  });
+  const rule = state.profile.studyWorkload ?? defaultStudyWorkload;
+  const text = [
+    plannedMinutes ? `Today's study includes ${today.slice(0,3).map(s=>s.title).join(', ')}.`
+      : state.courses.length ? 'There is no study on your calendar today.' : 'Start by adding a course.',
+    deadlines.length ? `Coming up soon are ${deadlines.slice(0,3).map(a=>`${a.title} on ${a.dueDate}`).join(', ')}.` : '',
+    finished ? `You finished the planned study for ${finished.title}.` : '',
+    short.length ? `More preparation may be needed for ${short.slice(0,3).join(', ')}. Consider checking what to prioritize with your instructor.`
+      : unscheduledMinutes ? `Some study does not fit your availability or your ${rule.weeklyMinutes}-minute weekly limit.` : '',
+    struggling ? `You reported struggling with ${struggling.name} more than once this week. Consider taking specific questions to office hours.` : '',
+    unreachable ? `Check your grade target for ${unreachable.name} against the remaining assessment weights.` : '',
+    ...milestones.map(message=>message+'.')
+  ].filter(Boolean).join(' ');
+  return {id:`briefing-${date}`,date,plannedMinutes,completedMinutes,text};
 }

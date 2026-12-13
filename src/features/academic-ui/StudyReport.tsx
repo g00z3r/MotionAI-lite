@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { StudentContext, StudyReport as Report } from '../../../shared/types';
+import type { StudentContext, StudyOutcome, StudyReport as Report } from '../../../shared/types';
+import { studyOutcomeLabels } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import { monthDay } from './workspaceDates';
@@ -8,9 +9,7 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
   s: StudentContext; checkIn: boolean; save: Save; done: () => void; initialSession?: string;
 }) {
   const [selected, setSelected] = useState(initialSession || '');
-  const [outcomes, setOutcomes] = useState<Record<string, Report['status'] | ''>>(
-    initialSession ? { [initialSession]: 'completed' } : {}
-  );
+  const [outcomes, setOutcomes] = useState<Record<string, StudyOutcome | ''>>({});
   const [pending, setPending] = useState(false);
   const sessions = s.sessions.filter(session => session.date <= s.today && session.status === 'planned')
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -22,9 +21,12 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
   return <form className="workflow" onSubmit={async event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const reports = relevant.flatMap(session => {
-      const status = outcomes[session.id] || (!checkIn ? 'completed' : '');
-      return status ? [{ sessionId: session.id, status, actualMinutes: status === 'missed' ? 0 : Number(form.get(session.id)) }] : [];
+    const reports = relevant.flatMap((session): Report[] => {
+      const outcome = outcomes[session.id] || (!checkIn ? 'progress' : '');
+      if (!outcome) return [];
+      const skipped = outcome === 'skipped';
+      return [{ sessionId: session.id, status: skipped ? 'missed' : 'completed', outcome,
+        actualMinutes: skipped ? 0 : Number(form.get(session.id)) }];
     });
     if (!checkIn && !reports.length) return;
     const confidence = Object.fromEntries(s.courses.flatMap(course => {
@@ -48,15 +50,16 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
       </select></label>}
     {!(checkIn ? today : sessions).length && <p>No sessions to report {checkIn ? 'today.' : 'yet.'}</p>}
     {relevant.map(session => {
-      const result = outcomes[session.id] || (!checkIn ? 'completed' : '');
+      const result = outcomes[session.id] || (!checkIn ? 'progress' : '');
       return <fieldset key={session.id}>
         <legend>{courseCode(session.courseId)} · {session.title}</legend>
         <label>Result<select value={result} onChange={event =>
-          setOutcomes({ ...outcomes, [session.id]: event.target.value as Report['status'] | '' })}>
+          setOutcomes({ ...outcomes, [session.id]: event.target.value as StudyOutcome | '' })}>
           {checkIn && <option value="">Leave unreported</option>}
-          <option value="completed">Studied</option><option value="missed">Missed</option>
+          {Object.entries(studyOutcomeLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>
-        {result === 'completed' && <label>Time studied (minutes)<input required name={session.id} type="number" min={0} max={10080} defaultValue={session.durationMinutes}/></label>}
+        {result && result !== 'skipped' && <label>Time studied (minutes)<input required name={session.id} type="number" min={0} max={10080} defaultValue={session.durationMinutes}/></label>}
+        {result === 'finished' && session.assessmentId && <p>Use this when you’re done preparing or working on this assessment.</p>}
       </fieldset>;
     })}
     {checkIn && <details><summary>Add a note or update course confidence</summary>

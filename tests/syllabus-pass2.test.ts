@@ -56,6 +56,7 @@ test('numbered grading prose, alternate weighting, and selected recurrence save 
  const directory=await mkdtemp(join(tmpdir(),'motion-syllabus-review-'));
  try{
   const path=join(directory,'db.json'),store=await openStore(path),services=createServices(store);
+  await store.mutate(s=>{s.academicActivities=[];s.sessions=[];s.logs=[];s.assessments=[];});
   const pdfBase64=positionedPdf([
    {text:'HUM 3AB2 Civic Practices'}, {text:'Fall 2026'},
    {text:'Assessment'},{text:'1. Studio Exercises: 30% (2 exercises x 15%), October 23,'},

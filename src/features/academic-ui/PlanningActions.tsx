@@ -192,7 +192,7 @@ export function PlanActions({ s, save, busy, review }: { s: StudentContext; save
   return <div className="workflow">
     <div className="form-actions">
       <button disabled={occupied || !s.courses.length} onClick={() => void replan()}>{s.sessions.length ? 'Preview updated plan' : 'Create study plan'}</button>
-      <button className="secondary" disabled={occupied || !s.logs.length} onClick={() => void replan(true)}>Preview catch-up</button>
+      <button className="secondary" disabled={occupied || !s.logs.length} onClick={() => void replan(true)}>Review remaining study</button>
     </div>
     <details><summary>Move a session or work ahead</summary>
       <form onSubmit={async event => {

@@ -59,7 +59,15 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
     </div>}
     <div className="change-summary">
       <p><strong>{counts.length ? counts.join(' · ') : 'No study sessions change'}</strong></p>
+      {proposal.studyLimitException && <p>Your requested move makes a one-time exception to a study limit or break.</p>}
       {proposal.unscheduledMinutes > 0 && <p>{proposal.unscheduledMinutes} min of study do not fit in the current plan.</p>}
+      {!!proposal.studyShortfalls?.length && <details className="workspace-disclosure"><summary>Assessments that may need more time</summary>
+        <ul>{proposal.studyShortfalls.map(item=>{
+          const assessment = s.assessments.find(a=>a.id===item.assessmentId);
+          return assessment && <li key={item.assessmentId}>{assessment.title} · {item.minutes} min · due {monthDay(assessment.dueDate)}</li>;
+        })}</ul>
+        <p>Review the work that matters most, or ask your instructor what to prioritize.</p>
+      </details>}
     </div>
     {proposal.changes.length > 0 && <details className="workspace-disclosure">
       <summary>See all {proposal.changes.length} study changes</summary>

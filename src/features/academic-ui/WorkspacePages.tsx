@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
 import type { Assessment, StudentContext } from '../../../shared/types';
+import { defaultStudyWorkload } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import { calendarEntries, type CalendarEntry, type CalendarType } from './calendarLayout';
 import { EntryRow } from './Planner';
@@ -37,6 +38,10 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
     </div>
     {pending && <div className="schedule-notice"><div><strong>Suggested calendar changes</strong><p>Review what would move before applying.</p></div>
       <button className="secondary" onClick={() => openWorkflow({ view: 'review' })}>Review changes</button></div>}
+    {s.legacyStudyPlan && !pending && <div className="schedule-notice">
+      <div><strong>Review your study plan</strong><p>New plans use the weekly budget and protected time in Settings.</p></div>
+      <button className="secondary" onClick={() => openWorkflow({ view: 'plan' })}>Preview updated plan</button>
+    </div>}
     {!s.courses.length && <div className="schedule-notice"><p>Add a course to see deadlines and plan study.</p><button onClick={addCourse}>Add a course</button></div>}
     {s.courses.length > 0 && !s.sessions.length && !pending && <div className="schedule-notice">
       <div><strong>Set up your study plan</strong><p>Add your classes and the hours you can study.</p></div>
@@ -90,7 +95,8 @@ export function Progress({ s, grade, report, openCourse }: {
     </div></div>
     <div className="today-columns">
       <section className="workspace-section"><h2>Study this week</h2>
-        <p className="day-summary">{weeklyLogs.reduce((minutes, log) => minutes + log.actualMinutes, 0)} min reported since {shortDate(monday)}</p>
+        <p className="day-summary">{weeklyLogs.reduce((minutes, log) => minutes + log.actualMinutes, 0)} min reported since {shortDate(monday)} · {(s.profile.studyWorkload ?? defaultStudyWorkload).weeklyMinutes} min weekly budget</p>
+        {weeklyLogs.some(log=>log.outcome==='finished') && <p>{weeklyLogs.filter(log=>log.outcome==='finished').length} study reports marked finished this week</p>}
         {s.courses.map(course => {
           const goal = s.goals.find(item => item.courseId === course.id);
           const minutes = weeklyLogs.filter(log => s.sessions.some(item => item.id === log.sessionId && item.courseId === course.id)).reduce((total, log) => total + log.actualMinutes, 0);
@@ -133,6 +139,20 @@ export function Progress({ s, grade, report, openCourse }: {
 export function Settings({ editor, createSemester }: { editor: EditorProps; createSemester: (name: string, start: string, end: string) => void }) {
   return <section className="workspace-page settings-page">
     <div className="page-heading"><h1 tabIndex={-1}>Settings</h1></div>
+    <div className="workspace-section appearance-setting">
+      <label>Appearance
+        <select defaultValue={document.documentElement.dataset.appearance} onChange={event => {
+          const preference = event.currentTarget.value;
+          document.documentElement.dataset.appearance = preference;
+          // The head script reads this before the first paint.
+          try { localStorage.setItem('motion-appearance', preference); } catch {}
+        }}>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="system">System</option>
+        </select>
+      </label>
+    </div>
     <Profile {...editor}/>
     <details className="workspace-disclosure"><summary>Semester dates and breaks</summary>
       <SemesterDetails {...editor}/>

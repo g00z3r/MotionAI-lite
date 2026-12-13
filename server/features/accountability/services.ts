@@ -5,8 +5,10 @@ import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 import { adaptAfterCheckIn, previewAfterEdit } from '../academic/services';
 import { academicBriefing } from '../academic/planning';
+import { studyReportSchema } from '../../core/validation';
 
 export function recordStudy(state: StudentContext, input: StudyReport): StudyLog {
+  studyReportSchema.parse(input);
   const session = requireRecord(state.sessions.find(s => s.id === input.sessionId), 'Session');
   if (session.date > state.today) throw new ServiceError('FUTURE_SESSION', 'Cannot log a future session.');
   if (session.status !== 'planned') throw new ServiceError('ALREADY_LOGGED', 'This session already has a result.');
@@ -21,7 +23,7 @@ export function accountabilityServices(store: Store): Pick<ApplicationServices, 
   return {
     logStudySession: input => store.mutate(state => {
       const log = recordStudy(state, input);
-      previewAfterEdit(state, 'Study reported: reconcile remaining work and extra minutes logged');
+      previewAfterEdit(state, 'Study reported: review what still needs attention');
       return log;
     }),
     submitCheckIn: input => store.mutate(state => {

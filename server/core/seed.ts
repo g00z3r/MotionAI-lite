@@ -1,10 +1,14 @@
-import type { StudentContext, StudySession } from '../../shared/types';
-export const DEMO_MIDTERM_TIMES: Record<string, { dueDate: string; start: string; end: string }> = {
-  'midterm-calculus': { dueDate: '2026-10-23', start: '2026-10-23T10:00:00-04:00', end: '2026-10-23T12:00:00-04:00' },
-  'midterm-cs': { dueDate: '2026-10-24', start: '2026-10-24T13:00:00-04:00', end: '2026-10-24T15:00:00-04:00' },
-  'midterm-psych': { dueDate: '2026-10-25', start: '2026-10-25T10:00:00-04:00', end: '2026-10-25T11:30:00-04:00' },
-  'midterm-physics': { dueDate: '2026-10-26', start: '2026-10-26T14:00:00-04:00', end: '2026-10-26T16:00:00-04:00' }
-};
+import { createHash } from 'node:crypto';
+import type { AcademicActivity, Commitment, StudentContext, StudyOutcome } from '../../shared/types';
+import { instant } from '../../shared/calendarTime';
+import { calendarDay } from '../../shared/academicCalendar';
+import { defaultStudyWorkload } from '../../shared/studyWorkload';
+import { allocate } from '../features/academic/engine';
+
+const zone = 'America/Toronto';
+const today = '2026-10-19';
+const semester = { id: 'fall-2026', label: 'Fall 2026', start: '2026-09-08', end: '2026-12-18' };
+const time = (date: string, hour: number) => new Date(instant(date,hour*60,zone)).toISOString();
 
 export function createSeed(): StudentContext {
   const courses = [
@@ -13,19 +17,90 @@ export function createSeed(): StudentContext {
     { id: 'psych', code: 'PSY 101', name: 'Cognitive Psychology', color: '#d3944e', difficulty: 2, confidence: 4, currentGrade: 82, targetGrade: 85 },
     { id: 'physics', code: 'PHYS 110', name: 'Mechanics', color: '#508cce', difficulty: 5, confidence: 3, currentGrade: 75, targetGrade: 82 }
   ];
-  const sessions: StudySession[] = courses.flatMap((c, i) => [
-    { id: `past-${c.id}`, courseId: c.id, date: '2026-10-18', mode: 'flexible', durationMinutes: 45, status: 'completed', title: 'Review notes' },
-    { id: `today-${c.id}`, courseId: c.id, date: '2026-10-19', mode: 'timed', start: `2026-10-19T${14+i}:00:00-04:00`, end: `2026-10-19T${14+i}:45:00-04:00`, durationMinutes: 45, status: 'planned', title: 'Practice and review' },
-    { id: `future-${c.id}`, courseId: c.id, date: '2026-10-20', mode: 'flexible', durationMinutes: 60, status: 'planned', title: 'Prepare for assessment' }
-  ]);
-  return { semester: { id: 'fall-2026', label: 'Fall 2026', start: '2026-09-08', end: '2026-12-18' }, documents: [], revision: 0, today: '2026-10-19', profile: { id: 'demo-student', name: 'Alex Morgan', timezone: 'America/Toronto', semesterStart: '2026-09-08', semesterEnd: '2026-12-18', preferredSessionMinutes: 45, studyPreference: 'afternoon', classGapStudy: { enabled: true } }, courses,
-    assessments: courses.flatMap((c, i) => {
-      const midtermId = `midterm-${c.id}`;
-      const sample = DEMO_MIDTERM_TIMES[midtermId];
-      return [{ id: `quiz-${c.id}`, courseId: c.id, title: 'Quiz 1', dueDate: '2026-10-12', weightPercent: 20, gradePercent: c.currentGrade }, { id: midtermId, courseId: c.id, title: 'Midterm', dueDate: `2026-10-${23+i}`, ...(sample ? { start: sample.start, end: sample.end } : {}), weightPercent: 30, gradePercent: null }, { id: `final-${c.id}`, courseId: c.id, title: 'Final exam', dueDate: `2026-12-${10+i}`, weightPercent: 50, gradePercent: null }];
-    }),
-    goals: courses.map(c => ({ id: `goal-${c.id}`, courseId: c.id, targetGrade: c.targetGrade, weeklyMinutes: 240 })),
-    availability: Array.from({ length: 7 }, (_, i) => ({ id: `availability-${i}`, weekday: i+1, startTime: '14:00', endTime: '20:00' })),
-    commitments: [{ id: 'seminar', title: 'Research seminar', start: '2026-10-20T12:00:00-04:00', end: '2026-10-20T13:00:00-04:00' }, { id: 'work', title: 'Campus café shift', start: '2026-10-21T17:00:00-04:00', end: '2026-10-21T20:00:00-04:00' }], sessions,
-    logs: courses.map(c => ({ id: `log-${c.id}`, sessionId: `past-${c.id}`, date: '2026-10-18', actualMinutes: 45, status: 'completed', confidence: c.confidence })), checkIns: [], proposals: [] };
+  const series: AcademicActivity[] = [
+    {id:'math-lecture',courseId:'calculus',kind:'lecture',title:'Calculus II lecture',confirmed:true,optional:false,
+      schedule:{startDate:semester.start,endDate:semester.end,weekdays:[1,3,5],startTime:'09:30',endTime:'10:30'},
+      exceptions:[{date:'2026-10-23',patch:{cancelled:true}}]},
+    {id:'cs-lecture',courseId:'cs',kind:'lecture',title:'Data Structures lecture',confirmed:true,optional:false,
+      schedule:{startDate:semester.start,endDate:semester.end,weekdays:[1,3],startTime:'13:00',endTime:'14:00'}},
+    {id:'psych-lecture',courseId:'psych',kind:'lecture',title:'Cognitive Psychology lecture',confirmed:true,optional:false,
+      schedule:{startDate:semester.start,endDate:semester.end,weekdays:[2,4],startTime:'10:00',endTime:'11:30'}},
+    {id:'math-tutorial',courseId:'calculus',kind:'tutorial',title:'Calculus II tutorial',confirmed:true,optional:false,
+      schedule:{startDate:semester.start,endDate:semester.end,weekdays:[2],startTime:'14:00',endTime:'15:00'}},
+    {id:'physics-lab',courseId:'physics',kind:'lab',title:'Mechanics lab',confirmed:true,optional:false,
+      schedule:{startDate:semester.start,endDate:semester.end,weekdays:[3],startTime:'15:00',endTime:'17:00'}},
+    {id:'physics-lecture',courseId:'physics',kind:'lecture',title:'Mechanics lecture',confirmed:true,optional:false,
+      schedule:{startDate:semester.start,endDate:semester.end,weekdays:[2,4],startTime:'13:00',endTime:'14:00'}}
+  ];
+  const commitments: Commitment[] = [{id:'family-dinner',title:'Family dinner',category:'personal',start:time('2026-10-22',17),end:time('2026-10-22',20)}];
+  for(let monday='2026-10-12'; monday<semester.end; monday=calendarDay(monday,7)) {
+    for(const [weekday,from,to] of [[2,18,22],[4,16,21],[5,12,16]]) {
+      const date=calendarDay(monday,weekday);
+      if (date<=semester.end) commitments.push({id:'cafe-'+date,seriesId:'cafe-'+weekday,title:'Campus café shift',category:'work',start:time(date,from),end:time(date,to)});
+    }
+  }
+  const state: StudentContext = {
+    semester, documents:[], revision:0, today:'2026-10-12',
+    profile:{id:'demo-student',name:'Alex Morgan',timezone:zone,semesterStart:semester.start,semesterEnd:semester.end,
+      preferredSessionMinutes:55,studyPreference:'afternoon',classGapStudy:{enabled:true,weekdays:[1,2,3,4,5]},
+      studyWorkload:{...defaultStudyWorkload,restDays:[7],protectedEvenings:[5],latestFinish:'20:00'}},
+    courses,
+    assessments: [
+      ...courses.map(c=>({id:'quiz-'+c.id,courseId:c.id,title:'Quiz 1',dueDate:'2026-10-12',weightPercent:15,gradePercent:c.currentGrade})),
+      {id:'midterm-calculus',courseId:'calculus',title:'Calculus midterm',dueDate:'2026-10-23',start:time('2026-10-23',10),end:time('2026-10-23',12),weightPercent:30,gradePercent:null,estimatedStudyMinutes:200},
+      {id:'trees-assignment',courseId:'cs',title:'Search trees assignment',dueDate:'2026-10-22',weightPercent:15,gradePercent:null,estimatedStudyMinutes:90},
+      {id:'psych-essay',courseId:'psych',title:'Memory reflection paper',dueDate:'2026-10-28',weightPercent:20,gradePercent:null,estimatedStudyMinutes:135},
+      {id:'physics-report',courseId:'physics',title:'Motion lab report',dueDate:'2026-10-26',weightPercent:15,gradePercent:null,estimatedStudyMinutes:100},
+      ...courses.map((c,i)=>({id:'final-'+c.id,courseId:c.id,title:'Final exam',dueDate:'2026-12-'+(10+i),weightPercent:50,gradePercent:null}))
+    ],
+    goals:courses.map((c,i)=>({id:'goal-'+c.id,courseId:c.id,targetGrade:c.targetGrade,weeklyMinutes:[120,100,75,110][i]})),
+    availability:[
+      {id:'monday',weekday:1,startTime:'14:15',endTime:'17:30'},
+      {id:'tuesday',weekday:2,startTime:'11:45',endTime:'16:00'},
+      {id:'wednesday',weekday:3,startTime:'10:45',endTime:'15:00'},
+      {id:'thursday',weekday:4,startTime:'14:15',endTime:'18:30'},
+      {id:'friday',weekday:5,startTime:'12:30',endTime:'17:00'},
+      {id:'saturday',weekday:6,startTime:'15:30',endTime:'18:30'}
+    ],
+    commitments, sessions:[], logs:[], checkIns:[], proposals:[],
+    academicVersion:1, academicActivities:series, academicExceptions:[], syllabusImports:[]
+  };
+
+  const sample = allocate(state,state.today,calendarDay(today,-1)).sessions;
+  const history: {session:typeof sample[number]|undefined; outcome:StudyOutcome}[] = [
+    {session:sample.find(s=>s.assessmentId==='trees-assignment'),outcome:'finished'},
+    {session:sample.find(s=>s.assessmentId==='midterm-calculus'),outcome:'skipped'},
+    {session:sample.find(s=>s.courseId==='physics' && !s.assessmentId),outcome:'struggling'}
+  ];
+  for (const {session,outcome} of history) {
+    if (!session) continue;
+    const status = outcome==='skipped' ? 'missed' : 'completed';
+    state.sessions.push({...session,status});
+    state.logs.push({id:'demo-log-'+outcome,sessionId:session.id,date:session.date,outcome,status,
+      actualMinutes:outcome==='skipped' ? 0 : outcome==='finished' ? Math.min(30,session.durationMinutes) : session.durationMinutes});
+  }
+  state.today = today;
+  state.sessions = allocate(state,today,calendarDay(today,13)).sessions;
+  return state;
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>[k,canonical(v)]));
+}
+
+function fingerprint(state: StudentContext) {
+  // Recognize a stock fixture only. Any student edit, note, source or report makes it ineligible.
+  const {revision,academicVersion,academicActivities,academicExceptions,syllabusImports,...records} = state;
+  const academic = { ...(academicActivities?.length ? {academicActivities} : {}),
+    ...(academicExceptions?.length ? {academicExceptions} : {}), ...(syllabusImports?.length ? {syllabusImports} : {}) };
+  return createHash('sha256').update(JSON.stringify(canonical({...records,...academic}))).digest('hex');
+}
+
+export function isLegacyDemo(state: StudentContext) {
+  return state.profile.id==='demo-student' && fingerprint(state)==='aa329134144b4107e70570b5bdf3bd51793d5efc4b20218b598648df2b4c9e52';
+}
+export function isPristineDemo(state: StudentContext) {
+  return state.profile.id==='demo-student' && fingerprint(state)===fingerprint(createSeed());
 }

@@ -30,7 +30,9 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
     next.delete(before.id);
   }
   for(const after of next.values()) changes.push({id:randomUUID(),sessionId:after.id,before:null,after:structuredClone(after),reason});
-  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),changes,severity:minor(changes,state.today)?'minor':'major',status:'pending',unscheduledMinutes:result.unscheduledMinutes};
+  const severity = !result.studyLimitException && minor(changes,state.today) ? 'minor' : 'major';
+  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),changes,severity,status:'pending',unscheduledMinutes:result.unscheduledMinutes,studyShortfalls:result.studyShortfalls,
+    ...(result.studyLimitException ? {studyLimitException:true} : {})};
   state.proposals.push(proposal);
   return proposal;
 }
@@ -89,7 +91,7 @@ function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposa
 export function adaptAfterCheckIn(state: StudentContext): ScheduleChangeProposal {
   const latest=state.checkIns.at(-1);
   const reports=state.logs.filter(l=>l.date===state.today);
-  const reason=`Evening check-in: ${reports.reduce((n,l)=>n+l.actualMinutes,0)} minutes logged, ${reports.filter(l=>l.status==='missed').length} missed reports, ${Object.keys(latest?.confidence||{}).length} confidence updates; reconcile catch-up, goals and available time`;
+  const reason=`Evening check-in: ${reports.reduce((n,l)=>n+l.actualMinutes,0)} minutes logged, ${reports.filter(l=>l.status==='missed').length} missed reports, ${Object.keys(latest?.confidence||{}).length} confidence updates`;
   return settleDraftMinor(state,preview(state,reason));
 }
 export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
@@ -116,6 +118,9 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   const result=[...sessions.values()];
   validateSchedule(state,result,dates);
   state.sessions=result;
+  if (state.legacyStudyPlan && (!proposal.range || (proposal.range.start<=state.today && proposal.range.end>=state.profile.semesterEnd))) {
+    delete state.legacyStudyPlan;
+  }
   proposal.status='applied';
   return proposal;
 }export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'previewCommitmentChange' | 'discardScheduleProposal' | 'refreshScheduleProposal' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'simulateScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {

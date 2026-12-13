@@ -1,0 +1,150 @@
+import { calendarDay } from '../../../shared/academicCalendar';
+import type { Assessment, Course, StudentContext, StudyPurpose, StudySession } from '../../../shared/types';
+
+export const daysBetween = (from: string, to: string) =>
+  (Date.parse(to) - Date.parse(from)) / 86_400_000;
+export const laterDate = (a: string, b: string) => a > b ? a : b;
+export const earlierDate = (a: string, b: string) => a < b ? a : b;
+
+function coursePriority(state: StudentContext, course: Course, date: string) {
+  const graded = state.assessments.filter(a => a.courseId === course.id && a.dueDate <= date && a.gradePercent !== null);
+  const weighted = !course.details?.gradingMode || course.details.gradingMode === 'weighted';
+  const gradeSignal = weighted && (graded.length || course.currentGrade > 0)
+    ? Math.min(2, Math.max(0, course.targetGrade - course.currentGrade) / 12) * Math.min(1, (graded.length + 1) / 3)
+    : 0;
+  return 2 + .65 * course.difficulty + .5 * (5 - course.confidence) + gradeSignal;
+}
+
+export function priority(state: StudentContext, course: Course, date: string) {
+  const urgency = state.assessments.filter(a => a.courseId === course.id && a.dueDate >= date && a.gradePercent === null)
+    .reduce((max, a) => Math.max(max, (4 + a.weightPercent / 15) / (1 + daysBetween(date, a.dueDate) / 5)), 0);
+  return coursePriority(state, course, date) + urgency;
+}
+
+function assessmentPurpose(a: Assessment): StudyPurpose {
+  if (a.start || /\b(exam|midterm|test|quiz)\b/i.test(a.title)) return 'exam-preparation';
+  if (/\b(research|bibliography)\b/i.test(a.title)) return 'research';
+  if (/\b(essay|report|paper|writing|reflection)\b/i.test(a.title)) return 'writing';
+  if (/\b(reading|chapter)\b/i.test(a.title)) return 'reading';
+  if (/\b(problem set|practice problems)\b/i.test(a.title)) return 'problem-solving';
+  return 'assignment';
+}
+
+export interface StudyTask {
+  courseId: string;
+  assessment?: Assessment;
+  purpose?: StudyPurpose;
+  start: string;
+  end: string;
+  remaining: number;
+  placed: number;
+  score: number;
+}
+
+export function studyDemand(state: StudentContext, start: string, end: string, fixed: StudySession[], minimum: number) {
+  const sessions = new Map(state.sessions.map(s => [s.id, s]));
+  const reports = state.logs.flatMap(log => {
+    const session = sessions.get(log.sessionId);
+    return session ? [{ log, session }] : [];
+  });
+  const logById = new Map(reports.map(({ log }) => [log.sessionId, log]));
+  const assessments = state.assessments.flatMap(assessment => {
+    if (assessment.gradePercent !== null || assessment.dueDate < start) return [];
+    const purpose = assessmentPurpose(assessment);
+    const exam = purpose === 'exam-preparation';
+    const size = assessment.estimatedStudyMinutes ?? Math.min(240, Math.max(30,
+      Math.round((exam ? 40 + assessment.weightPercent * 3 : 35 + assessment.weightPercent * 4) / 5) * 5));
+    const lead = Math.min(28, Math.max(exam ? 6 : 4, Math.ceil(size / 15)));
+    const opens = laterDate(start, calendarDay(assessment.dueDate, -lead));
+    if (opens > end) return [];
+    const previous = reports.filter(r => r.session.assessmentId === assessment.id && r.session.courseId === assessment.courseId);
+    if (previous.some(r => r.log.outcome === 'finished')) return [];
+    const progress = previous.reduce((sum, { log }) => sum + (log.outcome === 'struggling' ? 0 : log.actualMinutes), 0);
+    const reserved = fixed.filter(s => s.assessmentId === assessment.id && s.date >= start && s.date <= assessment.dueDate && s.status === 'planned')
+      .reduce((sum, s) => sum + s.durationMinutes, 0);
+    const remaining = Math.max(0, size - progress - reserved);
+    const recent = previous.filter(r => r.log.date >= calendarDay(state.today, -14));
+    const reassessed = recent.some(r => r.log.status === 'missed' || r.log.outcome === 'struggling' || r.log.outcome === 'progress');
+    // After a reported miss, another session on that same day can reuse existing time but
+    // should not immediately book new time into the day the student just reported.
+    const avoidNewToday = recent.some(r => r.log.date === state.today && r.log.status === 'missed');
+    return remaining ? [{ assessment, purpose, opens, size: remaining, placed: 0, reassessed, avoidNewToday, requested: 0 }] : [];
+  });
+  const courses = [...state.courses].sort((a,b) => a.id.localeCompare(b.id));
+  const needs = new Map(courses.map(course => {
+    const recent = reports.filter(r => r.session.courseId === course.id && r.log.date >= calendarDay(state.today, -14));
+    const review = recent.filter(r => !r.session.assessmentId);
+    const misses = review.filter(r => r.log.status === 'missed').length;
+    const difficulty = Math.min(1.5, recent.filter(r => r.log.outcome === 'struggling').length * .75);
+    return [course.id, {
+      course, score: coursePriority(state, course, state.today) + difficulty,
+      goal: state.goals.find(g => g.courseId === course.id),
+      reviewShare: misses >= 3 && misses >= review.length / 2 ? .8 : 1,
+      struggling: difficulty > 0
+    }] as const;
+  }));
+
+  function weekTasks(termFrom: string, termTo: string, from: string, to: string, dayWeight: (date: string, courseId: string) => number) {
+    const tasks: StudyTask[] = [];
+    for (const item of assessments) {
+      const { assessment, opens, size, placed, purpose, reassessed } = item;
+      const begin = laterDate(opens, from), finish = earlierDate(to, assessment.dueDate);
+      if (begin > finish) continue;
+      const need = needs.get(assessment.courseId);
+      if (!need) continue;
+      let throughWeek = 0, all = 0, thisWeek = 0;
+      for (let date = opens; date <= assessment.dueDate; date = calendarDay(date, 1)) {
+        const weight = dayWeight(date, assessment.courseId) * (date === assessment.dueDate ? .6 : 1);
+        all += weight;
+        if (date <= finish) throughWeek += weight;
+        if (date >= begin && date <= finish) thisWeek += weight;
+      }
+      // Pace effort over usable days and carry an earlier week's shortfall forward
+      // only while this same assessment is still actionable.
+      const target = all ? Math.min(size, Math.ceil(size * throughWeek / all)) : size;
+      if (!thisWeek && finish < assessment.dueDate && all) continue;
+      const requested = target > placed && target - placed < minimum && finish < assessment.dueDate
+        ? Math.min(size, placed + minimum) : target;
+      item.requested = Math.max(item.requested, requested);
+      const remaining = Math.max(0, requested - placed);
+      if (remaining) tasks.push({
+        courseId: assessment.courseId, assessment, purpose, remaining, placed: 0, start: begin, end: finish,
+        score: need.score + 6 + assessment.weightPercent / 15 + 5 / (1 + daysBetween(begin, assessment.dueDate) / 4)
+          + (reassessed ? 1 : 0)
+      });
+    }
+    for (const { course, goal, score, reviewShare, struggling } of needs.values()) {
+      const target = Math.round((goal?.weeklyMinutes || 0) * reviewShare);
+      const activity = state.sessions.filter(s => s.courseId === course.id && s.date >= termFrom && s.date <= termTo);
+      const credit = activity.reduce((total, s) => {
+        const log = logById.get(s.id);
+        if (s.status === 'planned' && (s.date < from || s.date > to) && s.date >= state.today) return total + s.durationMinutes;
+        // A missed review doesn't need to be rebooked. An assessment may still
+        // have finite work remaining, evaluated separately above.
+        if (s.status !== 'planned') return total + (s.assessmentId ? log?.actualMinutes ?? (s.status === 'completed' ? s.durationMinutes : 0)
+          : Math.max(log?.actualMinutes || 0, s.durationMinutes));
+        return total;
+      }, 0);
+      const termDays = daysBetween(termFrom, termTo) + 1;
+      const days = daysBetween(from, to) + 1;
+      const reviewTarget = Math.max(0, Math.min(Math.round(target * days / 7), Math.round(target * termDays / 7) - credit));
+      const assessmentDemand = tasks.filter(t => t.assessment && t.courseId === course.id).reduce((n,t) => n + t.remaining, 0);
+      const remaining = Math.max(0, reviewTarget - assessmentDemand);
+      if (remaining) tasks.push({ courseId: course.id, remaining, placed: 0, start: from, end: to, score,
+        purpose: struggling ? 'active-recall' : undefined });
+    }
+    return tasks;
+  }
+  return {
+    weekTasks,
+    recordWeek(tasks: StudyTask[]) {
+      for (const task of tasks) {
+        const item = assessments.find(a => a.assessment === task.assessment);
+        if (item) item.placed += task.placed;
+      }
+    },
+    avoidNewToday: new Set(assessments.filter(a => a.avoidNewToday).map(a => a.assessment.id)),
+    shortfalls: () => assessments.flatMap(a => a.requested > a.placed
+      ? [{ assessmentId: a.assessment.id, minutes: a.requested - a.placed }] : []),
+  };
+}

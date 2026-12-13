@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { openStore } from '../server/core/store';
 import { createServices } from '../server/core/services';
 import { schemas } from '../server/core/validation';
+import { createLegacyDemo } from './legacy-demo';
 
 test('check-in persists, approval protects history, and stale proposals cannot apply', async () => {
   const directory=await mkdtemp(join(tmpdir(),'motion-test-'));
@@ -13,16 +14,18 @@ test('check-in persists, approval protects history, and stale proposals cannot a
     const path=join(directory,'db.json');
     const store=await openStore(path); const services=createServices(store);
     const before=store.read();
-    const result=await services.submitCheckIn({date:before.today,confidence:{calculus:1},note:'Missed study',reports:[{sessionId:'today-calculus',actualMinutes:0,status:'missed'}]});
+    const missed=before.sessions.find(s=>s.date===before.today && s.status==='planned')!;
+    const result=await services.submitCheckIn({date:before.today,confidence:{calculus:1},note:'Missed study',reports:[{sessionId:missed.id,actualMinutes:0,status:'missed',outcome:'skipped'}]});
     assert.equal(store.read().courses[0].confidence,1);
     assert.equal(result.proposal.severity,'major');
-    assert.deepEqual(store.read().sessions.find(s=>s.id==='future-calculus'),before.sessions.find(s=>s.id==='future-calculus'));
+    assert.deepEqual(store.read().sessions.filter(s=>s.id!==missed.id),before.sessions.filter(s=>s.id!==missed.id));
     await assert.rejects(services.applyScheduleChanges({proposalId:result.proposal.id,approved:false}),/Approve/);
     await services.applyScheduleChanges({proposalId:result.proposal.id,approved:true});
-    assert.ok(store.read().sessions.some(s=>s.courseId==='calculus' && s.title==='Catch-up study'));
+    assert.equal(store.read().sessions.find(s=>s.id===missed.id)?.status,'missed');
+    assert.ok(!store.read().sessions.some(s=>s.title==='Catch-up study'));
     await services.applyScheduleChanges({proposalId:result.proposal.id,approved:true});
     assert.deepEqual(store.read().sessions.filter(s=>s.status==='completed'),before.sessions.filter(s=>s.status==='completed'));
-    assert.deepEqual(store.read().logs.slice(0,4),before.logs);
+    assert.deepEqual(store.read().logs.slice(0,before.logs.length),before.logs);
     const stale=await services.previewScheduleChanges({reason:'test stale'});
     await services.updateStudentProfile({patch:{name:'Alex Updated'}});
     await assert.rejects(services.applyScheduleChanges({proposalId:stale.id,approved:true}),/State changed/);
@@ -30,7 +33,7 @@ test('check-in persists, approval protects history, and stale proposals cannot a
     assert.equal(reopened.read().profile.name,'Alex Updated');
     assert.equal(reopened.read().checkIns.length,1);
     const snapshot=store.read();
-    await assert.rejects(services.submitCheckIn({date:before.today,confidence:{unknown:1},note:'invalid',reports:[{sessionId:'today-cs',actualMinutes:30,status:'completed'}]}));
+    await assert.rejects(services.submitCheckIn({date:before.today,confidence:{unknown:1},note:'invalid',reports:[]}),/Course was not found/);
     assert.deepEqual(store.read(),snapshot,'failed compound check-in rolls back');
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
@@ -41,15 +44,17 @@ test('all current contracts are wired and callable; inputs reject invalid values
     assert.deepEqual(Object.keys(services).sort(),Object.keys(schemas).sort());
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);
-    assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,4);
-    assert.equal((await services.getAcademicProgress({})).completedMinutes,180);
-    assert.equal((await services.getDailyBriefing({date:context.today})).plannedMinutes,180);
+    const today=context.sessions.filter(s=>s.date===context.today && s.status==='planned');
+    assert.ok(today.length>0);
+    assert.equal((await services.getSchedule({start:context.today,end:context.today})).sessions.length,today.length);
+    assert.equal((await services.getAcademicProgress({})).completedMinutes,context.logs.reduce((n,l)=>n+l.actualMinutes,0));
+    assert.equal((await services.getDailyBriefing({date:context.today})).plannedMinutes,today.reduce((n,s)=>n+s.durationMinutes,0));
     await assert.rejects(services.importSyllabus({filename:'sample.pdf',pdfBase64:'JVBERi0='}), /PDF|valid/i);
     await services.updateStudentProfile({patch:{preferredSessionMinutes:30}});
     await services.updateAvailability({availability:context.availability});
     assert.equal((await services.recordGrade({assessmentId:'quiz-calculus',gradePercent:88})).gradePercent,88);
     await services.updateAcademicGoal({goalId:'goal-calculus',targetGrade:90,weeklyMinutes:300});
-    assert.equal((await services.logStudySession({sessionId:'today-cs',actualMinutes:40,status:'completed'})).actualMinutes,40);
+    assert.equal((await services.logStudySession({sessionId:today[0].id,actualMinutes:40,status:'completed'})).actualMinutes,40);
     assert.equal((await services.generateSemesterPlan({start:context.profile.semesterStart,end:context.profile.semesterEnd})).status,'pending');
     assert.equal(schemas.recordGrade.safeParse({assessmentId:'quiz-calculus',gradePercent:101}).success,false);
     assert.equal(schemas.getSchedule.safeParse({start:'2026-10-30',end:'2026-10-01'}).success,false);
@@ -79,7 +84,7 @@ test('legacy migration, semester isolation and file edits preserve existing reco
 });
 
 test('hourly layout uses local time, separates flexible tasks and lays out overlaps',async()=>{
- const {timedBlocks}=await import('../src/features/academic-ui/calendarLayout');const {createSeed}=await import('../server/core/seed');const s=createSeed();
+ const {timedBlocks}=await import('../src/features/academic-ui/calendarLayout');const s=createLegacyDemo();
  const blocks=timedBlocks(s,'2026-10-19');assert.equal(blocks.length,4);assert.equal(blocks[0].start,14*60);assert.equal(blocks[0].end,14*60+45);
  assert.equal(timedBlocks(s,'2026-10-20').some(b=>b.kind==='Study'),false);
  s.commitments.push({id:'overlap',title:'Meeting',start:'2026-10-19T18:15:00Z',end:'2026-10-19T19:00:00Z'});
@@ -89,7 +94,7 @@ test('hourly layout uses local time, separates flexible tasks and lays out overl
 });
 
 test('calendar views separate untimed items and rebuild lanes for visible event types', () => {
- const s = createSeed();
+ const s = createLegacyDemo();
  s.commitments.push(
   {id:'overlap-work',title:'Short shift',category:'work',start:'2026-10-19T14:00:00-04:00',end:'2026-10-19T14:30:00-04:00'},
   {id:'day-off',title:'Time off',category:'timeOff',allDay:true,start:'2026-10-20T00:00:00-04:00',end:'2026-10-21T00:00:00-04:00'}
@@ -132,7 +137,7 @@ import { allocate, priority, validateSchedule } from '../server/features/academi
 import { preview, apply } from '../server/features/academic/services';
 import type { StudentContext, ScheduleChangeProposal, StudySession } from '../shared/types';
 function smallState(): StudentContext {
-  const s=createSeed(); s.sessions=[]; s.logs=[]; s.commitments=[];
+  const s=createLegacyDemo(); s.sessions=[]; s.logs=[]; s.commitments=[];
   s.profile.semesterEnd='2026-10-25'; s.profile.preferredSessionMinutes=45;
   s.availability=Array.from({length:7},(_,i)=>({id:String(i),weekday:i+1,startTime:'14:00',endTime:'16:00'}));
   return s;
@@ -155,32 +160,28 @@ test('weighted allocations are deterministic, fair, capacity-aware and respect p
   const noRoom=structuredClone(s);noRoom.availability=[];
   const blocked=allocate(noRoom,s.today,s.profile.semesterEnd);
   assert.equal(blocked.sessions.length,0);
-  assert.equal(blocked.unscheduledMinutes,s.courses.reduce((n,c)=>n+Math.ceil(240*(1+(priority(noRoom,c,s.today)-1)/30)),0));
+  assert.equal(blocked.unscheduledMinutes,s.goals.reduce((n,g)=>n+g.weeklyMinutes,0));
+  assert.ok(blocked.studyShortfalls.some(item=>item.assessmentId==='midterm-calculus'));
 });
 
-test('recovery accounts for missed/shortened work once and previews preserve history',()=>{
-  const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);
+test('missed optional review and shortened study never create recovery debt',()=>{
+  const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);s.assessments=[];
   s.sessions=[{id:'short',courseId:'calculus',date:s.today,durationMinutes:45,status:'completed',mode:'flexible',title:'Study'}, {id:'miss',courseId:'cs',date:'2026-10-18',durationMinutes:30,status:'missed',mode:'flexible',title:'Study'}];
   s.logs=[{id:'short-log',sessionId:'short',date:s.today,actualMinutes:20,status:'completed'}, {id:'miss-log',sessionId:'miss',date:s.today,actualMinutes:0,status:'missed'}];
   const history=structuredClone(s.sessions), logs=structuredClone(s.logs);
-  const p=preview(s,'reports');assert.deepEqual(s.sessions,history);assert.equal(p.changes.reduce((n,c)=>n+(c.after?.durationMinutes||0),0),55);
+  const p=preview(s,'reports');assert.deepEqual(s.sessions,history);assert.equal(p.changes.length,0);
   commitDraft(s,p);
   assert.deepEqual(s.sessions.slice(0,2),history);assert.deepEqual(s.logs,logs);
   assert.equal(preview(s,'same state').changes.length,0);
-  const recovery=s.sessions.find(x=>x.title==='Catch-up study')!;
-  recovery.status='completed';s.logs.push({id:'done',sessionId:recovery.id,date:s.today,actualMinutes:recovery.durationMinutes,status:'completed'});
-  const again=preview(s,'recovery completed');commitDraft(s,again);
-  assert.equal(s.sessions.filter(x=>x.status==='planned').reduce((n,x)=>n+x.durationMinutes,0),55-recovery.durationMinutes);
 });
 
 test('minor moves, major approval, nullable changes, idempotency and atomic validation',()=>{
-  const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);
+  const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);s.assessments=[];
   const original: StudySession={id:'move',courseId:'calculus',date:'2026-10-20',mode:'timed',start:'2026-10-20T14:00:00-04:00',end:'2026-10-20T14:45:00-04:00',durationMinutes:45,status:'planned',title:'Study'};
   s.sessions=[original];
   // Match the exact Tuesday-only goal demand, then shift availability by 15m.
   s.profile.semesterStart='2026-10-20';s.profile.semesterEnd='2026-10-20';
-  const score=priority(s,s.courses[0],'2026-10-20');
-  s.goals[0].weeklyMinutes=Math.floor(45*7/(1+(score-1)/30));
+  s.goals[0].weeklyMinutes=45*7;
   s.availability=[{id:'tue',weekday:2,startTime:'14:15',endTime:'15:00'}];
   const p=preview(s,'availability');assert.equal(p.severity,'minor');assert.equal(p.changes.length,1);
   commitDraft(s,p,false);assert.equal(s.sessions[0].id,'move');assert.equal(p.status,'applied');
@@ -199,6 +200,7 @@ test('semester range uses the shared allocator and regeneration adds no duplicat
   const directory=await mkdtemp(join(tmpdir(),'motion-engine-'));
   try {
     const store=await openStore(join(directory,'db.json'));const services=createServices(store);
+    await store.mutate(s=>{ s.sessions=s.sessions.filter(item=>item.status!=='planned'); });
     const p=await services.generateSemesterPlan({start:'2026-10-22',end:'2026-10-24'});
     assert.ok(p.changes.length>0);
     assert.ok(p.changes.every(c=>!c.after || c.after.date>='2026-10-22' && c.after.date<='2026-10-24'));
@@ -207,7 +209,9 @@ test('semester range uses the shared allocator and regeneration adds no duplicat
     const again=await services.generateSemesterPlan({start:'2026-10-22',end:'2026-10-24'});
     assert.equal(again.changes.length,0);assert.equal(again.severity,'minor');
     await services.applyScheduleChanges({proposalId:again.id,approved:false});
-    const reduced=await services.updateAvailability({availability:[]});assert.equal(reduced.length,0);
+    const {name,preferredSessionMinutes,studyPreference}=store.read().profile;
+    const reduced=await services.saveStudyPreferences({profile:{name,preferredSessionMinutes,studyPreference,classGapStudy:{enabled:false}},availability:[]});
+    assert.equal(reduced.length,0);
     const preview=await services.previewScheduleChanges({reason:'Availability changed'});
     assert.ok(preview.unscheduledMinutes>0);assert.equal(preview.severity,'major');
     await services.applyScheduleChanges({proposalId:preview.id,approved:true});
@@ -215,14 +219,14 @@ test('semester range uses the shared allocator and regeneration adds no duplicat
   } finally {await rm(directory,{recursive:true,force:true});}
 });
 
-test('fragmented capacity yields flexible allocations and local timezone survives DST',()=>{
-  const s=smallState();s.courses=s.courses.slice(0,1);s.goals=s.goals.slice(0,1);s.goals[0].weeklyMinutes=240;
+test('fragmented capacity respects real breaks and local timezone survives DST',()=>{
+  const s=smallState();s.courses=s.courses.slice(0,1);s.goals=s.goals.slice(0,1);s.goals[0].weeklyMinutes=350;s.assessments=[];
   s.today='2026-11-02';s.profile.semesterStart=s.today;s.profile.semesterEnd=s.today;
   s.availability=[{id:'mon',weekday:1,startTime:'14:00',endTime:'15:00'}];
   s.commitments=[{id:'break',title:'Break',start:'2026-11-02T14:20:00-05:00',end:'2026-11-02T14:40:00-05:00'}];
   const result=allocate(s,s.today,s.today);
-  assert.equal(result.sessions.reduce((n,x)=>n+x.durationMinutes,0),40);
-  assert.ok(result.sessions.some(x=>x.mode==='flexible'));
+  assert.equal(result.sessions.reduce((n,x)=>n+x.durationMinutes,0),30);
+  assert.ok(result.sessions.every(x=>x.mode==='timed'));
   validateSchedule(s,result.sessions,new Set([s.today]));
   s.commitments=[];
   const full=allocate(s,s.today,s.today);
@@ -235,7 +239,7 @@ test('fragmented capacity yields flexible allocations and local timezone survive
 });
 
 test('timed demo assessments appear in hourly layout, block study capacity, and prioritize pre-exam prep',()=>{
-  const s=createSeed();
+  const s=createLegacyDemo();
   const expected = [
     { id: 'midterm-calculus', date: '2026-10-23', startMin: 10*60, endMin: 12*60 },
     { id: 'midterm-cs', date: '2026-10-24', startMin: 13*60, endMin: 15*60 },
@@ -274,15 +278,17 @@ test('timed demo assessments appear in hourly layout, block study capacity, and 
   }
 });
 
-test('openStore non-destructively backfills demo midterm times on existing DB without fabricating imported syllabus times', async () => {
+test('openStore preserves customized demo-derived records and only rebuilds the original seed', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'motion-backfill-'));
   try {
     const dbPath = join(dir, 'db.json');
     // Simulate an existing persisted v2 database created before midterm times existed
-    const legacySeed = createSeed();
+    const legacySeed = createLegacyDemo();
     for (const a of legacySeed.assessments) { delete a.start; delete a.end; }
     legacySeed.assessments.push({ id: 'imported-uuid-1', courseId: 'calculus', title: 'Imported Essay', dueDate: '2026-11-10', weightPercent: 15, gradePercent: null });
     legacySeed.commitments.push({ id: 'custom-c', title: 'Custom commitment', start: '2026-10-22T18:00:00-04:00', end: '2026-10-22T20:00:00-04:00' });
+    legacySeed.documents.push({id:'original-reference',courseId:'calculus',title:'Original',filename:'original.pdf',size:120,uploadedAt:'2026-10-01T14:00Z'});
+    legacySeed.proposals.push({id:'prior',sourceRevision:7,reason:'Previous scheduler',severity:'major',status:'pending',changes:[],unscheduledMinutes:0});
     const v2 = { version: 2, activeId: 'fall-2026', revision: 7, terms: { 'fall-2026': { ...legacySeed, revision: 7 } } };
     const { writeFile } = await import('node:fs/promises');
     await writeFile(dbPath, JSON.stringify(v2, null, 2));
@@ -291,12 +297,28 @@ test('openStore non-destructively backfills demo midterm times on existing DB wi
     const ctx = store.read();
     assert.equal(ctx.revision, 8, 'additive academic schema migration invalidates old reviews once');
     assert.ok(ctx.commitments.some(c => c.id === 'custom-c'), 'existing commitments preserved');
-    assert.equal(ctx.assessments.find(a => a.id === 'midterm-calculus')?.start, '2026-10-23T10:00:00-04:00');
-    assert.equal(ctx.assessments.find(a => a.id === 'midterm-cs')?.start, '2026-10-24T13:00:00-04:00');
-    assert.equal(ctx.assessments.find(a => a.id === 'midterm-psych')?.end, '2026-10-25T11:30:00-04:00');
-    assert.equal(ctx.assessments.find(a => a.id === 'midterm-physics')?.end, '2026-10-26T16:00:00-04:00');
+    assert.deepEqual(ctx.assessments,legacySeed.assessments);
+    assert.deepEqual(ctx.logs,legacySeed.logs);
+    assert.deepEqual(ctx.sessions,legacySeed.sessions);
+    assert.deepEqual(ctx.goals,legacySeed.goals);
+    assert.deepEqual(ctx.documents,legacySeed.documents);
+    await assert.rejects(createServices(store).applyScheduleChanges({proposalId:'prior',approved:true}),/State changed/);
+    assert.deepEqual(store.read().proposals,legacySeed.proposals);
+    assert.equal(ctx.legacyStudyPlan,true);
+    const services=createServices(store);
+    const next=await services.previewScheduleChanges({reason:'Review the new study model'});
+    await services.applyScheduleChanges({proposalId:next.id,approved:true});
+    assert.equal(store.read().legacyStudyPlan,undefined);
+    assert.deepEqual(store.read().logs,legacySeed.logs);
+    assert.deepEqual(store.read().documents,legacySeed.documents);
+    assert.equal(ctx.profile.studyWorkload?.weeklyMinutes,720);
     const imported = ctx.assessments.find(a => a.id === 'imported-uuid-1');
     assert.ok(imported && !imported.start && !imported.end, 'imported syllabus assessment must not get fabricated times');
+    const untouched=join(dir,'untouched.json');
+    await writeFile(untouched,JSON.stringify(createLegacyDemo()));
+    const rebuilt=await openStore(untouched);
+    assert.deepEqual(rebuilt.read(), {...createSeed(),revision:1});
+    assert.deepEqual((await openStore(untouched)).read(),rebuilt.read());
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

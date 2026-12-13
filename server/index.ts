@@ -8,7 +8,7 @@ import { openStore } from './core/store';
 import { createServices } from './core/services';
 import { schemas } from './core/validation';
 import { ServiceError } from './core/errors';
-import { createSeed } from './core/seed';
+import { isPristineDemo } from './core/seed';
 import type { ServiceName } from '../shared/services';
 import { apiVersion, apiVersionHeader } from '../shared/runtime';
 
@@ -81,7 +81,14 @@ async function start() {
   });
   if (process.env.NODE_ENV !== 'production') {
     app.post('/api/dev/advance-day', async (_req, res, next) => { try { res.json({ data: await store.mutate(s => { const d = new Date(`${s.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); s.today = d.toISOString().slice(0, 10); return s.today; }) }); } catch (e) { next(e); } });
-    app.post('/api/dev/reset', async (_req, res, next) => { try { res.json({ data: await store.mutate(s => { if (s.semester.id !== 'fall-2026') throw new ServiceError('INVALID_INPUT', 'Demo reset is only available in the original Fall workspace.'); const revision = s.revision; Object.assign(s, createSeed(), { revision }); return s.today; }) }); } catch (e) { next(e); } });
+    app.post('/api/dev/reset', (_req, res, next) => {
+      const state = store.read();
+      if (!isPristineDemo(state)) {
+        next(new ServiceError('INVALID_INPUT', 'Use a separate demo database to start with a fresh example.'));
+        return;
+      }
+      res.json({data:state.today});
+    });
   }
   app.get('/api/documents/:id', (req, res, next) => {
     try {

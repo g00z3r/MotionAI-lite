@@ -6,6 +6,16 @@ import { test } from 'node:test';
 import { createServices } from '../server/core/services';
 import { openStore } from '../server/core/store';
 import { positionedPdf } from './pdf-fixture';
+import { createLegacyDemo } from './legacy-demo';
+
+async function calendarFixture(filename: string) {
+  const store = await openStore(filename);
+  await store.mutate(s => {
+    const {revision,...legacy}=createLegacyDemo();
+    Object.assign(s,legacy,{academicActivities:[]});
+  });
+  return store;
+}
 
 async function fixture(run: (filename: string) => Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), 'motion-command-'));
@@ -15,7 +25,7 @@ async function fixture(run: (filename: string) => Promise<void>) {
 
 test('time off protects commitments and history, preserves work-ahead intent on refresh, and persists atomically', () =>
   fixture(async filename => {
-    const store = await openStore(filename);
+    const store = await calendarFixture(filename);
     const api = createServices(store);
     const original = store.read();
     const block = {
@@ -52,9 +62,9 @@ test('time off protects commitments and history, preserves work-ahead intent on 
     assert.deepEqual(store.read().commitments, original.commitments);
   }));
 
-test('what-if moves preserve database bytes and logging a missed session creates shared recovery', () =>
+test('what-if moves preserve database bytes and missed review uses the shared sustainable plan', () =>
   fixture(async filename => {
-    const store = await openStore(filename);
+    const store = await calendarFixture(filename);
     const api = createServices(store);
     const before = await readFile(filename, 'utf8');
     const simulation = await api.simulateScheduleChanges({
@@ -66,8 +76,8 @@ test('what-if moves preserve database bytes and logging a missed session creates
     await api.logStudySession({ sessionId: 'today-calculus', status: 'missed', actualMinutes: 0 });
     const latest = store.read().proposals.at(-1)!;
     assert.equal(latest.status, 'pending');
-    assert.ok(latest.changes.some(c => c.after?.title === 'Catch-up study'));
-    assert.match((await api.getDailyBriefing({ date: store.read().today })).text, /Outstanding catch-up: 45 min/);
+    assert.ok(latest.changes.every(c => c.after?.title !== 'Catch-up study'));
+    assert.equal(store.read().logs.at(-1)?.sessionId,'today-calculus');
   }));
 
 test('PDF review corrects missing fields and saved text search quotes the original source', () =>

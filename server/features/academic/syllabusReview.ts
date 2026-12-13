@@ -31,7 +31,7 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  if(!course){
   if(state.courses.some(c=>key(c.code)===key(draft.courseCode!)))throw new ServiceError('CONFLICT','A course with this code already exists. Select it to review updates.');
   course={id:randomUUID(),name:draft.courseName,code:draft.courseCode,color:'#8170d9',difficulty:3,confidence:3,targetGrade:85,currentGrade:0,details:draft.details};
-  state.courses.push(course);state.goals.push({id:randomUUID(),courseId:course.id,targetGrade:85,weeklyMinutes:240});
+  state.courses.push(course);state.goals.push({id:randomUUID(),courseId:course.id,targetGrade:85,weeklyMinutes:defaultCourseStudyMinutes});
  }else if(draft.details){
   const fields=Object.fromEntries(Object.entries(draft.details).filter(([,value])=>value!==null&&value!==undefined&&(!Array.isArray(value)||value.length>0)));
   delete fields.people;
@@ -133,3 +133,4 @@ export function syllabusServices(store:Store):Pick<ApplicationServices,'confirmS
   catch(error){await unlink(resolve(store.uploadDirectory,blob)).catch(()=>{});throw error;}
  }
 };}
+import { defaultCourseStudyMinutes } from '../../../shared/studyWorkload';

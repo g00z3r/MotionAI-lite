@@ -1,9 +1,11 @@
-import { JSONFilePreset } from 'lowdb/node';
+import { Low } from 'lowdb';
+import { JSONFile } from 'lowdb/node';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { StudentContext, Semester } from '../../shared/types';
-import { createSeed, DEMO_MIDTERM_TIMES } from './seed';
+import { createSeed, isLegacyDemo, isPristineDemo } from './seed';
+import { defaultStudyWorkload } from '../../shared/studyWorkload';
 import { ServiceError } from './errors';
 interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext> }
 export interface Store {
@@ -17,36 +19,39 @@ export interface Store {
 }
 export async function openStore(filename = process.env.DB_PATH || 'data/db.json'): Promise<Store> {
   await mkdir(dirname(filename), { recursive: true });
-  const db = await JSONFilePreset<Database | StudentContext>(filename, createSeed());
+  const adapter = new JSONFile<Database | StudentContext>(filename);
+  const existing = await adapter.read();
+  const db = new Low(adapter, existing ?? createSeed());
+  let migrated = existing === null;
   if (!('version' in db.data)) {
     const old = db.data;
     const semester = old.semester || { id: 'fall-2026', label: 'Fall 2026', start: old.profile.semesterStart, end: old.profile.semesterEnd };
     db.data = { version: 2, activeId: semester.id, revision: old.revision, terms: { [semester.id]: { ...old, semester, documents: old.documents || [] } } };
-    await db.write();
+    migrated = true;
   }
   const data = () => db.data as Database;
-  // Additive academic schema v1. Never rebuild or replace existing domain records.
-  let migrated=false;
-  for(const term of Object.values(data().terms)) if(term.academicVersion!==1){
-    term.academicActivities ||= []; term.academicExceptions ||= []; term.syllabusImports ||= [];
-    term.academicVersion=1; migrated=true;
-  }
-  if(migrated){data().revision++;for(const term of Object.values(data().terms))term.revision=data().revision;await db.write();}
-  // Non-destructively backfill known demo midterm times on existing demo-student records only.
-  // Never fabricate times for imported syllabuses or alter progress, commitments, or study history.
-  let backfilled = false;
-  for (const term of Object.values(data().terms)) {
-    if (term.profile?.id !== 'demo-student') continue;
-    for (const a of term.assessments || []) {
-      const sample = DEMO_MIDTERM_TIMES[a.id];
-      if (sample && a.dueDate === sample.dueDate && (!a.start || !a.end)) {
-        a.start = sample.start;
-        a.end = sample.end;
-        backfilled = true;
-      }
+  for (const [id,term] of Object.entries(data().terms)) {
+    if (id==='fall-2026' && isLegacyDemo(term)) {
+      data().terms[id] = createSeed();
+      migrated = true;
+      continue;
+    }
+    if (term.academicVersion!==1) {
+      term.academicActivities ||= []; term.academicExceptions ||= []; term.syllabusImports ||= [];
+      term.academicVersion=1;
+      migrated=true;
+    }
+    if (!term.profile.studyWorkload) {
+      term.profile.studyWorkload=structuredClone(defaultStudyWorkload);
+      if (term.sessions.some(s=>s.status==='planned' && s.date>=term.today)) term.legacyStudyPlan=true;
+      migrated=true;
     }
   }
-  if (backfilled) await db.write();
+  if (migrated) {
+    if (existing) data().revision++;
+    for (const term of Object.values(data().terms)) term.revision=data().revision;
+    await db.write();
+  }
   let queue: Promise<unknown> = Promise.resolve();
   function transaction<T>(work: (draft: Database) => T): Promise<T> {
     const result = queue.then(async () => {
@@ -67,7 +72,12 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
       create: input => transaction(draft => {
         check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
-        draft.terms[semester.id] = { ...createSeed(), semester, profile: { ...current.profile, semesterStart: input.start, semesterEnd: input.end }, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
+        const profile = { ...current.profile, semesterStart:input.start, semesterEnd:input.end };
+        if (isPristineDemo(current)) {
+          profile.studyWorkload=structuredClone(defaultStudyWorkload);
+          profile.classGapStudy={enabled:true};
+        }
+        draft.terms[semester.id] = { revision:draft.revision, semester, profile, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
         return semester;
       }),
       select: id => transaction(draft => { check(draft);if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...draft.terms[id], revision: draft.revision+1 }; }).then(result=>{if(expected)expected=id;return result;}),

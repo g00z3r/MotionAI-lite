@@ -2,17 +2,20 @@ export type ID = string;
 export type LocalDate = string; // YYYY-MM-DD in StudentProfile.timezone
 export type Timestamp = string; // ISO 8601 with offset
 export interface ClassGapStudy { enabled: boolean; weekdays?: number[] }
-export interface StudentProfile { id: ID; name: string; timezone: string; semesterStart: LocalDate; semesterEnd: LocalDate; preferredSessionMinutes: number; studyPreference: 'morning' | 'afternoon' | 'evening'; classGapStudy?: ClassGapStudy }
+export interface StudyWorkload { weeklyMinutes: number; dailyMinutes: number; latestFinish: string; restDays: number[]; protectedEvenings: number[]; minimumBreak: number }
+export interface StudentProfile { id: ID; name: string; timezone: string; semesterStart: LocalDate; semesterEnd: LocalDate; preferredSessionMinutes: number; studyPreference: 'morning' | 'afternoon' | 'evening'; classGapStudy?: ClassGapStudy; studyWorkload?: StudyWorkload }
 export interface Course { id: ID; code: string; name: string; color: string; difficulty: number; confidence: number; currentGrade: number; targetGrade: number; details?: CourseDetails }
 export interface SourceEvidence { page: number; text: string; box?: {x:number;y:number;width:number;height:number}; heading?:string; method: 'row'|'table'|'paragraph'|'manual'; locator?:string }
 export interface CourseDetails { term?:string|null; section?:string; instructors?:string[]; contacts?:string[]; people?:CourseContact[]; location?:string|null; delivery?:string|null; gradingMode?:'weighted'|'passFail'|'informational'; evidence?:SourceEvidence[] }
-export interface Assessment { id: ID; courseId: ID; title: string; dueDate: LocalDate; start?: Timestamp; end?: Timestamp; weightPercent: number; gradePercent: number | null; evidence?:SourceEvidence[]; submission?:string; groupId?:ID }
+export interface Assessment { id: ID; courseId: ID; title: string; dueDate: LocalDate; start?: Timestamp; end?: Timestamp; weightPercent: number; gradePercent: number | null; evidence?:SourceEvidence[]; submission?:string; groupId?:ID; estimatedStudyMinutes?:number }
 export interface AcademicGoal { id: ID; courseId: ID; targetGrade: number; weeklyMinutes: number; studyWeekdays?:number[] }
 export interface Availability { id: ID; weekday: number; startTime: string; endTime: string } // Monday=1, Sunday=7; HH:mm
 export interface Commitment { id: ID; title: string; start: Timestamp; end: Timestamp; category?:EventCategory; allDay?:boolean; seriesId?:ID }
-interface SessionBase { id: ID; courseId: ID; assessmentId?: ID; date: LocalDate; durationMinutes: number; status: 'planned' | 'completed' | 'missed'; title: string }
+export type StudyPurpose = 'lecture-review' | 'active-recall' | 'reading' | 'problem-solving' | 'assignment' | 'research' | 'writing' | 'exam-preparation' | 'cumulative-review';
+interface SessionBase { id: ID; courseId: ID; assessmentId?: ID; date: LocalDate; durationMinutes: number; status: 'planned' | 'completed' | 'missed'; title: string; purpose?: StudyPurpose }
 export type StudySession = SessionBase & ({ mode: 'timed'; start: Timestamp; end: Timestamp } | { mode: 'flexible' });
-export interface StudyLog { id: ID; sessionId: ID; date: LocalDate; actualMinutes: number; status: 'completed' | 'missed'; confidence?: number }
+export type StudyOutcome = 'finished' | 'progress' | 'struggling' | 'skipped';
+export interface StudyLog extends StudyReport { id: ID; date: LocalDate }
 export interface DailyCheckIn { id: ID; date: LocalDate; confidence: Record<ID, number>; note: string }
 export interface DailyBriefing { id: ID; date: LocalDate; text: string; plannedMinutes: number; completedMinutes: number }
 export interface ScheduleChange { id: ID; sessionId: ID; before: StudySession | null; after: StudySession | null; reason: string }
@@ -22,11 +25,12 @@ export type CommitmentChange =
   | { kind: 'add'; title: string; start: Timestamp; end: Timestamp; timeOff?: boolean; category?:EventCategory; allDay?:boolean; recurrence?:{until:LocalDate;intervalWeeks?:number}; workAhead?: { sessionId: ID; start: Timestamp } }
   | { kind: 'edit'; id: ID; title: string; start: Timestamp; end: Timestamp; category?:EventCategory;allDay?:boolean }
   | { kind: 'remove'; id: ID };
-export interface ScheduleChangeProposal { id: ID; sourceRevision: number; reason: string; intent?: ScheduleIntent; range?: { start: LocalDate; end: LocalDate }; commitmentChange?: CommitmentChange; changes: ScheduleChange[]; severity: 'minor' | 'major'; status: 'pending' | 'applied' | 'discarded'; unscheduledMinutes: number }
+export interface StudyShortfall { assessmentId: ID; minutes: number }
+export interface ScheduleChangeProposal { id: ID; sourceRevision: number; reason: string; intent?: ScheduleIntent; range?: { start: LocalDate; end: LocalDate }; commitmentChange?: CommitmentChange; changes: ScheduleChange[]; severity: 'minor' | 'major'; status: 'pending' | 'applied' | 'discarded'; unscheduledMinutes: number; studyShortfalls?: StudyShortfall[]; studyLimitException?: boolean }
 export interface AcademicProgress { completedMinutes: number; plannedMinutes: number; completedSessions: number; averageGrade: number; flexibleAssessments?:{id:ID;completed:number;required?:number;before?:LocalDate;completedBefore?:number;requiredBefore?:number}[] }
-export interface StudentContext extends WorkspaceContext { revision: number; today: LocalDate; profile: StudentProfile; courses: Course[]; assessments: Assessment[]; goals: AcademicGoal[]; availability: Availability[]; commitments: Commitment[]; sessions: StudySession[]; logs: StudyLog[]; checkIns: DailyCheckIn[]; proposals: ScheduleChangeProposal[] }
+export interface StudentContext extends WorkspaceContext { revision: number; today: LocalDate; profile: StudentProfile; courses: Course[]; assessments: Assessment[]; goals: AcademicGoal[]; availability: Availability[]; commitments: Commitment[]; sessions: StudySession[]; logs: StudyLog[]; checkIns: DailyCheckIn[]; proposals: ScheduleChangeProposal[]; legacyStudyPlan?:true }
 export interface Schedule { sessions: StudySession[]; commitments: Commitment[]; assessments: Assessment[]; deadlines?: (Omit<Assessment,'weightPercent'>&{weightPercent:number|null})[]; activities?: AcademicOccurrence[] }
-export interface StudyReport { sessionId: ID; actualMinutes: number; status: 'completed' | 'missed'; confidence?: number }
+export interface StudyReport { sessionId: ID; actualMinutes: number; status: 'completed' | 'missed'; confidence?: number; outcome?: StudyOutcome }
 export interface CheckInInput { date: LocalDate; confidence: Record<ID, number>; note: string; reports: StudyReport[] }
 export interface CheckInResult { checkIn: DailyCheckIn; proposal: ScheduleChangeProposal }
 export interface SyllabusImport { filename: string; pdfBase64: string; useSemesterYear?:boolean; manual?:boolean }

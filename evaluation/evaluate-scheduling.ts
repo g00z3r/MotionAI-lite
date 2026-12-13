@@ -1,0 +1,108 @@
+import { performance } from 'node:perf_hooks';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { allocate } from '../server/features/academic/engine';
+import { createLegacyDemo } from '../tests/legacy-demo';
+import type { StudentContext, StudySession } from '../shared/types';
+import { academicOccurrences } from '../shared/academicCalendar';
+import { studyCapacity } from '../shared/studyCapacity';
+import { localParts } from '../shared/calendarTime';
+
+const end = '2026-10-25';
+const plan: typeof allocate = process.argv[2] ? (await import(pathToFileURL(resolve(process.argv[2])).href)).allocate : allocate;
+function fixture() {
+  const state = createLegacyDemo();
+  state.sessions = [];
+  state.logs = [];
+  state.profile.semesterEnd = end;
+  state.availability = state.availability.map(w => ({ ...w, startTime: '08:00', endTime: '23:00' }));
+  return state;
+}
+
+function metrics(state: StudentContext, sessions: StudySession[]) {
+  const planned = sessions.filter(s => s.status === 'planned' && s.date >= state.today && s.date <= end);
+  const dates = [...new Set(planned.map(s => s.date))];
+  const clock = (time: string) => localParts(Date.parse(time), state.profile.timezone).minutes;
+  const starts = new Map<number, number>();
+  let peak = 0, breaks = 0, switches = 0, consecutive = 0, gaps = 0;
+  for (const date of dates) {
+    const day = planned.filter(s => s.date === date);
+    peak = Math.max(peak, day.reduce((n,s) => n+s.durationMinutes, 0));
+    const timed = day.filter(s => s.mode === 'timed').sort((a,b) => Date.parse(a.start)-Date.parse(b.start));
+    const derived = studyCapacity(state,date).derived;
+    let streak = 0;
+    timed.forEach((s, i) => {
+      starts.set(clock(s.start), 1+(starts.get(clock(s.start))||0));
+      const prior = timed[i-1];
+      const gap = prior ? (Date.parse(s.start)-Date.parse(prior.end))/60000 : Infinity;
+      if (prior && prior.courseId !== s.courseId) switches++;
+      const required = prior ? prior.durationMinutes <= 25 ? 5 : prior.durationMinutes <= 60 ? 10 : 20 : 0;
+      if (gap < required) breaks++;
+      streak = gap < 5 ? streak+s.durationMinutes+gap : s.durationMinutes;
+      consecutive = Math.max(consecutive,streak);
+      if (derived.some(w => w.start <= Date.parse(s.start) && w.end >= Date.parse(s.end))) gaps++;
+    });
+  }
+  return {
+    minutes: planned.reduce((n,s) => n+s.durationMinutes, 0), peak, days: dates.length, consecutive, breaks, switches, gaps,
+    encounters: state.courses.map(c=>new Set(planned.filter(s=>s.courseId===c.id).map(s=>s.date)).size),
+    repeatStart: Math.max(0,...starts.values()),
+    sunday: planned.filter(s=>s.date===end).length,
+    late: planned.filter(s=>s.mode==='timed' && clock(s.end)>21*60).length,
+    deadline: planned.filter(s=>state.assessments.some(a=>a.id===s.assessmentId&&(a.dueDate<s.date||(a.start&&s.mode==='timed'&&Date.parse(s.end)>Date.parse(a.start))))).length,
+    recovery: planned.filter(s=>s.title==='Catch-up study').reduce((n,s)=>n+s.durationMinutes,0)
+  };
+}
+
+const scenarios: Record<string,(state: StudentContext)=>void> = {
+  'wide windows, no imminent deadlines': s => { s.assessments=[]; s.goals.forEach(g=>g.weeklyMinutes=95); },
+  'difficult courses and concurrent deadlines': s => { s.courses.forEach(c=>{c.difficulty=5;c.confidence=1;}); },
+  'work shifts, campus gaps and Sunday off': s => {
+    s.availability=s.availability.filter(w=>w.weekday<7).map(w=>({...w,startTime:'16:00',endTime:'23:00'}));
+    const [math,cs] = s.courses;
+    s.academicActivities = [[math.id,'09:00','10:30'],[cs.id,'13:00','14:00']].map(([courseId,startTime,endTime],i)=>({
+      id:'class-'+i,courseId,kind:'lecture',title:'Lecture',confirmed:true,optional:false,
+      schedule:{startDate:s.today,endDate:end,startTime,endTime,weekdays:[1,3,5]}
+    }));
+    for(const date of ['19','21','23']) s.commitments.push({id:'shift-'+date,title:'Shift',category:'work',start:`2026-10-${date}T16:00:00-04:00`,end:`2026-10-${date}T23:00:00-04:00`});
+  },
+  'repeated missed optional review': s => {
+    s.assessments=[];
+    s.goals.forEach(g=>g.weeklyMinutes=95);
+    for(const [i,date] of ['2026-10-12','2026-10-14','2026-10-16'].entries()) {
+      s.sessions.push({id:'miss-'+i,courseId:s.courses[0].id,date,durationMinutes:60,status:'missed',mode:'flexible',title:'Review'});
+      s.logs.push({id:'log-'+i,sessionId:'miss-'+i,date,actualMinutes:0,status:'missed'});
+    }
+  },
+  'severely insufficient capacity': s => { s.availability=[{id:'one',weekday:2,startTime:'11:00',endTime:'11:50'}]; }
+};
+
+for(const [name, setup] of Object.entries(scenarios)) {
+  const state=fixture();
+  setup(state);
+  const result=plan(state,state.today,end);
+  const times=[];
+  for(let i=0;i<25;i++) {
+    const start=performance.now();
+    plan(state,state.today,end);
+    times.push(performance.now()-start);
+  }
+  times.sort((a,b)=>a-b);
+  const next=plan({...state,sessions:result.sessions},state.today,end);
+  const before=new Set(result.sessions.map(s=>s.id));
+  const after=new Map(next.sessions.map(s=>[s.id,JSON.stringify(s)]));
+  const churn=result.sessions.filter(s=>after.get(s.id)!==JSON.stringify(s)).length + next.sessions.filter(s=>!before.has(s.id)).length;
+  console.log(JSON.stringify({name,...metrics(state,result.sessions),unscheduled:result.unscheduledMinutes,churn,medianMs:+times[12].toFixed(2),classOccurrences:academicOccurrences(state,state.today,end).length}));
+}
+
+const term = fixture();
+term.profile.semesterEnd=term.semester.end;
+Object.entries(scenarios).find(([name])=>name.startsWith('work shifts'))![1](term);
+for(const row of term.academicActivities || []) if(row.schedule) row.schedule.endDate=term.semester.end;
+const full = plan(term,term.today,term.semester.end);
+const termTimes=Array.from({length:15},()=>{
+  const start=performance.now();
+  plan(term,term.today,term.semester.end);
+  return performance.now()-start;
+}).sort((a,b)=>a-b);
+console.log(JSON.stringify({name:'full remaining term',sessions:full.sessions.length,medianMs:+termTimes[7].toFixed(2)}));

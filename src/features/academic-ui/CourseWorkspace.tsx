@@ -120,7 +120,7 @@ function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
 }
 
 function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; selectedId?: string }) {
-  const [draft, setDraft] = useState<Partial<Assessment>>();
+  const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'>> & {estimatedStudyMinutes?:number|null}>();
   const groups = assessmentGroups(s, course.id);
   const assessments = s.assessments.filter(a => a.courseId === course.id && !assessmentGroupId(a, groups))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -145,6 +145,8 @@ function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps 
           onChange={event => setDraft({...draft, dueDate: event.target.value})}/></label>
         <label>Weight (%)<input required type="number" min={0} max={100} step="any" value={draft.weightPercent}
           onChange={event => setDraft({...draft, weightPercent: Number(event.target.value)})}/></label>
+        <label>Estimated study time (minutes)<input type="number" min={0} max={10080} value={draft.estimatedStudyMinutes ?? ''}
+          placeholder="Automatic estimate" onChange={event => setDraft({...draft,estimatedStudyMinutes:event.target.value === '' ? null : Number(event.target.value)})}/></label>
       </div>
       <div className="form-actions"><button>Save assessment</button><button type="button" className="secondary"
         onClick={() => { dirty(false, 'assessment-draft'); setDraft(undefined); }}>Cancel</button></div>

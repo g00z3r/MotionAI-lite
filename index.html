@@ -1,2 +1,25 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Motion · Academic Planner</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="en" data-appearance="light">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="color-scheme" content="light"/>
+  <script>
+    // Match the Settings preference before loading the stylesheet or app.
+    try {
+      const preference = localStorage.getItem('motion-appearance');
+      if (preference === 'dark' || preference === 'system') {
+        document.documentElement.dataset.appearance = preference;
+        document.querySelector('meta[name="color-scheme"]').content =
+          preference === 'system' ? 'light dark' : 'dark';
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/src/features/academic-ui/styles.css"/>
+  <title>Motion · Academic Planner</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

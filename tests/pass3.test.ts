@@ -78,7 +78,7 @@ test('classes share planner capacity, recurrence scopes preserve history, except
 test('optional opportunities consume no capacity until an available visit is accepted; invalid attendance never writes',async()=>{
  const f=await fixture();try{
   const baseline=allocate(f.store.read(),'2026-10-19','2026-10-25');
-  const hours=await f.services.saveAcademicActivity({activity:activity({kind:'officeHours',title:'Calculus office hours',optional:true,confirmed:false,schedule:{startDate:'2026-10-19',endDate:'2026-12-18',weekdays:[4],startTime:'14:00',endTime:'15:00'}})});
+  const hours=await f.services.saveAcademicActivity({activity:activity({kind:'officeHours',title:'Calculus office hours',optional:true,confirmed:false,schedule:{startDate:'2026-10-19',endDate:'2026-12-18',weekdays:[4],startTime:'15:00',endTime:'15:30'}})});
   assert.deepEqual(allocate(f.store.read(),'2026-10-19','2026-10-25').sessions,baseline.sessions);
 
   await f.services.attendAcademicOpportunity({activityId:hours.id,date:'2026-10-22'});assert.ok(f.store.read().commitments.some(c=>c.id==='attendance:'+hours.id+'@2026-10-22'));

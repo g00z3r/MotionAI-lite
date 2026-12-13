@@ -6,6 +6,7 @@ import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 import { academicTitleKey } from '../../../shared/syllabusReview';
 import { deliveryLabel } from '../../../shared/academicCalendar';
+import { defaultCourseStudyMinutes } from '../../../shared/studyWorkload';
 import { previewAfterEdit } from './services';
 
 export function editingServices(store: Store): Pick<ApplicationServices,'updateSemester'|'listSemesters'|'createSemester'|'selectSemester'|'saveCourse'|'saveAssessment'|'saveDocument'|'removeDocument'> {
@@ -17,16 +18,19 @@ export function editingServices(store: Store): Pick<ApplicationServices,'updateS
     let course=input.id ? requireRecord(s.courses.find(c=>c.id===input.id),'Course') : undefined;
     if(s.courses.some(other=>other.id!==course?.id&&academicTitleKey(other.code)===academicTitleKey(input.code)))throw new ServiceError('CONFLICT','A course with this code already exists. Open it to edit its details.');
     if(input.details?.delivery)input={...input,details:{...input.details,delivery:deliveryLabel(input.details.delivery)}};
-    if(course) Object.assign(course,input); else {course={...input,id:randomUUID(),currentGrade:input.currentGrade??0};s.courses.push(course);s.goals.push({id:randomUUID(),courseId:course.id,targetGrade:course.targetGrade,weeklyMinutes:240});}
+    if(course) Object.assign(course,input); else {course={...input,id:randomUUID(),currentGrade:input.currentGrade??0};s.courses.push(course);s.goals.push({id:randomUUID(),courseId:course.id,targetGrade:course.targetGrade,weeklyMinutes:defaultCourseStudyMinutes});}
     const goal=s.goals.find(g=>g.courseId===course.id);if(goal)goal.targetGrade=course.targetGrade;
     previewAfterEdit(s,'Course profile updated: reconsider difficulty, confidence and grade targets');
     return course;
   }),
-  saveAssessment: input=>store.mutate(s=>{
+  saveAssessment: ({estimatedStudyMinutes,...input})=>store.mutate(s=>{
     requireRecord(s.courses.find(c=>c.id===input.courseId),'Course');
     if(input.dueDate<s.semester.start||input.dueDate>s.semester.end)throw new ServiceError('INVALID_DATE','Deadline must be within the semester.');
     let assessment=input.id?requireRecord(s.assessments.find(a=>a.id===input.id),'Assessment'):undefined;
-    if(assessment)Object.assign(assessment,input);else{assessment={...input,id:randomUUID(),gradePercent:null};s.assessments.push(assessment);}previewAfterEdit(s,'Assessment updated: reconsider upcoming deadline priorities');return assessment;
+    if(assessment)Object.assign(assessment,input);else{assessment={...input,id:randomUUID(),gradePercent:null};s.assessments.push(assessment);}
+    if(estimatedStudyMinutes===null)delete assessment.estimatedStudyMinutes;
+    else if(estimatedStudyMinutes!==undefined)assessment.estimatedStudyMinutes=estimatedStudyMinutes;
+    previewAfterEdit(s,'Assessment updated: reconsider upcoming deadline priorities');return assessment;
   }),
   async saveDocument(input){
     const state=store.read();requireRecord(state.courses.find(c=>c.id===input.courseId),'Course');

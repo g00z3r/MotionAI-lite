@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { academicDeadlines, academicOccurrences, activityAt, calendarDay, calendarWeekday, isClassKind, seriesAt } from '../../../shared/academicCalendar';
 import { localParts } from '../../../shared/calendarTime';
 import type { AcademicOccurrence, StudentContext } from '../../../shared/types';
+import { studyOutcomeLabels, studyPurpose } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save, Workflow } from './CommandCentre';
 import type { CourseSelection } from './CourseWorkspace';
@@ -39,7 +40,9 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       {deadline?.gradePercent != null && <div><dt>Grade</dt><dd>{deadline.gradePercent}%</dd></div>}
       {deadline?.submission && <div><dt>Submission</dt><dd>{deadline.submission}</dd></div>}
       {session && <div><dt>Planned</dt><dd>{session.durationMinutes} min</dd></div>}
-      {log && <div><dt>Result</dt><dd>{log.status === 'missed' ? 'Missed' : log.actualMinutes + ' min studied'}</dd></div>}
+      {session?.purpose && <div><dt>How to use this time</dt><dd>{studyPurpose[session.purpose].approach}</dd></div>}
+      {log && <div><dt>Result</dt><dd>{log.outcome ? studyOutcomeLabels[log.outcome] + ' · ' + log.actualMinutes + ' min'
+        : log.status === 'missed' ? 'Missed' : log.actualMinutes + ' min studied'}</dd></div>}
     </dl>
     <div className="form-actions">
       {session?.status === 'planned' && session.date <= s.today && <button onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
