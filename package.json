@@ -7,9 +7,9 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "node scripts/develop.mjs",
+    "dev": "node --import tsx server/index.ts --dev",
     "build": "tsc --noEmit && vite build",
-    "start": "tsx server/index.ts",
+    "start": "node --import tsx server/index.ts",
     "test": "tsx --test tests/*.test.ts",
     "eval:syllabus": "tsx evaluation/evaluate-syllabus.ts --all",
     "probe:syllabus": "tsx evaluation/probe-syllabus.ts --all"

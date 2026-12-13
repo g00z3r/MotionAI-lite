@@ -1,8 +1,12 @@
 import type { ApplicationServices, ServiceInput, ServiceName, ServiceOutput } from '../shared/services';
+import { apiVersion, apiVersionHeader } from '../shared/runtime';
 let activeSemester = "";
 export function setActiveSemester(id:string){activeSemester=id;}
 export async function callService<K extends ServiceName>(name: K, input: ServiceInput<K>, signal?:AbortSignal): Promise<ServiceOutput<K>> {
-  const response = await fetch(`/api/services/${name}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+  const response = await fetch(`/api/services/${name}`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', [apiVersionHeader]:apiVersion, ...(activeSemester ? {'X-Semester-Id':activeSemester}: {}) }, body: JSON.stringify(input) });
+  if (response.headers.get(apiVersionHeader) !== apiVersion || response.status === 409) {
+    throw new Error('The MotionAI page and API are running different versions. Stop the old server, start MotionAI from this checkout, and reload the page.');
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(`${result.error?.code || 'REQUEST_FAILED'}: ${result.error?.message || response.statusText}`);
   return result.data;

@@ -6,10 +6,12 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { openStore } from '../server/core/store';
 import { createServices } from '../server/core/services';
 import { schemas } from '../server/core/validation';
 import { allocate,validateSchedule } from '../server/features/academic/engine';
+import { apiVersion,apiVersionHeader } from '../shared/runtime';
 
 const directory=await mkdtemp(join(tmpdir(),'motion-adaptation-'));
 try {
@@ -87,7 +89,8 @@ try {
       child.stdout.on('data',data=>{if(String(data).includes('Motion API')){clearTimeout(timeout);resolve();}});
     });
     const call=async(name:string,input:unknown,status=200)=>{
-      const response=await fetch(`http://127.0.0.1:${port}/api/services/${name}`,{method:'POST',headers:{'Content-Type':'application/json','X-Semester-Id':'fall-2026'},body:JSON.stringify(input)});
+      const response=await fetch(`http://127.0.0.1:${port}/api/services/${name}`,{method:'POST',headers:{'Content-Type':'application/json','X-Semester-Id':'fall-2026',[apiVersionHeader]:apiVersion},body:JSON.stringify(input)});
+      assert.equal(response.headers.get(apiVersionHeader),apiVersion);
       assert.equal(response.status,status);return (await response.json()).data;
     };
     const origin = 'http://127.0.0.1:' + port;
@@ -111,6 +114,25 @@ try {
     assert.ok(booked.commitments.some((c: { title: string }) => c.title === change.title));
     assert.deepEqual(booked.logs, refreshed.logs);
     assert.deepEqual(booked.assessments, refreshed.assessments);
+    const outdated=await fetch(origin+'/api/services/saveStudyPreferences',{method:'POST',headers:{'Content-Type':'application/json',[apiVersionHeader]:'old'},body:'{}'});
+    assert.equal(outdated.status,409);
+    const profile={name:booked.profile.name,preferredSessionMinutes:booked.profile.preferredSessionMinutes,studyPreference:booked.profile.studyPreference,classGapStudy:{enabled:true,weekdays:[1,2]}};
+    const availability=booked.availability.filter((window:{weekday:number})=>window.weekday!==7);
+    await call('saveStudyPreferences',{profile,availability});
+    const saved=await call('getStudentContext',{});
+    assert.deepEqual(saved.availability,availability);
+    assert.deepEqual(saved.profile.classGapStudy,profile.classGapStudy);
+    const Zip=createRequire(import.meta.url)('adm-zip');
+    const zip=new Zip();
+    zip.addFile('[Content_Types].xml',Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'));
+    zip.addFile('word/document.xml',Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Course code: BIO 201</w:t></w:r></w:p><w:p><w:r><w:t>Course name: Applied Biology</w:t></w:r></w:p><w:p><w:r><w:t>Fall 2026</w:t></w:r></w:p></w:body></w:document>'));
+    const upload={filename:'BIO 201.docx',pdfBase64:zip.toBuffer().toString('base64')};
+    const syllabus=await call('importSyllabus',upload);
+    assert.equal(syllabus.draft.courseCode,'BIO 201');
+    const imported=await call('confirmSyllabus',{...upload,draft:syllabus.draft,importKey:syllabus.importKey,sourceRevision:syllabus.sourceRevision,semesterId:syllabus.semesterId});
+    const withSyllabus=await call('getStudentContext',{});
+    assert.ok(withSyllabus.documents.some((d:{id:string;filename:string})=>d.id===imported.documentId&&d.filename===upload.filename));
+    console.log('PASS: HTTP DOCX upload and confirmation, availability save and refresh, and outdated client rejected.');
     console.log('PASS: HTTP time-off preview, major approval and atomic booking.');
     console.log('PASS: isolated HTTP check-in → major approval rejection → approved application → refreshed context and briefing; invalid commitments rejected.');
   } finally {const exited=once(child,'exit');child.kill();await exited;}

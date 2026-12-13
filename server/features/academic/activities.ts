@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
 import type { AcademicActivity, AcademicOccurrence, StudentContext } from '../../../shared/types';
-import { academicDeadlines, academicOccurrences, activityAt } from '../../../shared/academicCalendar';
+import { academicDeadlines, academicOccurrences, activityAt, isClassKind, seriesAt } from '../../../shared/academicCalendar';
 import { instant, localParts } from '../../../shared/calendarTime';
 import type { Store } from '../../core/store';
 import { ServiceError, requireRecord } from '../../core/errors';
@@ -54,15 +54,27 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
  });},
  editAcademicActivity:async raw=>{const input=editActivitySchema.parse(raw);return store.mutate(state=>{
   const activity=requireRecord(state.academicActivities?.find(a=>a.id===input.id),'Academic activity');
-  const date=input.scope==='all'?state.today:input.date;
+  const date=input.scope==='all'&&state.today<state.semester.start?state.semester.start:input.scope==='all'?state.today:input.date;
   if(date<state.today||date<state.semester.start||date>state.semester.end)throw new ServiceError('HISTORY_PROTECTED','Only current and future academic occurrences can change.');
   const previous=activityAt(activity,date);
   if(input.patch.schedule&&previous.schedule&&input.scope==='one')input.patch.schedule={...input.patch.schedule,startDate:date,endDate:date,weekdays:[(new Date(`${date}T12:00Z`).getUTCDay()+6)%7+1]};
   if(input.scope==='one'){
    if(!academicOccurrences(state,date,date).some(a=>a.activityId===activity.id))throw new ServiceError('NOT_FOUND','No occurrence on that date.');
    activity.exceptions=[...(activity.exceptions||[]).filter(e=>e.date!==date),{date,patch:input.patch}];
-  }else activity.changes=[...(activity.changes||[]),{from:date,patch:input.patch}];
-  validateActivity(state,activityAt(activity,date));validateActivity(state,activity);validateClassConflicts(state);previewAfterEdit(state,'Academic recurrence changed: reconcile future study sessions');return activity;
+  }else{
+   let changes=activity.changes||[];
+   if(input.scope==='all'&&isClassKind(activity.kind)){
+    // A remaining-series edit supersedes those fields in later segments.
+    changes=changes.flatMap(change=>{
+     if(change.from<date)return [change];
+     const patch={...change.patch};
+     for(const field of Object.keys(input.patch) as (keyof typeof patch)[])delete patch[field];
+     return Object.keys(patch).length?[{...change,patch}]:[];
+    });
+   }
+   activity.changes=[...changes,{from:date,patch:input.patch}];
+  }
+  validateActivity(state,input.scope==='one'?activityAt(activity,date):seriesAt(activity,date));validateActivity(state,activity);validateClassConflicts(state);previewAfterEdit(state,'Academic recurrence changed: reconcile future study sessions');return activity;
  });},
  attendAcademicOpportunity:input=>store.mutate(state=>{
   const activity=activityAt(requireRecord(state.academicActivities?.find(a=>a.id===input.activityId),'Academic opportunity'),input.date);

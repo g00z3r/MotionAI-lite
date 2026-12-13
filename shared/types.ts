@@ -1,7 +1,8 @@
 export type ID = string;
 export type LocalDate = string; // YYYY-MM-DD in StudentProfile.timezone
 export type Timestamp = string; // ISO 8601 with offset
-export interface StudentProfile { id: ID; name: string; timezone: string; semesterStart: LocalDate; semesterEnd: LocalDate; preferredSessionMinutes: number; studyPreference: 'morning' | 'afternoon' | 'evening' }
+export interface ClassGapStudy { enabled: boolean; weekdays?: number[] }
+export interface StudentProfile { id: ID; name: string; timezone: string; semesterStart: LocalDate; semesterEnd: LocalDate; preferredSessionMinutes: number; studyPreference: 'morning' | 'afternoon' | 'evening'; classGapStudy?: ClassGapStudy }
 export interface Course { id: ID; code: string; name: string; color: string; difficulty: number; confidence: number; currentGrade: number; targetGrade: number; details?: CourseDetails }
 export interface SourceEvidence { page: number; text: string; box?: {x:number;y:number;width:number;height:number}; heading?:string; method: 'row'|'table'|'paragraph'|'manual'; locator?:string }
 export interface CourseDetails { term?:string|null; section?:string; instructors?:string[]; contacts?:string[]; people?:CourseContact[]; location?:string|null; delivery?:string|null; gradingMode?:'weighted'|'passFail'|'informational'; evidence?:SourceEvidence[] }

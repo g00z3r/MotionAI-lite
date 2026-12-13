@@ -5,6 +5,7 @@ MotionAI-lite helps students meet academic goals within the time they actually h
 ## Plan, act and adapt
 
 - Build realistic study plans using available time, academic commitments, grades, goals and upcoming assessments.
+- Let students use suitable gaps in their confirmed timetable, preserve their rest days, and review course material while a class is still fresh.
 - Keep a usable plan when a student takes time off, gets ahead, misses work or changes a goal. Reconcile routine changes automatically when they are small. Explain significant changes, capacity conflicts and work the planner cannot fit.
 - Let students report actual results and confidence. Use those facts to propose recovery and credit extra study. A timer supports reporting. Completion comes from a student's explicit report.
 - Give students a morning view of priorities and constraints, and an evening view of work reported and still outstanding. Suggestions should lead to relevant controls.

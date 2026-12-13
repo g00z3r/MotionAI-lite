@@ -18,7 +18,7 @@ export function createSeed(): StudentContext {
     { id: `today-${c.id}`, courseId: c.id, date: '2026-10-19', mode: 'timed', start: `2026-10-19T${14+i}:00:00-04:00`, end: `2026-10-19T${14+i}:45:00-04:00`, durationMinutes: 45, status: 'planned', title: 'Practice and review' },
     { id: `future-${c.id}`, courseId: c.id, date: '2026-10-20', mode: 'flexible', durationMinutes: 60, status: 'planned', title: 'Prepare for assessment' }
   ]);
-  return { semester: { id: 'fall-2026', label: 'Fall 2026', start: '2026-09-08', end: '2026-12-18' }, documents: [], revision: 0, today: '2026-10-19', profile: { id: 'demo-student', name: 'Alex Morgan', timezone: 'America/Toronto', semesterStart: '2026-09-08', semesterEnd: '2026-12-18', preferredSessionMinutes: 45, studyPreference: 'afternoon' }, courses,
+  return { semester: { id: 'fall-2026', label: 'Fall 2026', start: '2026-09-08', end: '2026-12-18' }, documents: [], revision: 0, today: '2026-10-19', profile: { id: 'demo-student', name: 'Alex Morgan', timezone: 'America/Toronto', semesterStart: '2026-09-08', semesterEnd: '2026-12-18', preferredSessionMinutes: 45, studyPreference: 'afternoon', classGapStudy: { enabled: true } }, courses,
     assessments: courses.flatMap((c, i) => {
       const midtermId = `midterm-${c.id}`;
       const sample = DEMO_MIDTERM_TIMES[midtermId];

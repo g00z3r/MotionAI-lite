@@ -11,7 +11,9 @@ const range = z.object({ start: date, end: date }).refine(v => v.start <= v.end,
 const report = z.object({ sessionId: id, actualMinutes: minutes, status: z.enum(['completed','missed']), confidence: confidence.optional() }).refine(v => v.status !== 'missed' || v.actualMinutes === 0, 'Missed sessions must have zero minutes.');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const availabilityWindow=z.object({id,weekday:z.number().int().min(1).max(7),startTime:time,endTime:time.or(z.literal('24:00'))}).refine(v=>v.startTime<v.endTime,'End must follow start.');
-export const studyPreferencesSchema=z.object({profile:z.object({name:z.string().trim().min(1).max(100),preferredSessionMinutes:z.number().int().min(5).max(240),studyPreference:z.enum(['morning','afternoon','evening'])}).strict(),availability:z.array(availabilityWindow).max(50)}).strict();
+const gapWeekdays=z.array(z.number().int().min(1).max(7)).max(7).refine(days=>new Set(days).size===days.length,'Choose each weekday at most once.');
+const classGapStudy=z.object({enabled:z.boolean(),weekdays:gapWeekdays.optional()}).strict();
+export const studyPreferencesSchema=z.object({profile:z.object({name:z.string().trim().min(1).max(100),preferredSessionMinutes:z.number().int().min(5).max(240),studyPreference:z.enum(['morning','afternoon','evening']),classGapStudy:classGapStudy.optional()}).strict(),availability:z.array(availabilityWindow).max(50)}).strict();
 const eventCategory=z.enum(['personal','work','appointment','timeOff']);
 const eventFields={title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true}),category:eventCategory.optional(),allDay:z.boolean().optional()};
 export const commitmentInput = z.object({...eventFields}).refine(v=>Date.parse(v.end)>Date.parse(v.start), 'End must be later than start.');

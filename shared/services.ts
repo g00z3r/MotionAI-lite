@@ -14,7 +14,7 @@ export interface ApplicationServices {
   getSchedule(input: { start: LocalDate; end: LocalDate }): Promise<Schedule>;
   logStudySession(input: StudyReport): Promise<StudyLog>;
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
-  saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'>;availability:Availability[]}):Promise<Availability[]>;
+  saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'|'classGapStudy'>;availability:Availability[]}):Promise<Availability[]>;
   updateAvailability(input: { availability: Availability[]; commitments?: import('./types').Commitment[] }): Promise<Availability[]>;
   recordGrade(input: { assessmentId: string; gradePercent: number }): Promise<Assessment>;
   updateAcademicGoal(input: { goalId: string; targetGrade?: number; weeklyMinutes?: number;studyWeekdays?:number[]|null }): Promise<AcademicGoal>;

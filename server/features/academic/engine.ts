@@ -13,27 +13,52 @@ const uuid = (key: string) => {
 
 import { instant, localParts } from '../../../shared/calendarTime';
 export { instant } from '../../../shared/calendarTime';
-import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
+import { academicDeadlines, academicOccurrences, calendarWeekday, isClassKind } from '../../../shared/academicCalendar';
 type Slot = { start: number; end: number };
+const MINUTE = 60000;
+const CLASS_BUFFER = 15 * MINUTE;
+const MIN_CLASS_GAP = 30 * MINUTE;
+const CLASS_REVIEW_WINDOW = 90 * MINUTE;
 function subtract(slots: Slot[], start: number, end: number): Slot[] {
   return slots.flatMap(s => end <= s.start || start >= s.end ? [s] : [
     ...(start > s.start ? [{start:s.start,end:start}] : []),
     ...(end < s.end ? [{start:end,end:s.end}] : [])
   ]);
 }
-function capacity(state: StudentContext, date: string): Slot[] {
-  const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7+1;
-  const clock = (s: string) => Number(s.slice(0,2))*60+Number(s.slice(3));
-  const raw = state.availability.filter(a=>a.weekday===weekday).map(a=>({start:instant(date,clock(a.startTime),state.profile.timezone),end:instant(date,clock(a.endTime),state.profile.timezone)})).sort((a,b)=>a.start-b.start);
+function mergeSlots(raw: Slot[]): Slot[] {
+  raw.sort((a,b)=>a.start-b.start);
   const slots: Slot[] = [];
-  for (const s of raw) {
-    const last=slots.at(-1);
-    if(last && s.start<=last.end) last.end=Math.max(last.end,s.end); else slots.push(s);
+  for (const slot of raw) {
+    const last = slots.at(-1);
+    if (last && slot.start <= last.end) last.end = Math.max(last.end, slot.end);
+    else slots.push(slot);
   }
-  const protectedActivities=academicOccurrences(state,date,date).filter(a=>a.confirmed&&!a.optional);
-  const afterClasses=protectedActivities.reduce((s,a)=>subtract(s,Date.parse(a.start),Date.parse(a.end)),slots);
-  const afterCommitments = state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), afterClasses);
-  return academicDeadlines(state).reduce((s,a)=>a.start && a.end ? subtract(s,Date.parse(a.start),Date.parse(a.end)) : s, afterCommitments);
+  return slots;
+}
+function capacity(state: StudentContext, date: string) {
+  const weekday = calendarWeekday(date);
+  const clock = (s: string) => Number(s.slice(0,2))*60+Number(s.slice(3));
+  const manual = state.availability.filter(a=>a.weekday===weekday).map(a=>({start:instant(date,clock(a.startTime),state.profile.timezone),end:instant(date,clock(a.endTime),state.profile.timezone)}));
+  const protectedActivities = academicOccurrences(state,date,date).filter(a=>a.confirmed&&!a.optional);
+  const classes = protectedActivities.filter(a=>isClassKind(a.kind)).map(a=>({courseId:a.courseId,start:Date.parse(a.start),end:Date.parse(a.end)}));
+  const occupied = [
+    ...protectedActivities,
+    ...state.commitments,
+    ...academicDeadlines(state).flatMap(a=>a.start&&a.end?[{start:a.start,end:a.end}]:[])
+  ];
+  const removeOccupied = (slots: Slot[]) => occupied.reduce((free,a)=>subtract(free,Date.parse(a.start),Date.parse(a.end)),slots);
+  const gaps: Slot[] = [];
+  const setting = state.profile.classGapStudy;
+  if (setting?.enabled && (setting.weekdays?.includes(weekday) ?? manual.length > 0)) {
+    const classBlocks = mergeSlots(classes.map(({start,end})=>({start,end})));
+    for (let i=1;i<classBlocks.length;i++) {
+      const start = classBlocks[i-1].end + CLASS_BUFFER;
+      const end = classBlocks[i].start - CLASS_BUFFER;
+      if (end-start >= MIN_CLASS_GAP) gaps.push({start,end});
+    }
+  }
+  const derived = removeOccupied(gaps).filter(slot=>slot.end-slot.start>=MIN_CLASS_GAP);
+  return {classes, slots:mergeSlots([...removeOccupied(manual), ...derived])};
 }
 const total = (slots: Slot[]) => slots.reduce((n,s)=>n+(s.end-s.start)/60000,0);
 function reserve(slots: Slot[], session: StudySession): Slot[] | null {
@@ -62,7 +87,7 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
     ids.add(s.id);
   }
   for(const date of dates) {
-    let slots=capacity(state,date); let flexible=0;
+    let {slots}=capacity(state,date); let flexible=0;
     for(const s of sessions.filter(s=>s.date===date && s.status==='completed')) {
       if(s.mode==='timed') slots=subtract(slots,Date.parse(s.start),Date.parse(s.end));
       else if(s.status==='completed') flexible+=s.durationMinutes;
@@ -166,7 +191,8 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   const generated: StudySession[]=[];
   for(let date=start;date<=end;date=addDays(date,1)) {
     if (postponeDays.has(date)) continue;
-    let slots=capacity(state,date); let flexible=0;
+    const day = capacity(state,date);
+    let {slots}=day; let flexible=0;
     // Completed work occupies real time even though it is never changed.
     for(const s of kept.filter(s=>s.date===date && s.status!=='missed')) {
       if(s.mode==='timed') slots=subtract(slots,Date.parse(s.start),Date.parse(s.end)); else flexible+=s.durationMinutes;
@@ -231,18 +257,27 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       const preferredTime=instant(date,preferred*60,state.profile.timezone);
       const dayTimedCount = generated.filter(g => g.date === date && g.mode === 'timed').length;
       const breakPad = dayTimedCount > 0 && capLeft - desired >= 30 ? 15 * 60000 : 0;
+      const reviewAnchors = !generated.some(g=>g.date===date&&g.courseId===task.courseId) && !task.recoveryId
+        ? day.classes.filter(a=>a.courseId===task.courseId).map(a=>a.end)
+        : [];
       const ordered=slots
         .filter(s => (s.end - s.start) / 60000 >= desired)
-        .map(s => {
+        .flatMap(s => {
           const lo = s.start + (s.end - s.start >= desired * 60000 + breakPad ? breakPad : 0);
           const hi = s.end - desired * 60000;
-          const clamped = Math.max(lo, Math.min(preferredTime, hi));
-          const aligned = snapTime(clamped, lo, hi, 15);
-          const startMs = aligned <= hi ? aligned : snapTime(clamped, lo, hi, 5);
-          const beforeExam = sameDayTimed !== null && startMs + desired * 60000 <= sameDayTimed ? 0 : 1;
-          return { ...s, start: startMs, beforeExam };
+          const preferredStart = snapTime(Math.max(lo,Math.min(preferredTime,hi)),lo,hi,15);
+          const option = (start: number, nearClass: boolean) => ({
+            start, nearClass,
+            beforeExam: sameDayTimed !== null && start + desired * MINUTE <= sameDayTimed ? 0 : 1
+          });
+          const nearby = reviewAnchors.flatMap(end=>{
+            const first = Math.max(lo,end+CLASS_BUFFER);
+            const last = Math.min(hi,end+CLASS_REVIEW_WINDOW);
+            return first<=last ? [option(snapTime(first,first,last,15),true)] : [];
+          });
+          return [option(preferredStart,false), ...nearby];
         })
-        .sort((a,b)=>a.beforeExam - b.beforeExam || Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
+        .sort((a,b)=>a.beforeExam - b.beforeExam || Number(b.nearClass)-Number(a.nearClass) || Math.abs(a.start-preferredTime)-Math.abs(b.start-preferredTime) || a.start-b.start);
       const slot=ordered[0];
       const assessment = (sameDayTimed !== null && slot && slot.start >= sameDayTimed)
         ? upcomingAssessments.find(a => !a.start || a.dueDate > date || Date.parse(a.start) >= slot.start + desired * 60000)

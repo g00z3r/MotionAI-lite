@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { Availability } from '../../../shared/types';
+import type { Availability, ClassGapStudy } from '../../../shared/types';
 import { availabilityClock } from '../../../shared/availabilityTime';
 
 const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -8,10 +8,14 @@ const choices = Array.from({length:96},(_,i)=>{
   return {value:String(hour).padStart(2,'0')+':'+minute,label:`${hour%12||12}:${minute} ${hour<12?'AM':'PM'}`};
 });
 
-export function AvailabilityEditor({windows,onChange}:{windows:Availability[];onChange:(windows:Availability[])=>void}) {
+export function AvailabilityEditor({windows,onChange,classGapStudy,onGapChange}:{
+  windows:Availability[];onChange:(windows:Availability[])=>void;
+  classGapStudy?:ClassGapStudy;onGapChange:(setting:ClassGapStudy)=>void;
+}) {
   const list=useId();
   const [from,setFrom]=useState(1),[days,setDays]=useState<number[]>([]),[mode,setMode]=useState<'add'|'replace'>('replace');
   const [note,setNote]=useState('');
+  const manualDays = [...new Set(windows.map(window=>window.weekday))];
   function copy() {
     const destinations=days.filter(day=>day!==from);
     const source=windows.filter(window=>window.weekday===from);
@@ -22,7 +26,24 @@ export function AvailabilityEditor({windows,onChange}:{windows:Availability[];on
   }
   const edit=(id:string,key:'startTime'|'endTime',value:string)=>onChange(windows.map(window=>window.id===id?{...window,[key]:value}:window));
   return <section className="card"><h2>Weekly study availability</h2>
-    <p>Enter 1900, 19:00 or 7:00 PM, or choose a time from the suggestions. A day with no windows is a rest day.</p>
+    <p>Enter 1900, 19:00 or 7:00 PM, or choose a suggested time. A day with no windows is a rest day unless you select it for class gaps below.</p>
+    <fieldset>
+      <legend>Class timetable</legend>
+      <label className="check"><input type="checkbox" checked={classGapStudy?.enabled ?? false} onChange={e=>onGapChange({...classGapStudy,enabled:e.target.checked})}/>Use gaps between classes for studying</label>
+      <p>Gaps between confirmed classes can add study time outside your hours below. The planner leaves 15 minutes at each class boundary and uses free stretches of at least 30 minutes around fixed events.</p>
+      {classGapStudy?.enabled&&<>
+        <label>Use class gaps on<select value={classGapStudy.weekdays?'selected':'manual'} onChange={e=>onGapChange({enabled:true,weekdays:e.target.value==='selected'?manualDays:undefined})}>
+          <option value="manual">Days with manual study windows</option>
+          <option value="selected">Selected days</option>
+        </select></label>
+        {classGapStudy.weekdays&&<div className="weekday-choices">{weekdays.map((day,i)=><label key={day}>
+          <input type="checkbox" checked={classGapStudy.weekdays?.includes(i+1)} onChange={e=>{
+            const selected=classGapStudy.weekdays ?? [];
+            onGapChange({enabled:true,weekdays:e.target.checked?[...selected,i+1]:selected.filter(value=>value!==i+1)});
+          }}/>{day}
+        </label>)}</div>}
+      </>}
+    </fieldset>
     <datalist id={list}>{choices.map(item=><option value={item.value} key={item.value} label={item.label}/>)}</datalist>
     {weekdays.map((day,i)=><div className="availability-row" key={day}>
       <strong>{day}</strong>

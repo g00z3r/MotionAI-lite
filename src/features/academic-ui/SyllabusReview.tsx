@@ -4,9 +4,10 @@ import { syllabusDifferences, activityDifferences, isDatedAssessment, reviewIssu
 import { services } from '../../api';
 import { CourseContacts, editableContacts } from './CourseContacts';
 import { FlexibleAssessmentFields } from './FlexibleAssessmentFields';
-import { academicOccurrences, activityLabels } from '../../../shared/academicCalendar';
+import { academicOccurrences, activityLabels, isClassKind, seriesAt } from '../../../shared/academicCalendar';
 import { instant, localParts } from '../../../shared/calendarTime';
 import { SyllabusSourcePage } from './SyllabusSourcePage';
+import { classWeekdays, RecurrenceFields } from './RecurrenceFields';
 
 export function Evidence({evidence,onOpen}:{evidence?:SourceEvidence[];onOpen?:(e:SourceEvidence)=>void}){
  if(!evidence?.length)return null;
@@ -14,20 +15,20 @@ export function Evidence({evidence,onOpen}:{evidence?:SourceEvidence[];onOpen?:(
    {evidence.map((e,i)=><blockquote key={i}>{onOpen?<button type="button" className="text-button" onClick={()=>onOpen(e)}>{e.locator||'Open page '+e.page}</button>:<small>{e.locator||'Page '+e.page}</small>}<p>{e.text.replace(/\t/g,'  ')}</p></blockquote>)}
  </details>;
 }
-export function ActivityFields({value,onChange,lockKind=false}:{value:DraftActivity;onChange:(a:DraftActivity)=>void;lockKind?:boolean}){
+export function ActivityFields({value,onChange,lockKind=false,semester}:{value:DraftActivity;onChange:(a:DraftActivity)=>void;lockKind?:boolean;semester?:StudentContext['semester']}){
  const schedule=value.schedule;
  return <><div className="form-grid"><label>Title<input required value={value.title} onChange={e=>onChange({...value,title:e.target.value})}/></label><label>Purpose<select disabled={lockKind} value={value.kind} onChange={e=>onChange({...value,kind:e.target.value as DraftActivity['kind'],optional:['officeHours','review','help','reading','preparation','assessment'].includes(e.target.value),confirmed:false})}>{Object.entries(activityLabels).map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label><label>Section<input value={value.section||''} onChange={e=>onChange({...value,section:e.target.value})}/></label><label>Location or link<input value={value.location||''} onChange={e=>onChange({...value,location:e.target.value})}/></label><label>Instructor / TA<input value={value.person||''} onChange={e=>onChange({...value,person:e.target.value})}/></label></div>
  {['assessment','reading','preparation'].includes(value.kind)&&<div className="form-grid"><label>Date (may remain unknown)<input type="date" value={value.dueDate||''} onChange={e=>onChange({...value,dueDate:e.target.value||null})}/></label>{value.kind==='assessment'&&<><label>Weight (%)<input type="number" min={0} max={100} step="any" value={value.weightPercent??''} onChange={e=>onChange({...value,weightPercent:e.target.value===''?null:Number(e.target.value)})}/></label><label><input type="checkbox" checked={value.optionalAssessment||false} onChange={e=>onChange({...value,optionalAssessment:e.target.checked})}/>Optional assessment</label><label><input type="checkbox" checked={value.informational||false} onChange={e=>onChange({...value,informational:e.target.checked})}/>Informational weight</label><label><input type="checkbox" checked={value.aggregate||false} onChange={e=>onChange({...value,aggregate:e.target.checked})}/>Aggregate grading component</label></>}</div>}
  <label><input type="checkbox" checked={value.optional} disabled={value.kind==='officeHours'} onChange={e=>onChange({...value,optional:e.target.checked,confirmed:false})}/>Optional opportunity (does not block availability)</label>
  <label><input type="checkbox" checked={value.appointmentOnly||false} onChange={e=>onChange({...value,appointmentOnly:e.target.checked})}/>Appointment required</label>
- <label><input type="checkbox" checked={!!schedule} onChange={e=>onChange({...value,schedule:e.target.checked?{startDate:'',endDate:'',weekdays:[],startTime:'',endTime:''}:undefined,confirmed:false})}/>Has a known schedule</label>
- {schedule&&<><div className="form-grid">{(['startDate','endDate','startTime','endTime'] as const).map(k=><label key={k}>{{startDate:'First date',endDate:'Last date',startTime:'Start time',endTime:'End time'}[k]}<input required type={k.endsWith('Date')?'date':'time'} value={schedule[k]} onChange={e=>onChange({...value,schedule:{...schedule,[k]:e.target.value}})}/></label>)}<label>Repeat every (weeks)<input type="number" min={1} max={16} value={schedule.intervalWeeks||1} onChange={e=>onChange({...value,schedule:{...schedule,intervalWeeks:Number(e.target.value)}})}/></label></div><div className="weekday-choices">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=><label key={d}><input type="checkbox" checked={schedule.weekdays.includes(i+1)} onChange={e=>onChange({...value,schedule:{...schedule,weekdays:e.target.checked?[...schedule.weekdays,i+1]:schedule.weekdays.filter(x=>x!==i+1)}})}/>{d}</label>)}</div>{!value.optional&&<label><input type="checkbox" checked={value.confirmed} onChange={e=>onChange({...value,confirmed:e.target.checked})}/>Confirm this class/section and protect its occupied time</label>}</>}
+ <label><input type="checkbox" checked={!!schedule} onChange={e=>onChange({...value,schedule:e.target.checked?{startDate:semester?.start||'',endDate:semester?.end||'',weekdays:[],startTime:'',endTime:''}:undefined,confirmed:false})}/>Enter recurring class or activity times</label>
+ {schedule&&<><RecurrenceFields schedule={schedule} semester={semester} onChange={schedule=>onChange({...value,schedule})}/>{!value.optional&&<label><input type="checkbox" checked={value.confirmed} onChange={e=>onChange({...value,confirmed:e.target.checked})}/>Confirm this class/section and protect its occupied time</label>}</>}
  </>;
 }
 const reviewSections=['Course','Assessments','Schedule','Notes','Confirm'] as const;
 type ReviewSection=typeof reviewSections[number];
-const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const scheduleLabel=(row:DraftActivity)=>row.schedule?`${row.schedule.weekdays.map(day=>weekdays[day-1]).join(', ')} ${row.schedule.startTime}–${row.schedule.endTime}`:'Schedule unknown';
+const hasTimes=(row:DraftActivity)=>!!(row.schedule?.weekdays.length&&row.schedule.startDate&&row.schedule.endDate&&row.schedule.startTime&&row.schedule.endTime);
+const scheduleLabel=(row:DraftActivity)=>hasTimes(row)&&row.schedule?`${row.schedule.weekdays.map(day=>classWeekdays[day-1]).join(', ')} ${row.schedule.startTime}–${row.schedule.endTime}`:'Class or activity times missing';
 const assessmentLabel=(row:DraftAssessment)=>[(row.aggregate?null:row.dueDate??({unannounced:'Date unannounced',ambiguous:'Date needs review',conflicting:'Conflicting dates'}[row.deadlineStatus as 'unannounced'|'ambiguous'|'conflicting']??'Date unknown')),row.weightPercent===null?'Weight unknown':`${row.weightPercent}%`,row.aggregate?'Group':row.informational?'Informational':null].filter(Boolean).join(' · ');
 const selectedText=(field:HTMLTextAreaElement|null)=>field?.value.slice(field.selectionStart,field.selectionEnd).trim()||'';
 
@@ -37,6 +38,7 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
  const isPdf=/\.pdf$/i.test(source.file.name);
  const [draft,setDraft]=useState(()=>structuredClone(preview.draft!));
  const [section,setSection]=useState<ReviewSection>('Course');
+ const [openedActivity,setOpenedActivity]=useState<number>();
  const [courseId,setCourseId]=useState(s.courses.find(c=>academicTitleKey(c.code)===academicTitleKey(preview.draft?.courseCode||''))?.id||'');
  const [revision,setRevision]=useState(preview.sourceRevision??s.revision);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -95,9 +97,18 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
    if(row.aggregate){row.dueDate=null;row.start=undefined;row.end=undefined;row.parentTitle=undefined;row.flexible??=b.flexible;}
     update({...draft,assessments:draft.assessments.map((r,i)=>i===into?row:r.parentTitle===b.title?{...r,parentTitle:row.aggregate?a.title:undefined}:r).filter((_,i)=>i!==from)});setMergeFrom('');setMergeInto('');
  };
- const differences=syllabusDifferences(draft,s,courseId),activityDiffs=activityDifferences(draft,s,courseId),issues=reviewIssues(draft,s);
+ const reviewDraft={...draft,activities:draft.activities?.map(row=>isClassKind(row.kind)&&!hasTimes(row)
+   ?{...row,schedule:undefined,confirmed:false}:row)};
+ const differences=syllabusDifferences(draft,s,courseId),activityDiffs=activityDifferences(draft,s,courseId),issues=reviewIssues(reviewDraft,s);
  const included=draft.assessments.filter(a=>a.include!==false);
- const activities=(draft.activities||[]).filter(a=>a.include!==false);
+ const activities=(reviewDraft.activities||[]).filter(a=>a.include!==false);
+ const classes=activities.filter(row=>isClassKind(row.kind)&&!row.optional);
+ const savedTimetable=s.academicActivities?.some(row=>{
+   if(row.courseId!==courseId||!isClassKind(row.kind))return false;
+   const series=seriesAt(row,s.today);
+   return series.confirmed&&!series.optional&&!series.cancelled&&!!series.schedule;
+ });
+ const missingClassTimes=classes.some(row=>!row.schedule||!row.confirmed)||(!classes.length&&!savedTimetable);
  const dated=included.filter(isDatedAssessment),needsReview=draft.assessments.filter(a=>a.include!==false&&a.quality?.status!=='confident'&&(!a.dueDate||a.weightPercent===null||a.quality?.status==='conflicting')).length;
  const calendar=()=>{
    try{return academicOccurrences({semester:s.semester,profile:s.profile,academicActivities:activities.filter(a=>a.schedule&&a.confirmed&&!a.optional).map((a,i)=>({...a,id:`preview-${i}`,courseId:'preview'})),
@@ -181,12 +192,20 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
      <button type="button" onClick={()=>setSection('Schedule')}>Review schedule</button>
     </>}
     {section==='Schedule'&&<>
-     <p>Include your section and confirm its timetable to reserve study capacity.</p>
-      {activities.some(row=>row.schedule&&!row.optional&&!row.confirmed)&&<button type="button" className="secondary" onClick={()=>update({...draft,activities:draft.activities?.map(row=>row.include!==false&&row.schedule&&!row.optional?{...row,confirmed:true}:row)})}>Confirm included class times</button>}
-     {(draft.activities||[]).map((a,i)=><details key={i} className="syllabus-row">
+     <h3>Class timetable</h3>
+     <p>Include your section and confirm its class times to reserve study capacity.</p>
+     {missingClassTimes&&<p className="syllabus-issue">Class times are missing or unconfirmed. You can finish importing and add them later with Edit timetable.</p>}
+     <button type="button" className="secondary" onClick={()=>{
+       const rows=draft.activities||[];
+       update({...draft,activities:[...rows,{kind:'lecture',title:'New class',optional:false,confirmed:false,
+         schedule:{startDate:s.semester.start,endDate:s.semester.end,weekdays:[],startTime:'',endTime:''}}]});
+       setOpenedActivity(rows.length);
+     }}>Add class</button>
+      {classes.some(row=>row.schedule&&!row.confirmed)&&<button type="button" className="secondary" onClick={()=>update({...draft,activities:draft.activities?.map(row=>row.include!==false&&hasTimes(row)&&isClassKind(row.kind)&&!row.optional?{...row,confirmed:true}:row)})}>Confirm included class times</button>}
+     {(draft.activities||[]).map((a,i)=><details key={i} open={openedActivity===i||undefined} className="syllabus-row">
       <summary><strong>{a.title}</strong><span>{a.include===false?'Section available':scheduleLabel(a)}</span></summary>
       <label><input type="checkbox" checked={a.include!==false} onChange={event=>setActivity(i,{include:event.target.checked,confirmed:false})}/>Include this activity or section</label>
-      {a.include!==false&&<ActivityFields value={a} onChange={row=>setActivity(i,{...row,confirmed:row.schedule!==a.schedule?false:row.confirmed})}/>}
+      {a.include!==false&&<ActivityFields value={a} semester={s.semester} onChange={row=>setActivity(i,{...row,confirmed:row.schedule!==a.schedule?false:row.confirmed})}/>}
        {a.include!==false&&a.kind==='officeHours'&&<label>Contact<select value={a.contactId||''} onChange={e=>setActivity(i,{contactId:e.target.value||undefined,person:editableContacts(draft.details).find(person=>person.id===e.target.value)?.name})}><option value="">Unresolved</option>{editableContacts(draft.details).filter(person=>person.name||person.email).map(person=><option key={person.id} value={person.id}>{person.name||person.email}</option>)}</select></label>}
       {a.quality?.reasons.map(reason=><p key={reason} className="quiet">{reason}</p>)}
       {activityDiffs[i]?.before&&<><p>Saved {activityDiffs[i].before}. Reviewed {scheduleLabel(a)}.</p><label><input type="checkbox" checked={!!a.replace} onChange={event=>setActivity(i,{replace:event.target.checked})}/>Approve the change for future occurrences</label></>}
@@ -218,7 +237,7 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
      <button type="button" onClick={()=>setSection('Confirm')}>Preview import</button>
     </>}
     {section==='Confirm'&&<>
-     {activities.some(row=>!row.optional&&!row.confirmed&&['lecture','tutorial','lab','seminar'].includes(row.kind))&&<p className="syllabus-issue">Classes with unconfirmed times will stay off the calendar. <button type="button" className="text-button" onClick={()=>setSection('Schedule')}>Review class times</button></p>}
+     {missingClassTimes&&<p className="syllabus-issue">You can import with missing or unconfirmed class times and add them later. <button type="button" className="text-button" onClick={()=>setSection('Schedule')}>Review class times</button></p>}
       <h3>{draft.courseCode||'Course code required'} {draft.courseName}</h3>
      <p>{courseId?'Update existing course':'Create course and weekly study goal'} in {s.semester.label}.</p>
      <ul><li>{dated.length} dated, weighted assessments</li><li>{included.length-dated.length} assessment or grading facts ({included.filter(row=>!isDatedAssessment(row)&&row.dueDate&&!row.aggregate&&!row.optional).length} with calendar deadlines)</li><li>{activities.length} activities, including {calendar().length} protected occurrences in the reviewed timetable</li><li>{draft.exceptions?.length||0} teaching exceptions</li></ul>
