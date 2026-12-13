@@ -1,22 +1,22 @@
-import { randomUUID } from 'node:crypto';
-import { inspectDocument } from '../features/academic/documentIntelligence';
-import { commitmentInput } from './validation';
+import { inspectDocument } from '../features/academic/documentSearch';
 import { editingServices } from '../features/academic/editing';
 import type { ApplicationServices } from '../../shared/services';
 import type { Store } from './store';
 import { academicServices, previewAfterEdit } from '../features/academic/services';
 import { accountabilityServices } from '../features/accountability/services';
 import { savePlanningAvailability } from '../features/academic/planning';
-import { undoEdit } from './undo';
-import { changeCommitment } from '../features/academic/commitments';
+import { addCommitmentToDraft, changeCommitment } from '../features/academic/commitments';
 import { activityServices } from '../features/academic/activities';
 import { syllabusServices } from '../features/academic/syllabusReview';
+import { studyPreferencesSchema } from './validation';
+import { structureServices } from '../features/academic/structures';
 export function createServices(store: Store): ApplicationServices {
-  return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store),
-    async getConversation({id}) { return store.conversation(id); },
-    saveConversation: ({id,state}) => store.saveConversation(id,state),
-    undoAcademicEdit: ({semesterId,before,after}) => store.scope(semesterId).mutate(state=>undoEdit(state,before,after)),
-    async addCommitment(input) { const validated=commitmentInput.parse(input); return store.mutate(state=>{ const commitment={id:randomUUID(),...validated};state.commitments.push(commitment);previewAfterEdit(state,'Commitment added: reconcile study time around fixed commitments');return commitment; }); },
+  return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store),
+    addCommitment: input => store.mutate(state => {
+      const commitment = addCommitmentToDraft(state, input);
+      previewAfterEdit(state, 'Commitment added: reconcile study time around fixed commitments');
+      return commitment;
+    }),
     editCommitment: input=>store.mutate(state=>changeCommitment(state,input)!),
     removeCommitment: ({id})=>store.mutate(state=>{changeCommitment(state,{id});return {removed:true};}),
     async getStudentContext() { return store.read(); },
@@ -24,6 +24,13 @@ export function createServices(store: Store): ApplicationServices {
       Object.assign(state.profile,patch);
       if(patch.preferredSessionMinutes!==undefined||patch.studyPreference!==undefined) previewAfterEdit(state,'Study preferences updated: preview future session allocations');
       return state.profile;
+    }),
+    saveStudyPreferences: raw => store.mutate(state=>{
+      const {profile,availability}=studyPreferencesSchema.parse(raw);
+      Object.assign(state.profile,profile);
+      savePlanningAvailability(state,{availability},false);
+      previewAfterEdit(state,'Study preferences and availability updated');
+      return state.availability;
     }),
     updateAvailability: input => store.mutate(state => savePlanningAvailability(state,input))
   };

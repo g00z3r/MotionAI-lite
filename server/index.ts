@@ -6,41 +6,22 @@ import { createServices } from './core/services';
 import { schemas } from './core/validation';
 import { ServiceError } from './core/errors';
 import { createSeed } from './core/seed';
-import { handleVoiceCommand, voiceCommandInput } from './features/accountability/assistant';
-import { ToolError } from './features/accountability/conversation/actions';
 import type { ServiceName } from '../shared/services';
-import { modelStatus } from './features/accountability/conversation/language';
-import { aiStatus, withInferenceSignal } from './ai/runtime';
 
 const store = await openStore();
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
-app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine', assistant: 'local',nlp:modelStatus, ai:aiStatus }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine' }));
 app.post('/api/services/:name', async (req, res, next) => {
   try {
     const name = req.params.name as ServiceName;
-    if (['getConversation','saveConversation','undoAcademicEdit'].includes(name)) throw new ServiceError('NOT_FOUND','Internal assistant service.');
     if (!Object.hasOwn(schemas, name)) throw new ServiceError('NOT_FOUND', 'Unknown service.');
     const input = schemas[name].parse(req.body);
     // The whitelist and per-method schemas validate the runtime HTTP boundary.
     const services = createServices(store.scope(name === 'getStudentContext' || name === 'listSemesters' ? undefined : req.get('X-Semester-Id')));
     const service = services[name] as (input: unknown) => Promise<unknown>;
-    const cancellation = new AbortController();
-    res.once('close', () => { if (!res.writableEnded) cancellation.abort(); });
-    res.json({ data: await withInferenceSignal(cancellation.signal, () => service(input)) });
-  } catch (error) { next(error); }
-});
-app.post('/api/voice/command', async (req, res, next) => {
-  try {
-    const input = voiceCommandInput.parse(req.body);
-    const semesterId = input.semesterId || req.get('X-Semester-Id');
-    const scoped = store.scope(semesterId);
-    scoped.read();
-    const services = createServices(scoped);
-    const cancellation = new AbortController();
-    res.once('close', () => { if (!res.writableEnded) cancellation.abort(); });
-    res.json({ data: await withInferenceSignal(cancellation.signal, () => handleVoiceCommand(services, input)) });
+    res.json({ data: await service(input) });
   } catch (error) { next(error); }
 });
 if (process.env.NODE_ENV !== 'production') {
@@ -57,7 +38,7 @@ app.get('/api/documents/:id', (req, res, next) => {
 });
 app.use(express.static(resolve('dist')));
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const code = error instanceof ServiceError || error instanceof ToolError ? error.code : error instanceof ZodError ? 'INVALID_INPUT' : 'INTERNAL_ERROR';
+  const code = error instanceof ServiceError ? error.code : error instanceof ZodError ? 'INVALID_INPUT' : 'INTERNAL_ERROR';
   const message = error instanceof Error ? error.message : 'Request failed.';
   res.status(code === 'INTERNAL_ERROR' ? 500 : code === 'NOT_FOUND' ? 404 : 400).json({ error: { code, message } });
 });

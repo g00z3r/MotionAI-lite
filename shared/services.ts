@@ -1,5 +1,8 @@
 import type { AcademicGoal, AcademicProgress, Assessment, Availability, CheckInInput, CheckInResult, DailyBriefing, LocalDate, Schedule, ScheduleChangeProposal, StudentContext, StudentProfile, StudyLog, StudyReport, SyllabusImport, SyllabusResult } from './types';
 export interface ApplicationServices {
+  saveAssessmentGroup(input:{id?:string;courseId:string;title:string;weightPercent:number|null;componentIds:string[];mergeFromId?:string;flexible?:import('./types').FlexibleAssessment;optional?:boolean}):Promise<import('./types').AcademicActivity>;
+  reportFlexibleAssessment(input:{id:string;date:string;completed:boolean}):Promise<import('./types').AcademicActivity>;
+  saveTeachingException(input:{removeId:string;courseId?:string}|{courseId?:string;exception:Pick<import('./types').AcademicException,'title'|'startDate'|'endDate'> & {kind:NonNullable<import('./types').AcademicException['kind']>}}):Promise<import('./types').AcademicException[]>;
   confirmSyllabus(input:import('./types').ConfirmSyllabusInput):Promise<{courseId:string;documentId:string;assessments:number;activities:number;reused:boolean}>;
   saveAcademicActivity(input:{activity:Omit<import('./types').AcademicActivity,'id'> & {id?:string}}):Promise<import('./types').AcademicActivity>;
   editAcademicActivity(input:{id:string;scope:'one'|'future'|'all';date:string;patch:import('./types').ActivityPatch}):Promise<import('./types').AcademicActivity>;
@@ -11,14 +14,15 @@ export interface ApplicationServices {
   getSchedule(input: { start: LocalDate; end: LocalDate }): Promise<Schedule>;
   logStudySession(input: StudyReport): Promise<StudyLog>;
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
+  saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'>;availability:Availability[]}):Promise<Availability[]>;
   updateAvailability(input: { availability: Availability[]; commitments?: import('./types').Commitment[] }): Promise<Availability[]>;
   recordGrade(input: { assessmentId: string; gradePercent: number }): Promise<Assessment>;
   updateAcademicGoal(input: { goalId: string; targetGrade?: number; weeklyMinutes?: number;studyWeekdays?:number[]|null }): Promise<AcademicGoal>;
   previewScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent }): Promise<ScheduleChangeProposal>;
   simulateScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent; edits?:import('./types').SimulationEdit[] }): Promise<ScheduleChangeProposal>;
-  getConversation(input: {id:string}): Promise<Record<string,unknown> | null>;
-  saveConversation(input: {id:string; state:Record<string,unknown>}): Promise<void>;
-  undoAcademicEdit(input: {semesterId:string; before:StudentContext; after:StudentContext}): Promise<{restored:boolean}>;
+  previewCommitmentChange(input: import('./types').CommitmentChange): Promise<ScheduleChangeProposal>;
+  discardScheduleProposal(input: { proposalId: string }): Promise<void>;
+  refreshScheduleProposal(input: { proposalId: string }): Promise<ScheduleChangeProposal>;
   applyScheduleChanges(input: { proposalId: string; approved: boolean }): Promise<ScheduleChangeProposal>;
   getDailyBriefing(input: { date: LocalDate }): Promise<DailyBriefing>;
   getAcademicProgress(input: Record<string, never>): Promise<AcademicProgress>;
@@ -38,9 +42,9 @@ export interface ApplicationServices {
 }
 export interface ApplicationServices { updateSemester(input:{label:string;start:string;end:string}):Promise<import('./types').Semester>; }
 export interface ApplicationServices {
-  addCommitment(input: {title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;
+  addCommitment(input: Omit<import('./types').Commitment,'id'|'seriesId'>): Promise<import('./types').Commitment>;
   editCommitment(input: {id:string;title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;
   removeCommitment(input: {id:string}): Promise<{removed:boolean}>;
 }
 
-export interface ApplicationServices { inspectDocument(input:{id:string;question?:string}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];partial:boolean;ai:{used:boolean;model?:string;detail?:string}}>; }
+export interface ApplicationServices { inspectDocument(input:{id:string;search?:string;offset?:number}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];total:number;knowledge:import('./types').AcademicDocumentFact[]}>; }

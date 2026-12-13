@@ -90,6 +90,9 @@ try {
       const response=await fetch(`http://127.0.0.1:${port}/api/services/${name}`,{method:'POST',headers:{'Content-Type':'application/json','X-Semester-Id':'fall-2026'},body:JSON.stringify(input)});
       assert.equal(response.status,status);return (await response.json()).data;
     };
+    const origin = 'http://127.0.0.1:' + port;
+    assert.deepEqual(await (await fetch(origin + '/api/health')).json(), { ok: true, mode: 'engine' });
+    assert.equal((await fetch(origin + '/api/voice/command', { method: 'POST' })).status, 404);
     const context=await call('getStudentContext',{});
     await call('updateAvailability',{availability:context.availability,commitments:[{id:'bad',title:'Bad',start:'2026-10-20T16:00:00-04:00',end:'2026-10-20T15:00:00-04:00'}]},400);
     const checkIn=await call('submitCheckIn',{date:context.today,confidence:{calculus:1},note:'Missed calculus',reports:[{sessionId:'today-calculus',actualMinutes:0,status:'missed'}]});
@@ -98,6 +101,17 @@ try {
     const refreshed=await call('getStudentContext',{});assert.ok(refreshed.sessions.some((s:{title:string})=>s.title==='Catch-up study'));
     assert.deepEqual(refreshed.assessments,context.assessments);
     assert.match((await call('getDailyBriefing',{date:context.today})).text,/Outstanding catch-up/);
+    const change = { kind: 'add', title: 'Reading break', timeOff: true, start: '2026-10-20T13:30:00-04:00', end: '2026-10-20T17:00:00-04:00' };
+    const timeOff = await call('previewCommitmentChange', change);
+    assert.equal(timeOff.severity, 'major');
+    assert.deepEqual((await call('getStudentContext', {})).commitments, context.commitments);
+    await call('applyScheduleChanges', { proposalId: timeOff.id, approved: false }, 400);
+    await call('applyScheduleChanges', { proposalId: timeOff.id, approved: true });
+    const booked = await call('getStudentContext', {});
+    assert.ok(booked.commitments.some((c: { title: string }) => c.title === change.title));
+    assert.deepEqual(booked.logs, refreshed.logs);
+    assert.deepEqual(booked.assessments, refreshed.assessments);
+    console.log('PASS: HTTP time-off preview, major approval and atomic booking.');
     console.log('PASS: isolated HTTP check-in → major approval rejection → approved application → refreshed context and briefing; invalid commitments rejected.');
   } finally {const exited=once(child,'exit');child.kill();await exited;}
   console.log('PASS: no-change, partial/extra credit, profile, commitments, rest day, confidence/grade, goal reduction, history/deadlines, persistence, missed-day recovery.');

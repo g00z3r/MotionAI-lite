@@ -38,7 +38,6 @@ test('all current contracts are wired and callable; inputs reject invalid values
   const directory=await mkdtemp(join(tmpdir(),'motion-contract-'));
   try {
     const services=createServices(await openStore(join(directory,'db.json')));
-    assert.equal(Object.keys(services).length,34);
     assert.deepEqual(Object.keys(services).sort(),Object.keys(schemas).sort());
     const context=await services.getStudentContext({});
     assert.equal(context.courses.length,4);
@@ -190,9 +189,9 @@ test('semester range uses the shared allocator and regeneration adds no duplicat
     assert.equal(again.changes.length,0);assert.equal(again.severity,'minor');
     await services.applyScheduleChanges({proposalId:again.id,approved:false});
     const reduced=await services.updateAvailability({availability:[]});assert.equal(reduced.length,0);
-    const voice=await services.previewScheduleChanges({reason:'Availability changed'});
-    assert.ok(voice.unscheduledMinutes>0);assert.equal(voice.severity,'major');
-    await services.applyScheduleChanges({proposalId:voice.id,approved:true});
+    const preview=await services.previewScheduleChanges({reason:'Availability changed'});
+    assert.ok(preview.unscheduledMinutes>0);assert.equal(preview.severity,'major');
+    await services.applyScheduleChanges({proposalId:preview.id,approved:true});
     assert.equal(store.read().sessions.filter(x=>x.status==='planned' && x.date>=store.read().today).length,0);
   } finally {await rm(directory,{recursive:true,force:true});}
 });

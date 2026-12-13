@@ -1,11 +1,66 @@
-import type { StudentContext, SyllabusDraft } from './types';
+import type { AcademicActivity, Assessment, DraftAssessment, StudentContext, SyllabusDraft } from './types';
 import { activityAt } from './academicCalendar';
 export const academicTitleKey=(title:string)=>title.toLowerCase().replace(/examination/g,'exam').replace(/[^a-z0-9]/g,'');
+export const isDatedAssessment=(row:DraftAssessment):row is DraftAssessment & {dueDate:string;weightPercent:number}=>
+ row.include!==false&&!!row.dueDate&&row.weightPercent!==null&&!row.aggregate&&!row.informational&&!row.optional;
+
+export const assessmentGroups=(state:Pick<StudentContext,'academicActivities'>,courseId:string)=>
+  (state.academicActivities||[]).filter(row=>row.kind==='assessment'&&row.aggregate&&row.courseId===courseId);
+
+export function assessmentGroupId(row:Assessment|AcademicActivity,groups:AcademicActivity[]){
+  return row.groupId||('parentTitle' in row&&row.parentTitle?groups.find(group=>academicTitleKey(group.title)===academicTitleKey(row.parentTitle!))?.id:undefined);
+}
+
+export function reviewIssues(draft:SyllabusDraft,state:Pick<StudentContext,'semester'>){
+ const issues:{message:string;blocking?:boolean}[]=[];
+ const assessments=draft.assessments.filter(row=>row.include!==false);
+ const activities=(draft.activities||[]).filter(row=>row.include!==false);
+ const within=(date:string)=>date>=state.semester.start&&date<=state.semester.end;
+ const duplicate=(keys:string[])=>keys.some((key,index)=>!!key&&keys.indexOf(key)!==index);
+ if(duplicate(assessments.map(a=>a.existingId||academicTitleKey(a.title))))issues.push({message:'Review duplicate assessment names or destinations. Merge, rename or exclude a row.',blocking:true});
+ for(const contact of draft.details?.people||[])if(contact.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email))issues.push({message:'Correct the email for '+(contact.name||'the unnamed contact')+'.',blocking:true});
+ if(duplicate(activities.map(a=>a.existingId||[a.kind,academicTitleKey(a.title),a.section||''].join(':'))))issues.push({message:'Review duplicate activity names and sections. Rename or exclude a row.',blocking:true});
+ for(const row of assessments){
+   if(row.aggregate&&(row.dueDate||row.start||row.end))issues.push({message:`${row.title}: groups cannot have individual deadlines.`,blocking:true});
+   if(row.parentTitle&&!assessments.some(parent=>parent.aggregate&&academicTitleKey(parent.title)===academicTitleKey(row.parentTitle!)))issues.push({message:`${row.title}: select an included group or make this a standalone assessment.`,blocking:true});
+   if(row.flexible){
+     const f=row.flexible, children=assessments.filter(child=>child.parentTitle===row.title);
+     if(!row.aggregate||f.opens&&f.closes&&f.opens>f.closes||[f.opens,f.closes,f.milestone?.before].some(date=>date&&!within(date))||f.count&&f.milestone&&f.milestone.count>f.count)issues.push({message:`${row.title}: check the flexible requirement dates and counts.`,blocking:true});
+     if(children.length&&f.count&&children.length>f.count)issues.push({message:`${row.title}: more components than the stated completion count.`});
+   }
+   if(!row.title.trim())issues.push({message:'Enter a title for each included assessment.',blocking:true});
+   if(row.dueDate&&!within(row.dueDate))issues.push({message:`${row.title}: ${row.dueDate} is outside the selected semester.`,blocking:true});
+   if((row.start||row.end)&&(!row.dueDate||!row.start||!row.end||Date.parse(row.start)>=Date.parse(row.end)))issues.push({message:`${row.title}: enter an ordered start and end time, or clear both time fields.`,blocking:true});
+   if(row.quality?.status==='conflicting'&&!row.replace)issues.push({message:`${row.title}: choose a deadline or weight, or confirm that it should stay unresolved.`,blocking:true});
+ }
+ for(const row of activities)if(row.schedule&&(!within(row.schedule.startDate)||!within(row.schedule.endDate)||row.schedule.startTime>=row.schedule.endTime||!row.schedule.weekdays.length)){
+   issues.push({message:`${row.title}: check the selected weekdays, times and semester boundaries.`,blocking:true});
+ }
+ for(const row of draft.exceptions||[])if(!within(row.startDate)||!within(row.endDate)||row.startDate>row.endDate)issues.push({message:`${row.title}: correct the teaching exception dates.`,blocking:true});
+ for(const group of assessments.filter(row=>row.aggregate&&row.weightPercent!==null&&!row.informational)){
+   const shares=assessments.filter(row=>row.parentTitle===group.title&&!row.optional).reduce((sum,row)=>sum+(row.weightPercent??0),0);
+   if(shares>group.weightPercent!+0.01)issues.push({message:`${group.title}: component weights exceed the stated group total. Check the grading structure before importing.`,blocking:true});
+ }
+ const top=assessments.filter(row=>!row.parentTitle&&!row.informational);
+ const weight=top.reduce((sum,row)=>sum+(row.weightPercent??0),0);
+ const flexible=draft.details?.gradingMode==='passFail'||draft.details?.gradingMode==='informational'||draft.knowledge?.some(f=>f.kind==='grading'&&/\b(?:bonus|extra credit)\b/i.test(f.text));
+ if(!flexible&&(weight>100.01||weight>0&&Math.abs(weight-100)>0.01&&top.every(row=>row.weightPercent!==null))){
+   issues.push({message:`Stated top-level grading weights total ${Number(weight.toFixed(2))}%. Check whether any component is missing or counted twice.`});
+ }
+ return issues;
+}
 export function syllabusDifferences(draft:SyllabusDraft,state:StudentContext,courseId:string){
  return draft.assessments.map((row,index)=>{
   const matches=state.assessments.filter(a=>a.courseId===courseId&&academicTitleKey(a.title)===academicTitleKey(row.title));
-  const old=matches.length===1?matches[0]:undefined;
-  return {index,existingId:old?.id,status:matches.length>1?'ambiguous':!old?'new':old.dueDate===row.dueDate&&old.weightPercent===row.weightPercent?'same':'conflict',before:old?`${old.dueDate}, ${old.weightPercent}%${old.gradePercent!==null?`, grade ${old.gradePercent}%`:''}`:'',after:`${row.dueDate??'undated'}, ${row.weightPercent??'unknown'}%`};
+  const old=row.existingId?state.assessments.find(a=>a.id===row.existingId&&a.courseId===courseId):matches.length===1?matches[0]:undefined;
+  const fact=!old?state.academicActivities?.find(a=>a.kind==='assessment'&&a.courseId===courseId&&academicTitleKey(a.title)===academicTitleKey(row.title)):undefined;
+  const saved=old||fact;
+  const label=(date:string|null|undefined,weight:number|null|undefined,start?:string,end?:string)=>
+    [date||'undated',weight==null?'unknown weight':`${weight}%`,start&&end?`${start} to ${end}`:null].filter(Boolean).join(', ');
+  const same=!!saved&&(!row.flexible||!!fact&&JSON.stringify(fact.flexible)===JSON.stringify(row.flexible))&&saved.dueDate===row.dueDate&&saved.weightPercent===row.weightPercent&&(!row.start||!!old&&row.start===old.start&&row.end===old.end);
+  return {index,existingId:old?.id,status:matches.length>1&&!old?'ambiguous':!saved?'new':same?'same':'conflict',
+   before:saved?label(saved.dueDate,saved.weightPercent,old?.start,old?.end)+(old&&old.gradePercent!==null?`, grade ${old.gradePercent}%`:''):'',
+   after:label(row.dueDate,row.weightPercent,row.start,row.end)};
  });
 }
 export function activityDifferences(draft:SyllabusDraft,state:StudentContext,courseId:string){

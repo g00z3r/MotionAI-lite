@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
-import type { ScheduleChangeProposal, StudentContext, StudySession, ScheduleChange } from '../../../shared/types';
+import type { CommitmentChange, ScheduleChangeProposal, StudentContext, StudySession, ScheduleChange } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 
 import { allocate, validateSchedule } from './engine';
 import { importSyllabus } from './syllabus';
-import { changeCommitment } from './commitments';
+import { changeCommitment, stageCommitment } from './commitments';
 import { savePlanningAvailability } from './planning';
-import { academicOccurrences } from '../../../shared/academicCalendar';
+import { overlapsLocalDates } from '../../../shared/calendarTime';
+import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
 
 function minor(changes: ScheduleChange[], today: string): boolean {
   if (!changes.length) return true;
@@ -37,6 +38,31 @@ export function preview(state: StudentContext, reason: string, intent?: import('
   if(intent?.excludeCourseDates?.some(item=>!state.courses.some(c=>c.id===item.courseId)))throw new ServiceError('NOT_FOUND','Course in schedule request not found.');
   return propose(state,reason,state.today,state.profile.semesterEnd,intent);
 }
+function previewCommitment(state: StudentContext, change: CommitmentChange): ScheduleChangeProposal {
+  const draft = structuredClone(state);
+  const reason = stageCommitment(draft, change);
+  let intent: import('../../../shared/types').ScheduleIntent | undefined;
+  if (change.kind === 'add' && change.workAhead) {
+    if (!change.timeOff) throw new ServiceError('INVALID_INPUT', 'Work ahead is a time-off planning option.');
+    const session = requireRecord(state.sessions.find(item => item.id === change.workAhead!.sessionId), 'Study session');
+    const first = Date.parse(change.start), last = Date.parse(change.end);
+    const zone = state.profile.timezone;
+    const affected = session.mode === 'timed'
+      ? Date.parse(session.start) < last && Date.parse(session.end) > first
+      : overlapsLocalDates(change.start, change.end, session.date, session.date, zone);
+    const end = Date.parse(change.workAhead.start) + session.durationMinutes * 60_000;
+    if (!affected || end > first) {
+      throw new ServiceError('INVALID_INPUT', 'Choose an affected session and a destination that finishes before time off begins.');
+    }
+    intent = { moves: [{ ...change.workAhead, end: new Date(end).toISOString() }] };
+  }
+  const proposal = preview(draft, reason, intent);
+  proposal.commitmentChange = change;
+  proposal.severity = 'major';
+  state.proposals.push(proposal);
+  return proposal;
+}
+
 function saveGoal(state:StudentContext,input:Parameters<ApplicationServices['updateAcademicGoal']>[0],adapt=true){
  const goal=requireRecord(state.goals.find(g=>g.id===input.goalId),'Goal');
  if(input.targetGrade!==undefined)goal.targetGrade=input.targetGrade;if(input.weeklyMinutes!==undefined)goal.weeklyMinutes=input.weeklyMinutes;
@@ -69,8 +95,10 @@ export function adaptAfterCheckIn(state: StudentContext): ScheduleChangeProposal
 export function apply(state: StudentContext, proposalId: string, approved: boolean): ScheduleChangeProposal {
   const proposal=requireRecord(state.proposals.find(p=>p.id===proposalId),'Proposal');
   if(proposal.status==='applied') return proposal;
+  if(proposal.status!=='pending') throw new ServiceError('STALE_PROPOSAL','This proposal was discarded. Create a new preview.');
   if(proposal.sourceRevision!==state.revision) throw new ServiceError('STALE_PROPOSAL','State changed. Preview a fresh proposal.');
   if((proposal.severity==='major' || !minor(proposal.changes,state.today)) && !approved) throw new ServiceError('APPROVAL_REQUIRED','Approve this major change first.');
+  if (proposal.commitmentChange) stageCommitment(state, proposal.commitmentChange);
   const sessions=new Map(state.sessions.map(s=>[s.id,structuredClone(s)]));
   const dates=new Set<string>(), changed=new Set<string>();
   for(const change of proposal.changes) {
@@ -90,26 +118,28 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   state.sessions=result;
   proposal.status='applied';
   return proposal;
-}export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'simulateScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
+}export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'previewCommitmentChange' | 'discardScheduleProposal' | 'refreshScheduleProposal' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'simulateScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
   return {
     async importSyllabus(input) {
       return importSyllabus(input, store.read());
     },
     generateSemesterPlan: ({ start, end }) => store.mutate(state => {
       const proposal = propose(state, `Semester plan ${start} to ${end}`, start, end);
+      proposal.range = { start, end };
       // Uses the same allocator and proposal/approval path as adaptive previews.
       return proposal;
     }),
     async getSchedule({ start, end }) {
       const state = store.read();
-      return { sessions: state.sessions.filter(s => s.date >= start && s.date <= end), assessments: state.assessments.filter(a => a.dueDate >= start && a.dueDate <= end), commitments: state.commitments.filter(c => c.start.slice(0,10) <= end && c.end.slice(0,10) >= start), activities:academicOccurrences(state,start,end) };
+      return { sessions: state.sessions.filter(s => s.date >= start && s.date <= end), assessments: state.assessments.filter(a => a.dueDate >= start && a.dueDate <= end), commitments: state.commitments.filter(c => overlapsLocalDates(c.start,c.end,start,end,state.profile.timezone)), deadlines:academicDeadlines(state).filter(a=>a.dueDate>=start&&a.dueDate<=end), activities:academicOccurrences(state,start,end) };
     },
     recordGrade: ({ assessmentId, gradePercent }) => store.mutate(state => {
       const assessment = requireRecord(state.assessments.find(a => a.id === assessmentId), 'Assessment');
       assessment.gradePercent = gradePercent;
       const graded = state.assessments.filter(a => a.courseId === assessment.courseId && a.gradePercent !== null);
       const weight = graded.reduce((n,a) => n+a.weightPercent,0);
-      requireRecord(state.courses.find(c => c.id === assessment.courseId), 'Course').currentGrade = weight ? Math.round(graded.reduce((n,a) => n+a.gradePercent!*a.weightPercent,0)/weight) : 0;
+      const course=requireRecord(state.courses.find(c => c.id === assessment.courseId), 'Course');
+      if(!course.details?.gradingMode||course.details.gradingMode==='weighted')course.currentGrade = weight ? Math.round(graded.reduce((n,a) => n+a.gradePercent!*a.weightPercent,0)/weight) : 0;
       previewAfterEdit(state,'Grade updated: reconsider course priority and future study demand');
       return assessment;
     }),
@@ -120,10 +150,29 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       for(const edit of edits){if(edit.kind==='availability')savePlanningAvailability(draft,{availability:edit.availability},false);else if(edit.kind==='goalDays'){const goal=requireRecord(draft.goals.find(g=>g.id===edit.goalId),'Goal');saveGoal(draft,{goalId:goal.id,targetGrade:goal.targetGrade,weeklyMinutes:goal.weeklyMinutes,studyWeekdays:edit.days},false);}else changeCommitment(draft,edit,false);}
       return preview(draft, reason, intent);
     },
+    previewCommitmentChange: change => store.mutate(state => previewCommitment(state, change)),
+    discardScheduleProposal: ({ proposalId }) => store.mutate(state => {
+      const proposal = requireRecord(state.proposals.find(p => p.id === proposalId && p.status === 'pending'), 'Pending proposal');
+      proposal.status = 'discarded';
+    }),
+    refreshScheduleProposal: ({ proposalId }) => store.mutate(state => {
+      const previous = requireRecord(state.proposals.find(p => p.id === proposalId && p.status === 'pending'), 'Pending proposal');
+      if (previous.commitmentChange) return previewCommitment(state, previous.commitmentChange);
+      if (!previous.intent && /^(?:postpone study on|move .+ into the freed slot|move .+ study to .* as capacity permits|protected .+ and moved flexible study sessions off)\b/i.test(previous.reason)) {
+        throw new ServiceError('STALE_PROPOSAL', 'Enter the original scheduling request again to review it against current records.');
+      }
+      if (!previous.range) return preview(state, previous.reason, previous.intent);
+      const { start, end } = previous.range;
+      const proposal = propose(state, previous.reason, start, end, previous.intent);
+      proposal.range = previous.range;
+      return proposal;
+    }),
     applyScheduleChanges: ({ proposalId, approved }) => store.mutate(state => apply(state, proposalId, approved)),
     async getAcademicProgress() {
       const state = store.read();
-      return { completedMinutes: state.logs.reduce((n,l) => n+l.actualMinutes,0), plannedMinutes: state.sessions.filter(s => s.status === 'planned').reduce((n,s) => n+s.durationMinutes,0), completedSessions: state.sessions.filter(s => s.status === 'completed').length, averageGrade: Math.round(state.courses.reduce((n,c) => n+c.currentGrade,0)/Math.max(1,state.courses.length)) };
+      const gradedCourses=state.courses.filter(c=>!c.details?.gradingMode||c.details.gradingMode==='weighted');
+      const flexibleAssessments=(state.academicActivities||[]).filter(row=>row.aggregate&&row.flexible).map(row=>({id:row.id,completed:(row.completions||[]).length,required:row.flexible!.count,before:row.flexible!.milestone?.before,requiredBefore:row.flexible!.milestone?.count,completedBefore:row.flexible!.milestone?(row.completions||[]).filter(date=>date<row.flexible!.milestone!.before).length:undefined}));
+      return { flexibleAssessments,completedMinutes: state.logs.reduce((n,l) => n+l.actualMinutes,0), plannedMinutes: state.sessions.filter(s => s.status === 'planned').reduce((n,s) => n+s.durationMinutes,0), completedSessions: state.sessions.filter(s => s.status === 'completed').length, averageGrade: Math.round(gradedCourses.reduce((n,c) => n+c.currentGrade,0)/Math.max(1,gradedCourses.length)) };
     }
   };
 }

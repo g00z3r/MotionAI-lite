@@ -13,7 +13,7 @@ const uuid = (key: string) => {
 
 import { instant, localParts } from '../../../shared/calendarTime';
 export { instant } from '../../../shared/calendarTime';
-import { academicOccurrences } from '../../../shared/academicCalendar';
+import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
 type Slot = { start: number; end: number };
 function subtract(slots: Slot[], start: number, end: number): Slot[] {
   return slots.flatMap(s => end <= s.start || start >= s.end ? [s] : [
@@ -33,7 +33,7 @@ function capacity(state: StudentContext, date: string): Slot[] {
   const protectedActivities=academicOccurrences(state,date,date).filter(a=>a.confirmed&&!a.optional);
   const afterClasses=protectedActivities.reduce((s,a)=>subtract(s,Date.parse(a.start),Date.parse(a.end)),slots);
   const afterCommitments = state.commitments.reduce((s,c)=>subtract(s,Date.parse(c.start),Date.parse(c.end)), afterClasses);
-  return state.assessments.reduce((s,a)=>a.start && a.end ? subtract(s,Date.parse(a.start),Date.parse(a.end)) : s, afterCommitments);
+  return academicDeadlines(state).reduce((s,a)=>a.start && a.end ? subtract(s,Date.parse(a.start),Date.parse(a.end)) : s, afterCommitments);
 }
 const total = (slots: Slot[]) => slots.reduce((n,s)=>n+(s.end-s.start)/60000,0);
 function reserve(slots: Slot[], session: StudySession): Slot[] | null {
@@ -50,7 +50,8 @@ export function priority(state: StudentContext, course: Course, date: string): n
   const next=state.assessments.filter(a=>a.courseId===course.id && a.gradePercent===null && a.dueDate>=date).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))[0];
   // Each point is explicit: difficulty + confidence deficit + grade gap/10
   // plus up to 6 urgency points and assessment weight/20.
-  return 1 + course.difficulty + (5-course.confidence) + Math.max(0,course.targetGrade-course.currentGrade)/10
+  const gradeGap=!course.details?.gradingMode||course.details.gradingMode==='weighted'?Math.max(0,course.targetGrade-course.currentGrade)/10:0;
+  return 1 + course.difficulty + (5-course.confidence) + gradeGap
     + (next ? 6/(1+daysBetween(date,next.dueDate)/7)+next.weightPercent/20 : 0);
 }
 

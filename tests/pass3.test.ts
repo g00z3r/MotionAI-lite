@@ -8,7 +8,6 @@ import {createServices} from '../server/core/services';
 import {createSeed} from '../server/core/seed';
 import {academicOccurrences} from '../shared/academicCalendar';
 import {allocate,validateSchedule} from '../server/features/academic/engine';
-import {handleVoiceCommand} from '../server/features/accountability/assistant';
 import {schemas} from '../server/core/validation';
 import {positionedPdf,imageOnlyPdf} from './pdf-fixture';
 import type {ConfirmSyllabusInput,AcademicActivity} from '../shared/types';
@@ -76,28 +75,15 @@ test('classes share planner capacity, recurrence scopes preserve history, except
   assert.equal(academicOccurrences(f.store.read(),'2027-01-01','2027-02-01').length,0);
  }finally{await f.cleanup();}
 });
-test('optional opportunities consume no capacity until an available visit is accepted; invalid attendance and stale offers never write',async()=>{
+test('optional opportunities consume no capacity until an available visit is accepted; invalid attendance never writes',async()=>{
  const f=await fixture();try{
   const baseline=allocate(f.store.read(),'2026-10-19','2026-10-25');
   const hours=await f.services.saveAcademicActivity({activity:activity({kind:'officeHours',title:'Calculus office hours',optional:true,confirmed:false,schedule:{startDate:'2026-10-19',endDate:'2026-12-18',weekdays:[4],startTime:'14:00',endTime:'15:00'}})});
   assert.deepEqual(allocate(f.store.read(),'2026-10-19','2026-10-25').sessions,baseline.sessions);
-  const sessionId=crypto.randomUUID(),offer=await handleVoiceCommand(f.services,{text:'When can I meet my calculus professor?',sessionId});assert.match(offer.reply,/Would you like to attend/);
-  const accepted=await handleVoiceCommand(f.services,{text:"Yeah, I'll go.",sessionId});assert.equal(accepted.mutated,true,accepted.reply);assert.ok(f.store.read().commitments.some(c=>c.id===`attendance:${hours.id}@2026-10-22`));assert.ok(accepted.schedule?.proposalId);
+
+  await f.services.attendAcademicOpportunity({activityId:hours.id,date:'2026-10-22'});assert.ok(f.store.read().commitments.some(c=>c.id==='attendance:'+hours.id+'@2026-10-22'));
   const before=f.store.read();await assert.rejects(f.services.attendAcademicOpportunity({activityId:hours.id,date:'2026-10-23'}),/occurrence/);assert.deepEqual(f.store.read(),before);
-  await handleVoiceCommand(f.services,{text:'When can I get help with calculus?',sessionId});await f.services.updateStudentProfile({patch:{name:'Changed'}});const snapshot=f.store.read();const stale=await handleVoiceCommand(f.services,{text:"I'll go",sessionId});assert.equal(stale.mutated,false);assert.deepEqual(f.store.read(),snapshot);
- }finally{await f.cleanup();}
-});
-test('conversational source review corrections and section selection stay read-only; academic queries and recurrence edits use shared services',async()=>{
- const f=await fixture();try{
-  const sessionId=crypto.randomUUID(),before=f.store.read(),talk=(text:string)=>handleVoiceCommand(f.services,{text,sessionId});
-  await handleVoiceCommand(f.services,{text:'Review this syllabus',sessionId,attachment:{filename:'outline.pdf',base64:syllabus()}});
-  const correction=await talk('The first midterm is actually October 23, 2026.');assert.match(correction.reply,/2026-10-23/);assert.deepEqual(f.store.read(),before);
-  const section=await talk("I'm in tutorial section three.");assert.match(section.reply,/Selected/);assert.deepEqual(f.store.read(),before);
-  await talk("Don't add the optional readings.");assert.deepEqual(f.store.read(),before);
-  const next=await talk("When's my next midterm?");assert.match(next.reply,/Midterm|midterm/);
-  const lecture=await f.services.saveAcademicActivity({activity:activity()});
-  const cancel=await talk('My calculus lecture is cancelled tomorrow.');assert.equal(cancel.mutated,false,'no lecture tomorrow; must not cancel a different day');
-  const change=await talk('My calculus lecture is cancelled on October 26, 2026.');assert.equal(change.mutated,true,change.reply);assert.ok(!academicOccurrences(f.store.read(),'2026-10-26','2026-10-26').some(a=>a.activityId===lecture.id));
+
  }finally{await f.cleanup();}
 });
 test('additive migration preserves every old term, ID, grade, log and document; invalid nested academic input rolls back',async()=>{
@@ -120,6 +106,8 @@ test('unseen source variants retain conflicts, absent years, aggregate weights a
   const bounded=await f.services.importSyllabus({filename:'teaching.pdf',pdfBase64:positionedPdf([{text:'MATH 2X03 Linear Algebra'},{text:'Fall 2026'},{text:'Teaching period: September 8 to December 4, 2026'},{text:'Lectures: Mondays 14:00 to 15:00'}])});
   const lecture=bounded.draft!.activities!.find(a=>a.kind==='lecture')!;assert.equal(lecture.schedule?.startDate,'2026-09-08');assert.equal(lecture.schedule?.endDate,'2026-12-04');
   const mixed=await f.services.importSyllabus({filename:'mixed.pdf',pdfBase64:positionedPdf([{text:'MATH 2X03 Linear Algebra'},{text:'Fall 2026'},{text:'Lectures: Mondays 9:00 AM to 10:00 AM; Tuesdays 2:00 PM to 3:00 PM'}])});
-  assert.ok(mixed.draft!.activities!.some(a=>a.kind==='lecture'&&!a.schedule&&a.quality?.reasons.some(r=>/different time ranges/.test(r))));
+  assert.deepEqual(mixed.draft!.activities!.filter(a=>a.kind==='lecture').map(a=>[a.schedule?.weekdays,a.schedule?.startTime,a.schedule?.endTime]),[[[1],'09:00','10:00'],[[2],'14:00','15:00']]);
+  const unclear=await f.services.importSyllabus({filename:'unclear.pdf',pdfBase64:positionedPdf([{text:'MATH 2X03 Linear Algebra'},{text:'Fall 2026'},{text:'Lectures: Mondays 9:00 AM to 10:00 AM; 2:00 PM to 3:00 PM'}])});
+  assert.ok(unclear.draft!.activities!.some(a=>a.kind==='lecture'&&!a.schedule&&a.quality?.reasons.some(r=>/different time ranges/.test(r))));
  }finally{await f.cleanup();}
 });

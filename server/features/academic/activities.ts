@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
 import type { AcademicActivity, AcademicOccurrence, StudentContext } from '../../../shared/types';
-import { academicOccurrences, activityAt } from '../../../shared/academicCalendar';
-import { instant } from '../../../shared/calendarTime';
+import { academicDeadlines, academicOccurrences, activityAt } from '../../../shared/academicCalendar';
+import { instant, localParts } from '../../../shared/calendarTime';
 import type { Store } from '../../core/store';
 import { ServiceError, requireRecord } from '../../core/errors';
 import { activitySchema, editActivitySchema } from './academicSchema';
@@ -14,7 +14,7 @@ export function opportunityAvailability(state:StudentContext,occurrence:Academic
  const weekday=(new Date(`${occurrence.date}T12:00:00Z`).getUTCDay()+6)%7+1;
  const clock=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3));
  if(!state.availability.some(w=>w.weekday===weekday&&instant(occurrence.date,clock(w.startTime),state.profile.timezone)<=Date.parse(occurrence.start)&&instant(occurrence.date,clock(w.endTime),state.profile.timezone)>=Date.parse(occurrence.end)))return 'It is outside your stated availability. Update availability or choose another session.';
- if(state.commitments.some(c=>overlaps(c,occurrence))||state.assessments.some(a=>a.start&&a.end&&overlaps({start:a.start,end:a.end},occurrence))||academicOccurrences(state,occurrence.date,occurrence.date).some(a=>a.activityId!==occurrence.activityId&&a.confirmed&&!a.optional&&overlaps(a,occurrence)))return 'It overlaps a protected class, commitment or assessment.';
+ if(state.commitments.some(c=>overlaps(c,occurrence))||academicDeadlines(state).some(a=>a.start&&a.end&&overlaps({start:a.start,end:a.end},occurrence))||academicOccurrences(state,occurrence.date,occurrence.date).some(a=>a.activityId!==occurrence.activityId&&a.confirmed&&!a.optional&&overlaps(a,occurrence)))return 'It overlaps a protected class, commitment or assessment.';
  if(state.sessions.some(s=>s.mode==='timed'&&s.status==='completed'&&overlaps(s,occurrence)))return 'It overlaps completed study history.';
  return null;
 }
@@ -24,14 +24,19 @@ export function validateActivity(state:StudentContext,activity:AcademicActivity)
  for(const s of schedules)if(s&&(s.startDate<state.semester.start||s.endDate>state.semester.end))throw new ServiceError('INVALID_DATE','Activity must stay within the selected semester.');
  if(activity.confirmed&&!activity.optional&&!activity.schedule)throw new ServiceError('INVALID_INPUT','A confirmed class needs explicit days, start and end times.');
  if(activity.kind==='officeHours'&&!activity.optional)throw new ServiceError('INVALID_INPUT','Office hours stay optional; confirm a single visit using attendance.');
+ if(activity.contactId&&!state.courses.find(course=>course.id===activity.courseId)?.details?.people?.some(person=>person.id===activity.contactId))throw new ServiceError('NOT_FOUND','The selected contact does not belong to this course.');
  if(activity.relatedAssessmentId&&!state.assessments.some(a=>a.id===activity.relatedAssessmentId&&a.courseId===activity.courseId))throw new ServiceError('NOT_FOUND','Related assessment does not belong to this course.');
+ if((activity.start||activity.end)&&(!activity.start||!activity.end||Date.parse(activity.start)>=Date.parse(activity.end)||!activity.dueDate||localParts(Date.parse(activity.start),state.profile.timezone).date!==activity.dueDate||localParts(Date.parse(activity.end)-1,state.profile.timezone).date!==activity.dueDate))throw new ServiceError('INVALID_DATE','Assessment times must be ordered on the deadline date.');
+ if(activity.aggregate&&activity.dueDate)throw new ServiceError('INVALID_INPUT','A group cannot carry an individual assessment deadline.');
+ if(activity.groupId&&!state.academicActivities?.some(row=>row.id===activity.groupId&&row.courseId===activity.courseId&&row.kind==='assessment'&&row.aggregate))throw new ServiceError('NOT_FOUND','Assessment group is not in this course.');
  if(activity.dueDate&&(activity.dueDate<state.semester.start||activity.dueDate>state.semester.end))throw new ServiceError('INVALID_DATE','Academic date is outside the semester.');
 }
 export function validateClassConflicts(state:StudentContext){
- const occurrences=academicOccurrences(state,state.today,state.semester.end).filter(a=>a.confirmed&&!a.optional);
+ const occurrences=academicOccurrences(state,state.today,state.semester.end).filter(a=>a.confirmed&&!a.optional).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+ const deadlines=academicDeadlines(state);
  for(let i=0;i<occurrences.length;i++){
   const a=occurrences[i];
-  if(occurrences.slice(i+1).some(b=>overlaps(a,b))||state.commitments.some(c=>overlaps(a,c))||state.assessments.some(b=>b.start&&b.end&&overlaps(a,{start:b.start,end:b.end})))throw new ServiceError('CONFLICT',`${a.title} conflicts with another protected academic activity or commitment. Resolve it before saving.`);
+  if((occurrences[i+1]&&overlaps(a,occurrences[i+1]))||state.commitments.some(c=>overlaps(a,c))||deadlines.some(b=>b.start&&b.end&&overlaps(a,{start:b.start,end:b.end})))throw new ServiceError('CONFLICT',`${a.title} conflicts with another protected academic activity or commitment. Resolve it before saving.`);
  }
 }
 export function activityServices(store:Store):Pick<ApplicationServices,'saveAcademicActivity'|'editAcademicActivity'|'attendAcademicOpportunity'>{return {
@@ -39,9 +44,9 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
   const old=input.id?requireRecord(state.academicActivities?.find(a=>a.id===input.id),'Academic activity'):undefined;
   if(old&&academicOccurrences(state,state.semester.start,state.today).some(a=>a.activityId===old.id&&a.date<state.today))throw new ServiceError('HISTORY_PROTECTED','Use occurrence or future-series editing to preserve past classes.');
   const activity={...input,id:old?.id||randomUUID()};validateActivity(state,activity);
-  if(activity.kind==='assessment'&&activity.dueDate&&activity.weightPercent!==undefined&&activity.weightPercent!==null&&!activity.aggregate){
+  if(activity.kind==='assessment'&&activity.dueDate&&activity.weightPercent!==undefined&&activity.weightPercent!==null&&!activity.aggregate&&!activity.informational&&!activity.optionalAssessment){
    if(state.assessments.some(a=>a.courseId===activity.courseId&&a.title.toLowerCase()===activity.title.toLowerCase()))throw new ServiceError('CONFLICT','A matching dated assessment already exists. Edit it through assessment management.');
-   state.assessments.push({id:activity.id,courseId:activity.courseId,title:activity.title,dueDate:activity.dueDate,weightPercent:activity.weightPercent,gradePercent:null,evidence:activity.evidence,submission:activity.submission});
+   state.assessments.push({id:activity.id,courseId:activity.courseId,title:activity.title,dueDate:activity.dueDate,start:activity.start,end:activity.end,weightPercent:activity.weightPercent,gradePercent:null,groupId:activity.groupId,evidence:activity.evidence,submission:activity.submission});
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==activity.id);previewAfterEdit(state,'Missing assessment details resolved: prioritize its deadline');return activity;
   }
   if(old)Object.assign(old,activity);else(state.academicActivities||=[]).push(activity);
@@ -67,7 +72,7 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
   const id=`attendance:${occurrence.id}`;
   const existing=state.commitments.find(c=>c.id===id);if(existing)return existing;
   const unavailable=opportunityAvailability(state,occurrence);if(unavailable)throw new ServiceError('CONFLICT',unavailable);
-  const commitment={id,title:`${activity.title}${activity.location?` · ${activity.location}`:''}`,start:occurrence.start,end:occurrence.end};
+  const commitment={id,category:'appointment' as const,title:`${activity.title}${activity.location?` · ${activity.location}`:''}`,start:occurrence.start,end:occurrence.end};
   state.commitments.push(commitment);previewAfterEdit(state,'Office-hours attendance confirmed: fit study around the visit without increasing weekly targets');return commitment;
  })
 };}

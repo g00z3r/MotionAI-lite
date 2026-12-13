@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import type { ApplicationServices } from '../../../shared/services';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
+import { academicTitleKey } from '../../../shared/syllabusReview';
+import { deliveryLabel } from '../../../shared/academicCalendar';
 import { previewAfterEdit } from './services';
 
 export function editingServices(store: Store): Pick<ApplicationServices,'updateSemester'|'listSemesters'|'createSemester'|'selectSemester'|'saveCourse'|'saveAssessment'|'saveDocument'|'removeDocument'> {
@@ -13,6 +15,8 @@ export function editingServices(store: Store): Pick<ApplicationServices,'updateS
   async listSemesters(){return store.list();}, createSemester: input=>store.create(input), selectSemester:({id})=>store.select(id),
   saveCourse: input=>store.mutate(s=>{
     let course=input.id ? requireRecord(s.courses.find(c=>c.id===input.id),'Course') : undefined;
+    if(s.courses.some(other=>other.id!==course?.id&&academicTitleKey(other.code)===academicTitleKey(input.code)))throw new ServiceError('CONFLICT','A course with this code already exists. Open it to edit its details.');
+    if(input.details?.delivery)input={...input,details:{...input.details,delivery:deliveryLabel(input.details.delivery)}};
     if(course) Object.assign(course,input); else {course={...input,id:randomUUID(),currentGrade:input.currentGrade??0};s.courses.push(course);s.goals.push({id:randomUUID(),courseId:course.id,targetGrade:course.targetGrade,weeklyMinutes:240});}
     const goal=s.goals.find(g=>g.courseId===course.id);if(goal)goal.targetGrade=course.targetGrade;
     previewAfterEdit(s,'Course profile updated: reconsider difficulty, confidence and grade targets');

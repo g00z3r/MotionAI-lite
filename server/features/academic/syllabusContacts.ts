@@ -1,0 +1,77 @@
+import { randomUUID } from 'node:crypto';
+import type { CourseContact, DraftActivity } from '../../../shared/types';
+import { rowEvidence, type PdfRow } from './pdfLayout';
+
+const emailPattern = /[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}/g;
+const roleLabel = /^(?:course\s+)?(instructors?|professors?|teaching assistants?|TAs?)\b(?:\s+information)?\s*(?::\s*|$)/i;
+const namePattern = /^(?:(?:dr|prof)\.?\s+)?[\p{L}][\p{L}.'’–-]*(?:\s+[\p{L}][\p{L}.'’–-]*){1,5}$/iu;
+const headingWords = /\b(?:specific|course|information|office|hours|contact|instructors?|assistants?|professor|schedule|policies|email|department|university)\b/i;
+const namesMatch = (left: string, right: string) => left.replace(/^(?:dr|prof)\.?\s+/i, '').toLowerCase() === right.replace(/^(?:dr|prof)\.?\s+/i, '').toLowerCase();
+export const personName = (value: string | undefined) => {
+  const name = value?.replace(/\s+/g, ' ').trim();
+  return name && namePattern.test(name) && !headingWords.test(name) ? name.slice(0,150) : undefined;
+};
+
+export function courseContacts(rows: PdfRow[], activities: DraftActivity[]) {
+  const people: CourseContact[] = [];
+  const usedEmails = new Set<string>();
+  const merge = (entry: Omit<CourseContact,'id'>) => {
+    const matches = people.filter(person =>
+      (entry.email && person.email?.toLowerCase() === entry.email.toLowerCase() && (!entry.name || !person.name || namesMatch(entry.name, person.name))) ||
+      (entry.name && person.name && namesMatch(entry.name,person.name) && (!entry.email || !person.email || entry.email.toLowerCase() === person.email.toLowerCase())));
+    if (matches.length === 1) {
+      const person = matches[0];
+      person.name ??= entry.name;
+      person.role ??= entry.role;
+      person.email ??= entry.email;
+      person.office ??= entry.office;
+      person.evidence = [...(person.evidence ?? []), ...(entry.evidence ?? [])].slice(0, 30);
+      return person;
+    }
+    const person = { id: randomUUID(), ...entry };
+    people.push(person);
+    return person;
+  };
+  for (const [i,row] of rows.entries()) {
+    const label = roleLabel.exec(row.text);
+    if (!label) continue;
+    const role = /assistant|^ta/i.test(label[1]) ? 'ta' : 'instructor';
+    const rest = row.text.slice(label[0].length);
+    const next = rows[i+1];
+    const name = personName(rest.replace(/(?:[,|]|\b(?:email|office)\s*:|[\w.%+-]+@).*$/i,'')) ||
+      (!rest.trim() && next?.page===row.page ? personName(next.text) : undefined);
+    if (!name) continue;
+    const nameRow = rest.trim() ? row : next;
+    const following:PdfRow[]=[];
+    const afterName=rows.indexOf(nameRow)+1;
+    for(const candidate of rows.slice(afterName,afterName+4)){
+      if(candidate.page!==row.page||candidate.column!==row.column||Math.abs(candidate.box.y-nameRow.box.y)>65||
+        roleLabel.test(candidate.text)||personName(candidate.text)&&!/^office tba$/i.test(candidate.text))break;
+      if(/^(?:e-?mail|office(?: location)?)\s*:/i.test(candidate.text)||
+        /^[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}$/.test(candidate.text.trim())||
+        /^(?:[\p{L}][\p{L} .'-]+\s+)?\([A-Z]{2,8}\)\s+[A-Z]?\d[\w-]*$/u.test(candidate.text))following.push(candidate);
+      else if(!/^(?:(?:assistant|associate|adjunct|full) professor|faculty of|department of)\b/i.test(candidate.text))break;
+    }
+    const evidence = [...new Set([row,nameRow,...following])];
+    const combined = evidence.map(r => r.text).join('\n');
+    const emails = [...new Set(combined.match(emailPattern) ?? [])];
+    const email = emails.length===1 ? emails[0] : undefined;
+    if(email) usedEmails.add(email.toLowerCase());
+    const office = combined.match(/\boffice(?: location)?\s*:\s*([^\n;|,]+)/i)?.[1]?.trim().slice(0,200)||following.find(candidate=>/\([A-Z]{2,8}\)\s+[A-Z]?\d/.test(candidate.text))?.text.slice(0,200);
+    merge({ name, role, email, office, evidence:evidence.map(rowEvidence) });
+  }
+  for (const activity of activities.filter(a => a.kind==='officeHours')) {
+    const name = personName(activity.person);
+    if (!name) continue;
+    const role = /^TA\b/i.test(activity.title) ? 'ta' : /^Instructor\b/i.test(activity.title) ? 'instructor' : undefined;
+    activity.contactId = merge({name,role,evidence:activity.evidence}).id;
+  }
+  for (const row of rows) for (const email of row.text.match(emailPattern) ?? []) {
+    if (usedEmails.has(email.toLowerCase()) || people.length >= 30) continue;
+    merge({email,evidence:[rowEvidence(row)]});
+    usedEmails.add(email.toLowerCase());
+  }
+  const retained = people.slice(0,30);
+  for (const activity of activities) if (activity.contactId && !retained.some(p => p.id===activity.contactId)) delete activity.contactId;
+  return retained;
+}

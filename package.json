@@ -8,19 +8,15 @@
   },
   "scripts": {
     "dev": "node scripts/develop.mjs",
-    "setup:ai": "node scripts/local-ai.mjs --setup",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
     "test": "tsx --test tests/*.test.ts",
-    "eval:nlp": "node evaluation/compare.mjs",
-    "eval:local": "tsx evaluation/local-baseline.ts",
-    "setup:nlp": "node evaluation/setup-model.mjs",
-    "eval:brain": "node evaluation/run-pass2.mjs",
     "eval:syllabus": "tsx evaluation/evaluate-syllabus.ts --all",
     "probe:syllabus": "tsx evaluation/probe-syllabus.ts --all"
   },
   "dependencies": {
     "@tanstack/react-query": "5.90.11",
+    "adm-zip": "0.6.1",
     "chrono-node": "2.10.3",
     "express": "5.1.0",
     "lowdb": "7.0.1",
@@ -28,10 +24,8 @@
     "pdfjs-dist": "5.4.296",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "zod": "4.6.7",
-    "@huggingface/transformers": "4.3.2",
-    "compromise": "14.21.0",
-    "fast-fuzzy": "1.12.0"
+    "sax": "1.2.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/express": "5.0.5",
@@ -42,9 +36,6 @@
     "concurrently": "9.2.5",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
-    "vite": "7.3.8",
-    "wink-nlp": "2.4.0",
-    "wink-eng-lite-web-model": "1.8.1",
-    "wink-naive-bayes-text-classifier": "2.2.1"
+    "vite": "7.3.8"
   }
 }

@@ -1,79 +1,37 @@
-# MotionAI
+# MotionAI-lite
 
-MotionAI is a student-first academic planner. Mr. Motion is its local assistant and academic coach. The app uses React/Vite/TypeScript, TanStack Query, Express, Zod and lowdb, with one deterministic adaptive scheduling engine.
+A local academic planner with deterministic scheduling, study recovery, syllabus review and a command centre. Core workflows run offline after installation.
 
-Read [VISION.md](VISION.md) for product requirements, [AGENTS.md](AGENTS.md) for development rules, and [ROADMAP.md](ROADMAP.md) for progress. [CONTRACTS.md](CONTRACTS.md) describes implemented behavior. [Pass 1 results](docs/PASS1_RESULTS.md) document the reset; [Pass 2 results](docs/PASS2_RESULTS.md) cover the conversational architecture, capability matrix, evaluation, demonstration and remaining limits. [Pass 3 results](docs/PASS3_RESULTS.md) cover syllabus interpretation, academic activities, preservation, evaluation and the full demonstration.
+## Run locally
 
-## Run
-
-Use Node 22.12+ (verified on 22.23.4):
+Use Node.js 22.12 or newer.
 
 ```sh
 npm ci
-npm run setup:ai
-npm run dev
+npm run build
+npm start
 ```
 
-Open [the planner](http://127.0.0.1:5173). The API listens on localhost:3001. After initial setup, `npm run dev` checks/starts the local runtime and launches API plus Vite with one command. No AI credentials, account, paid inference, MCP server or voice integration is needed. Stop the app with Ctrl+C; Ollama releases an idle model after five minutes.
+Open [MotionAI-lite](http://127.0.0.1:3001). During development, `npm run dev` starts the API and Vite at [port 5173](http://127.0.0.1:5173). The optional Windows launcher is `scripts/start-local.ps1`. Set `PORT`, `DB_PATH` and `UPLOAD_DIR` through the shell. To load an environment file when launching the API directly, use `node --env-file=.env --import tsx server/index.ts`. Coordinating a non-default API port with Vite also requires changing the proxy in `vite.config.ts`.
 
-`setup:ai` uses the official Windows WinGet package when Ollama is missing, starts a loopback-only server with cloud disabled when needed, downloads `qwen2.5:7b` (Q4_K_M, about 4.7 GB) and verifies real structured inference. LFM3 1.7B was tested first; Qwen2.5 was selected after stronger practical action/document results. Initial downloads require internet; subsequent inference stays local. On macOS/Linux install the official Ollama runtime before the same setup command. If installation needs OS approval, use the normal installer/permission flow. See [Pass 3.5 results](docs/PASS35_RESULTS.md) for exact installed versions, measurements and model licensing.
+## Academic workflows
 
-If inference fails, manual forms, deterministic syllabus review and the prior assistant remain usable. Review and conversation show AI/fallback status. Optional `npm run setup:nlp` prepares the older MiniLM fallback encoder; it is not needed for the primary local model.
+- **Command centre.** Review today's briefing, log actual study minutes or missed sessions, complete an evening check-in, record grades and set course study targets. Past unreported sessions remain available in Log study. The workspace timer records elapsed time for display.
+- **Study plan.** Preview a regenerated plan, catch up on reported shortfalls, postpone selected study, or move a session to an exact earlier or later slot. A what-if move does not write to the workspace. Review the full before/after list, approve or discard the proposal, or refresh it if records have changed.
+- **Calendar.** Use **Add to calendar** to create a personal event, work shift, appointment or weekly commitment. Events can be timed or all day. Book time off separately to protect study time and optionally move one affected session earlier. Preview and confirm changes before the event and updated plan are saved together.
+- **Courses and settings.** Choose **Add course** to import a syllabus or create a course manually. Manage contacts, assessment groups, flexible completions and class times in Courses. In Settings, copy availability from any day and add semester-wide teaching breaks. Confirmed classes, timed assessments and fixed events share the same study capacity.
+- **Syllabus import.** Upload a PDF, DOCX or UTF-8 text file up to 10 MB. Review the course, assessments and class timetable with the source open beside them. Choose and confirm your class sections before importing. For scanned PDFs, select **Enter records manually from your source**. The library keeps originals, reviewed notes and exact-phrase search for readable sources. Legacy DOC and OCR are outside the importer.
+
+## Data
+
+The default database is `data/db.json`. Document blobs default to `uploads` beside the database. Keep one API writer per database. Use separate `DB_PATH` and `UPLOAD_DIR` values for every additional instance and back up the database and uploads together. The deterministic pivot uses the existing database format. On a fresh install, the Fall demo begins on October 19, 2026 in America/Toronto. A new semester starts at its chosen start date.
+
+## Verification
 
 ```sh
 npm run build
 npm test
 node --import tsx tests/adaptation-smoke.ts
-npm start
 ```
 
-`npm start` serves the built frontend and API at [localhost:3001](http://127.0.0.1:3001). The optional Windows helper `scripts/start-local.ps1` starts API and Vite, checks ports and records its processes for restart.
-
-Optional settings are `PORT`, `DB_PATH`, `UPLOAD_DIR`, `NLP_MODEL_CACHE`, `MOTION_AI_MODEL`, `MOTION_AI_URL`, `MOTION_AI=off` and `MOTION_AI_RESPONSES=off`. Runtime URL must be HTTP loopback; cloud model names are rejected. `setup:ai`/`dev` load `.env` when present. Direct `npm start` uses shell variables (or `node --env-file=.env --import tsx server/index.ts`) and expects the local runtime already available. Vite proxies to port 3001; update that proxy if changing the API port.
-
-## Data and manual verification
-
-Local records live in ignored `data/db.json`, documents in `data/uploads`. Run one API writer per database; use separate DB_PATH and UPLOAD_DIR for another process. Pass 3 adds academic schema version 1 to each existing v2 term: activities, teaching exceptions and import receipts. This additive migration preserves existing records and advances revision once to invalidate stale reviews. Back up the database and uploads together before opening a real workspace; recovery instructions are in the Pass 3 report.
-
-The seed uses October 19, 2026 in America/Toronto as the simulated planner date. Relative requests use that date, not the computer clock. New semesters start on their start date.
-
-- Open the calendar and switch Daily/Weekly/Monthly views. Courses and Settings retain manual academic entry, preferences and availability. Semester creation/selection and document management remain available.
-- Open Mr. Motion and type “What's my schedule tomorrow?” or “Give me my daily briefing.” Speech transcription enters the same pipeline where browser SpeechRecognition is available; browser support and vendor speech services vary. Typing always works.
-- Try “I have work tomorrow from 2 pm to 6 pm.” A clear reversible commitment saves directly and appears in the shared calendar; say “undo” to reverse the recent edit. Review and approve the separate major schedule proposal.
-- Try “I missed calculus today” (review the immutable report), or “I got 70 percent on my calculus midterm” (direct reversible grade edit). Review the resulting adaptation. Use Check-in for the existing multi-turn evening report. Completed/past sessions and logs remain protected.
-- Import a text PDF from Import syllabus or attach one to Mr. Motion with “Review this syllabus.” Review extracted course information, assessments, source evidence, classes and optional opportunities. Unknown dates/weights may remain blank as incomplete academic facts. Select tutorial sections and explicitly confirm protected classes. Review differences before updating an existing course. Generate or approve the separate schedule proposal. Image-only/scanned PDFs need OCR; OCR and DOCX import are not supported.
-
-A confirmed import saves reviewed academic records and document metadata in one Store transaction. The PDF blob is immutable; a failed transaction removes its new blob. Identical source bytes reuse the saved import even after restart. Revised sources compare normalized assessment titles and retain grades/history; changed confirmed facts require explicit replacement approval. Ambiguous matches still require manual review. Re-extract/refresh a stale review rather than silently applying it.
-
-Courses includes academic activities, undated grading facts and the next two weeks of optional help. Add or edit recurring classes, choose one occurrence / future occurrences / the remaining series, or cancel the selected occurrences. Past occurrences remain preserved. Office hours do not block availability; “Attend this session” checks real availability and fixed conflicts and may propose a major study adjustment. The calendar has an Optional opportunities visibility control. No extra preparation workload is created automatically.
-
-Domain records and bounded dialogue live on the server; transcript display, timers and character position remain presentation state in browser storage. Try “When can I meet my calculus professor?”, “Yeah, I’ll go”, “What classes do I have on Mondays?”, or “Which assignments are worth the most?” During import, try “The first midterm is actually October 22, 2026” or “I’m in tutorial section three.” The structured review remains the efficient route for bulk corrections.
-
-## Syllabus evaluation
-
-```sh
-node evaluation/download-syllabi.mjs
-npm run probe:syllabus
-npm run eval:syllabus
-```
-
-The downloader retrieves the McMaster/UBC public fixtures into ignored `data/syllabus-corpus` and checks recorded hashes. It reports unavailable/changed sources, preserves existing bytes and continues the others; a failed source still produces a nonzero exit code. HTML verification pages are rejected. No PDFs/full extracted documents are committed. Pass 3.5 compares deterministic, plain-text AI, layout AI, focused AI and hybrid interpretation. Run `node --import tsx evaluation/pass35-syllabus.ts --compare`; `SYLLABUS_SOURCES` can select source IDs and `SYLLABUS_VARIANTS` can select comparison variants. PDF.js 5.4.296 remains the layout parser; page/row-aware local interpretation precedes evidence/date validation and editable review. No Python, Java or OCR worker is required. Scanned documents still need manual entry.
-
-## Language evaluation
-
-```sh
-npm run eval:nlp
-npm run eval:local
-```
-
-`npm run setup:nlp` downloads the optional non-generative MiniLM q8 fallback encoder once (about 23.7 MB) and verifies its asset hashes. That fallback lazily loads local assets when Ollama is disabled/unavailable; it does not run a competing semantic model during healthy local AI inference. Remote encoder loading is disabled. Missing/mismatched encoder assets use conservative lexical handling; `/api/health.nlp` reports its state. Primary semantic understanding uses the Ollama setup above. Student text and documents stay on the local inference path.
-
-```sh
-npm run eval:brain
-```
-
-This runs the historical Pass 2 baseline with local generative inference off by default, using isolated temporary databases. The original Pass 1 commands remain available. For current real local AI, run `node --import tsx evaluation/pass35-conversation.ts`, `node --import tsx evaluation/pass35-followups.ts`, and `node evaluation/pass35-runtime.mjs`. The [Pass 3.5 report](docs/PASS35_RESULTS.md) describes results, source coverage and scoring limits; earlier baseline evidence remains in [evaluation](evaluation/README.md) and the [Pass 2 report](docs/PASS2_RESULTS.md).
-
-For a quick conversation demo, add two meetings, say “My meeting's cancelled,” select “the first one,” correct to “the other one,” cancel it and undo. Discuss an unsustainable course goal, compare weekends, and approve the concrete proposal. Try “What if I cancelled my meeting with Rob?” and verify no academic changes. See the report for the complete manual sequence.
-
-Natural conversation now includes retained missing fields, record references, corrections, interruption/resumption, course-specific goal days, read-only simulation and recent conflict-aware undo. Broad conversational coverage remains bounded: difficult slang or complex narratives can need clarification. Syllabus interpretation is evidence-based and still requires review on difficult layouts. Advanced coaching (Pass 4), learned personal memory (Pass 5) and voice synthesis/character redesign (Pass 6) remain future work. Speech transcripts and typing share the same assistant pipeline.
+The tests and smoke use isolated fixtures. Optional corpus evaluation and its download requirements are documented in [evaluation/README.md](evaluation/README.md). See [CONTRACTS.md](CONTRACTS.md) for current behavior and [ROADMAP.md](ROADMAP.md) for the next pass.

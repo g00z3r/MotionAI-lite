@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentContext } from '../../../shared/types';
+import { academicDeadlines, calendarWeekday, eventLabels } from '../../../shared/academicCalendar';
+import { overlapsLocalDates } from '../../../shared/calendarTime';
 import { timedBlocks, zonedParts } from './calendarLayout';
 
+const weekdayLabel = new Intl.DateTimeFormat('en',{weekday:'short',timeZone:'UTC'});
+const minutes = (clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3));
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 const fmtMin = (m: number) => {
   const h = Math.floor(m / 60);
@@ -68,7 +72,8 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
     scroll.current?.scrollTo({ top: targetHour * 64 });
   }, [days[0], earliestMinute]);
 
-  const hasDeadlines = days.some(day => s.assessments.some(a => a.dueDate === day));
+  const deadlines=academicDeadlines(s);
+  const hasDeadlines = days.some(day => deadlines.some(a => a.dueDate === day));
 
   return (
     <div className="hourly-calendar">
@@ -76,17 +81,20 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
         <div className="timezone-label" title={s.profile.timezone}>{shortTz(s.profile.timezone)}</div>
         {days.map(day => (
           <div className={`hourly-day ${day === s.today ? 'today' : ''}`} key={day}>
-            <span>{new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))}</span>
+            <span>{weekdayLabel.format(new Date(`${day}T12:00Z`))}</span>
             <strong>{Number(day.slice(-2))}</strong>
           </div>
         ))}
       </div>
 
+      {s.commitments.some(event=>event.allDay&&overlapsLocalDates(event.start,event.end,days[0],days.at(-1)!,s.profile.timezone))&&
+        <div className="untimed-row" aria-label="All-day events"><span>All day</span>{days.map(day=><div key={day}>{s.commitments.filter(event=>event.allDay&&overlapsLocalDates(event.start,event.end,day,day,s.profile.timezone)).map(event=>
+          <article className="flex-task all-day-event" key={event.id}><small>{eventLabels[event.category||'personal']}</small><strong>{event.title}</strong></article>)}</div>)}</div>}
       {hasDeadlines && (
         <div className="deadline-strip" aria-label="Fixed academic deadlines">
           <span className="deadline-strip-label">Deadlines</span>
           {days.map(day => {
-            const list = s.assessments.filter(a => a.dueDate === day);
+            const list = deadlines.filter(a => a.dueDate === day);
             const first = list[0];
             const extra = list.length - 1;
             const course = first ? s.courses.find(c => c.id === first.courseId) : undefined;
@@ -102,12 +110,12 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
                     data-motion-version={JSON.stringify(first)}
                     className={`deadline-pill ${urgency}`}
                     style={{ borderLeftColor: course?.color || '#d3944e' }}
-                    title={`${course?.name || ''} (${course?.code || ''}) · ${first.title}${firstTime ? ` · ${firstTime}` : ''} (${first.weightPercent}%) · Fixed deadline`}
+                    title={`${course?.name || ''} (${course?.code || ''}) · ${first.title}${firstTime ? ` · ${firstTime}` : ''} (${first.weightPercent===null?'weight unresolved':first.weightPercent+'%'}) · Fixed deadline`}
                   >
                     <span className="deadline-title">
                       <span aria-hidden="true">🔒</span> {course?.code} · {first.title}
                     </span>
-                    <small>{firstTime ? `${firstTime} · ` : ''}{first.weightPercent}%{urgency === 'due-today' ? ' · Today' : urgency === 'overdue' ? ' · Check status' : ''}</small>
+                    <small>{firstTime ? `${firstTime} · ` : ''}{first.weightPercent===null?'Weight unresolved':first.weightPercent+'%'}{urgency === 'due-today' ? ' · Today' : urgency === 'overdue' ? ' · Check status' : ''}</small>
                   </article>
                 )}
                 {extra > 0 && (
@@ -130,7 +138,7 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
                         <div key={a.id} className="deadline-popover-row">
                           <span style={{ color: c?.color }}>{c?.code}</span>
                           <strong>{a.title}</strong>
-                          <small>{aTime ? `${aTime} · ` : ''}{a.weightPercent}%</small>
+                          <small>{aTime ? `${aTime} · ` : ''}{a.weightPercent===null?'Weight unresolved':a.weightPercent+'%'}</small>
                         </div>
                       );
                     })}
@@ -154,13 +162,16 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
               {Array.from({ length: 24 }, (_, h) => (
                 <div className="hour-line" style={{ top: h * 64 }} key={h} />
               ))}
+              {day>=s.semester.start&&day<=s.semester.end&&s.availability.filter(window=>window.weekday===calendarWeekday(day)).map(window=><div
+                key={window.id} className="calendar-availability" role="img" aria-label={`Study availability ${fmtMin(minutes(window.startTime))} to ${fmtMin(minutes(window.endTime))}`}
+                style={{top:minutes(window.startTime)*64/60,height:(minutes(window.endTime)-minutes(window.startTime))*64/60}}/>)}
               {blocks.map(x => {
-                const isCommitment = x.kind === 'Commitment';
+                const isCommitment = !!x.event;
                 const isAssessment = x.kind === 'Assessment';
-                const isAcademicClass = !['Study','Opportunity','Commitment','Assessment'].includes(x.kind);
+                const isAcademicClass = !isCommitment&&!['Study','Opportunity','Assessment'].includes(x.kind);
                 const isFixed = x.kind!=='Study'&&x.kind!=='Opportunity';
                 const session = !isFixed ? s.sessions.find(item => item.id === x.id) : undefined;
-                const assessment = isAssessment ? s.assessments.find(item => item.id === x.id) : undefined;
+                const assessment = isAssessment ? deadlines.find(item => item.id === x.id) : undefined;
                 const course = s.courses.find(c => c.id === x.courseId);
                 const state = session
                   ? session.status === 'completed'
@@ -177,9 +188,9 @@ export function HourlyCalendar({ s, days, showOpportunities=false }: { s: Studen
                 const tier = duration < 20 ? 'micro' : duration < 30 ? 'short' : duration < 60 ? 'medium' : 'long';
                 const theme = isCommitment ? { bg: '#f2f3f6', accent: '#8e95a8', ink: '#3b404d' } : courseTheme(x.courseId, course?.color);
                 const taskLabel = x.kind!=='Study' ? `${x.kind}: ${x.title}` : cleanTaskTitle(x.title);
-                const primaryLabel = isCommitment ? x.title : (course?.name || taskLabel);
+                const primaryLabel = isCommitment ? x.kind+' · '+x.title : (course?.name || taskLabel);
                 const timeRange = `${fmtMin(x.start)}–${fmtMin(x.end)}`;
-                const weightLabel = assessment ? `${assessment.weightPercent}%` : '';
+                const weightLabel = assessment?.weightPercent!=null ? `${assessment.weightPercent}%` : '';
                 const tooltip = isAcademicClass ? `${course?.name||''} · ${x.kind}: ${x.title} · ${timeRange} · Protected class` : x.kind==='Opportunity' ? `${x.title} · ${timeRange} · Optional opportunity, availability is not reserved` : isCommitment
                   ? `${x.title} · ${timeRange} (${duration} min) · Protected commitment`
                   : isAssessment

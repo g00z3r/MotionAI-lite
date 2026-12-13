@@ -6,7 +6,8 @@ import { createSeed } from '../server/core/seed';
 const sources=JSON.parse(await readFile('evaluation/syllabus-sources.json','utf8'));
 const results=[];
 await mkdir('data/syllabus-corpus',{recursive:true});
-for(const source of sources.filter((s:{split:string})=>process.argv.includes('--all')||s.split==='development')){
+const selected=process.argv.find(arg=>arg.startsWith('--ids='))?.slice(6).split(',');
+for(const source of sources.filter((s:{split:string;id:string})=>selected?selected.includes(s.id):s.split!=='local'&&(process.argv.includes('--all')||s.split==='development'))){
  const bytes=await readFile(`data/syllabus-corpus/${source.id}.pdf`),p=new PDFParse({data:bytes});let plain='',tables=0;
  const start=performance.now();
  try{plain=(await p.getText()).text;tables=(await p.getTable()).pages.reduce((n,p)=>n+p.tables.length,0);}finally{await p.destroy();}
