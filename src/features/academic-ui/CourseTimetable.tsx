@@ -19,7 +19,7 @@ export function timetableNeedsTimes(s:StudentContext,courseId:string){
   return !classes.length||classes.some(row=>!row.schedule||!row.confirmed);
 }
 
-export function CourseTimetable({s,course,save,dirty,close}:EditorProps & {course:Course;close:()=>void}){
+export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Course}){
   const [draft,setDraft]=useState<ClassDraft|null>(null);
   const [cancelling,setCancelling]=useState('');
   const [cancelDate,setCancelDate]=useState('');
@@ -70,10 +70,9 @@ export function CourseTimetable({s,course,save,dirty,close}:EditorProps & {cours
 
   return <section className="card" id="course-timetable" aria-labelledby="timetable-heading">
     <div className="section-heading">
-      <h2 id="timetable-heading">{course.code} timetable</h2>
+      <h3 id="timetable-heading">Class timetable</h3>
       <div className="syllabus-actions">
         <button disabled={!!draft||busy||termEnded} onClick={()=>begin({id:'',kind:'lecture',title:'Lecture',schedule:defaultSchedule})}>Add class</button>
-        <button className="secondary" disabled={!!draft||busy} onClick={close}>Close timetable</button>
       </div>
     </div>
     {timetableNeedsTimes(s,course.id)&&<p className="syllabus-issue">Class times are missing or unconfirmed. Add a class or complete an existing entry when you have the timetable.</p>}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GradeButton } from './CommandCentre';
 import type { AcademicActivity, Assessment, FlexibleAssessment } from '../../../shared/types';
 import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
 import { services } from '../../api';
@@ -8,7 +9,7 @@ import { FlexibleAssessmentFields } from './FlexibleAssessmentFields';
 type GroupEdit = {id?:string;title:string;weightPercent:number|null;ids:string[];mergeFromId?:string;flexible?:FlexibleAssessment;optional?:boolean};
 type ComponentEdit = {id?:string;groupId:string;title:string;dueDate:string|null;weightPercent:number|null};
 
-export function AssessmentGroups({s,save,dirty,courseId,editAssessment}:{courseId:string;editAssessment:(row:Assessment)=>void}&EditorProps) {
+export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade}:{courseId:string;editAssessment:(row:Assessment)=>void;grade:(id:string)=>void}&EditorProps) {
   const [editing,setEditing]=useState<GroupEdit>();
   const [component,setComponent]=useState<ComponentEdit>();
   const groups=assessmentGroups(s,courseId);
@@ -58,6 +59,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment}:{courseI
         <button type="button" className="secondary" disabled={!!editing||!!component} onClick={()=>open(group)}>Edit group</button>{leaves.some(row=>owner(row)===group.id)&&<button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>open()}>Split into a new group</button>}</div>
       {leaves.filter(row=>owner(row)===group.id).map(row=><div className="session assessment-component" key={row.id}>
         <div><strong>{row.title}</strong><p>{row.dueDate||'Deadline unknown'} · {row.weightPercent==null?'Weight unknown':row.weightPercent+'%'}</p></div>
+        {'gradePercent' in row&&<GradeButton assessment={row} open={grade}/>}
         <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>{
           if('gradePercent' in row)editAssessment(row);
           else setComponent({id:row.id,groupId:group.id,title:row.title,dueDate:row.dueDate??null,weightPercent:row.weightPercent??null});

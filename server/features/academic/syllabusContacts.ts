@@ -3,7 +3,9 @@ import type { CourseContact, DraftActivity } from '../../../shared/types';
 import { rowEvidence, type PdfRow } from './pdfLayout';
 
 const emailPattern = /[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}/g;
-const roleLabel = /^(?:course\s+)?(instructors?|professors?|teaching assistants?|TAs?)\b(?:\s+information)?\s*(?::\s*|$)/i;
+const roleLabel = /^\s*(?:course\s+)?(instructors?|professors?|teaching assistants?|TAs?)\b(?:\s+information)?\s*(?::\s*|$)/i;
+const institutionalPolicy = /\b(?:academic (?:accommodations?|integrity|consideration)|student accessibility services|accessibility (?:services|office)|student wellness (?:centre|center|services)|office of the registrar)\b/i;
+const policyRow = (row: PdfRow) => institutionalPolicy.test(row.heading ?? '') || institutionalPolicy.test(row.text);
 const namePattern = /^(?:(?:dr|prof)\.?\s+)?[\p{L}][\p{L}.'’–-]*(?:\s+[\p{L}][\p{L}.'’–-]*){1,5}$/iu;
 const headingWords = /\b(?:specific|course|information|office|hours|contact|instructors?|assistants?|professor|schedule|policies|email|department|university)\b/i;
 const namesMatch = (left: string, right: string) => left.replace(/^(?:dr|prof)\.?\s+/i, '').toLowerCase() === right.replace(/^(?:dr|prof)\.?\s+/i, '').toLowerCase();
@@ -34,18 +36,19 @@ export function courseContacts(rows: PdfRow[], activities: DraftActivity[]) {
   };
   for (const [i,row] of rows.entries()) {
     const label = roleLabel.exec(row.text);
-    if (!label) continue;
+    if (!label || policyRow(row)) continue;
     const role = /assistant|^ta/i.test(label[1]) ? 'ta' : 'instructor';
     const rest = row.text.slice(label[0].length);
     const next = rows[i+1];
-    const name = personName(rest.replace(/(?:[,|]|\b(?:email|office)\s*:|[\w.%+-]+@).*$/i,'')) ||
-      (!rest.trim() && next?.page===row.page ? personName(next.text) : undefined);
+    const name = personName(rest.split(/[,|;]|\b(?:e-?mail|office(?: location)?)\s*:|[\w.%+-]+@/i)[0]) ||
+      (!rest.trim() && next?.page===row.page && next.column===row.column && next.heading===row.heading &&
+        Math.abs(next.box.y-row.box.y)<=30 && !policyRow(next) ? personName(next.text) : undefined);
     if (!name) continue;
     const nameRow = rest.trim() ? row : next;
     const following:PdfRow[]=[];
     const afterName=rows.indexOf(nameRow)+1;
     for(const candidate of rows.slice(afterName,afterName+4)){
-      if(candidate.page!==row.page||candidate.column!==row.column||Math.abs(candidate.box.y-nameRow.box.y)>65||
+      if(candidate.page!==row.page||candidate.column!==row.column||candidate.heading!==nameRow.heading||policyRow(candidate)||Math.abs(candidate.box.y-nameRow.box.y)>65||
         roleLabel.test(candidate.text)||personName(candidate.text)&&!/^office tba$/i.test(candidate.text))break;
       if(/^(?:e-?mail|office(?: location)?)\s*:/i.test(candidate.text)||
         /^[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}$/.test(candidate.text.trim())||
@@ -66,7 +69,7 @@ export function courseContacts(rows: PdfRow[], activities: DraftActivity[]) {
     const role = /^TA\b/i.test(activity.title) ? 'ta' : /^Instructor\b/i.test(activity.title) ? 'instructor' : undefined;
     activity.contactId = merge({name,role,evidence:activity.evidence}).id;
   }
-  for (const row of rows) for (const email of row.text.match(emailPattern) ?? []) {
+  for (const row of rows.filter(row => !policyRow(row))) for (const email of row.text.match(emailPattern) ?? []) {
     if (usedEmails.has(email.toLowerCase()) || people.length >= 30) continue;
     merge({email,evidence:[rowEvidence(row)]});
     usedEmails.add(email.toLowerCase());

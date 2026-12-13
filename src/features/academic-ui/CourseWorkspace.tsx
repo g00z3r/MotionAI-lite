@@ -1,0 +1,167 @@
+import { useState } from 'react';
+import type { Assessment, Course } from '../../../shared/types';
+import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
+import { deliveryLabel } from '../../../shared/academicCalendar';
+import { services } from '../../api';
+import { AcademicActivities } from './AcademicActivities';
+import { AssessmentGroups } from './AssessmentGroups';
+import { CourseContacts, editableContacts } from './CourseContacts';
+import { CourseTimetable, timetableNeedsTimes } from './CourseTimetable';
+import { Documents, type EditorProps } from './Editors';
+import { GradeButton, StudyTarget } from './CommandCentre';
+import { TeachingExceptions } from './TeachingExceptions';
+import { monthDay } from './workspaceDates';
+
+const sections = ['Assessments', 'Timetable', 'Documents', 'Course info', 'Study target'] as const;
+export type CourseSection = typeof sections[number];
+export type CourseSelection = { id: string; section: CourseSection; assessmentId?: string; adding?: boolean };
+
+export function CourseWorkspace({ selection, select, grade, ...editor }: EditorProps & {
+  selection: CourseSelection; select: (selection: CourseSelection) => void; grade: (id: string) => void;
+}) {
+  const { s, openImport } = editor;
+  const course = s.courses.find(item => item.id === selection.id) || s.courses[0];
+  const goal = s.goals.find(item => item.courseId === course?.id);
+  return <section className="workspace-page course-page">
+    <div className="page-heading"><h1 tabIndex={-1}>Courses</h1>
+      <div className="form-actions"><button className="secondary" onClick={openImport}>Import syllabus</button>
+        <button onClick={() => select({ id: course?.id || '', section: 'Course info', adding: true })}>Add course</button></div>
+    </div>
+    {!course && !selection.adding && <p className="empty-line">Add a course manually or import its syllabus to get started.</p>}
+    <div className="course-workspace">
+      {s.courses.length > 0 && <nav aria-label="Your courses" className="course-nav">
+        {s.courses.map(item => <button key={item.id} className="text-button" aria-current={!selection.adding && course?.id === item.id ? 'page' : undefined}
+          onClick={() => select({ id: item.id, section: 'Assessments' })}>
+          <span className="course-mark" style={{ background: item.color }} aria-hidden="true"/>
+          <span><strong>{item.code}</strong><small>{item.name}</small></span>
+        </button>)}
+      </nav>}
+      {selection.adding ? <div className="course-detail">
+        <h2>New course</h2>
+        <CourseForm key="new" {...editor} done={id => select({ id, section: 'Timetable' })}
+          cancel={() => select({ id: course?.id || '', section: 'Assessments' })}/>
+      </div> : course && <div className="course-detail">
+        <h2>{course.name} <small>{course.code}</small></h2>
+        <nav className="workspace-tabs" aria-label={course.code + ' sections'}>
+          {sections.map(section => <button key={section} className="text-button" aria-current={selection.section === section ? 'page' : undefined}
+            onClick={() => select({ id: course.id, section })}>
+            {section}{section === 'Timetable' && timetableNeedsTimes(s, course.id) && <span className="needs-attention" aria-label="Class times needed"/>}
+          </button>)}
+        </nav>
+        <div key={course.id + selection.section}>
+          {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} selectedId={selection.assessmentId}/>}
+          {selection.section === 'Timetable' && <>
+            <CourseTimetable {...editor} course={course}/>
+            <details className="workspace-disclosure"><summary>Class cancellations and breaks</summary><TeachingExceptions {...editor} courseId={course.id}/></details>
+            <details className="workspace-disclosure"><summary>Office hours, optional sessions and other course items</summary><AcademicActivities {...editor} forCourse={course.id}/></details>
+          </>}
+          {selection.section === 'Documents' && <Documents {...editor} forCourse={course.id}/>}
+          {selection.section === 'Course info' && <CourseInfo {...editor} course={course}/>}
+          {selection.section === 'Study target' && (goal ? <StudyTarget goal={goal} save={editor.save} dirty={editor.dirty}/> : <p>No study target is set for this course.</p>)}
+        </div>
+      </div>}
+    </div>
+  </section>;
+}
+
+function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
+  const [editing, setEditing] = useState(false);
+  const people = editableContacts(course.details);
+  return editing ? <CourseForm {...editor} course={course} done={() => setEditing(false)} cancel={() => setEditing(false)}/> : <>
+    <div className="section-heading"><h3>Details</h3><button className="secondary" onClick={() => setEditing(true)}>Edit course</button></div>
+    <p>{[deliveryLabel(course.details?.delivery), course.details?.section, course.details?.location].filter(Boolean).join(' · ') || 'No classroom details saved.'}</p>
+    <h3>Contacts</h3>
+    {people.length ? <ul className="contact-list">{people.map(person => <li key={person.id}>
+      <strong>{person.name || person.email || 'Course contact'}</strong>
+      {person.name && person.email && <a href={'mailto:' + person.email}>{person.email}</a>}
+      {(person.office || person.other) && <span>{[person.office, person.other].filter(Boolean).join(' · ')}</span>}
+    </li>)}</ul> : <p>No contacts saved.</p>}
+  </>;
+}
+
+function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
+  course?: Course; done: (id: string) => void; cancel: () => void;
+}) {
+  const [draft, setDraft] = useState<Parameters<typeof services.saveCourse>[0]>(course ||
+    { code: '', name: '', color: '#247563', difficulty: 3, confidence: 3, targetGrade: 85 });
+  return <form id="course-draft" className="edit-form" onChange={() => dirty(true, 'course-draft')} onSubmit={async event => {
+    event.preventDefault();
+    try {
+      let id = '';
+      await save(async () => { id = (await services.saveCourse(draft)).id; });
+      if (!dirty(false, 'course-draft')) done(id);
+    } catch {}
+  }}>
+    <div className="form-grid">
+      <label>Course code<input required value={draft.code} onChange={event => setDraft({...draft, code: event.target.value})}/></label>
+      <label>Course name<input required value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})}/></label>
+    </div>
+    <details><summary>{course ? 'Grading and planning preferences' : 'Optional course details'}</summary>
+      <div className="form-grid">
+        <label>Colour<input type="color" value={draft.color} onChange={event => setDraft({...draft, color: event.target.value})}/></label>
+        <label>Grading<select value={draft.details?.gradingMode || 'weighted'} onChange={event => setDraft({...draft, details: {
+          ...draft.details, gradingMode: event.target.value as NonNullable<Course['details']>['gradingMode']
+        }})}><option value="weighted">Weighted percentage</option><option value="passFail">Pass/fail</option>
+          <option value="informational">Alternative or complex grading</option></select></label>
+        <label>Delivery<input maxLength={100} value={draft.details?.delivery || ''} onChange={event => setDraft({...draft, details: {...draft.details, delivery: event.target.value}})}/></label>
+        {(['difficulty', 'confidence', 'targetGrade'] as const).map(key => <label key={key}>
+          {{ difficulty: 'Difficulty (1–5)', confidence: 'Confidence (1–5)', targetGrade: 'Target grade (%)' }[key]}
+          <input required type="number" min={key === 'targetGrade' ? 0 : 1} max={key === 'targetGrade' ? 100 : 5}
+            value={draft[key]} onChange={event => setDraft({...draft, [key]: Number(event.target.value)})}/>
+        </label>)}
+      </div>
+    </details>
+    <details><summary>Course contacts</summary><CourseContacts people={editableContacts(draft.details)} onChange={people => {
+      setDraft({...draft, details: {...draft.details, people}}); dirty(true, 'course-draft');
+    }}/></details>
+    <div className="form-actions"><button>Save course</button><button type="button" className="secondary"
+      onClick={() => { dirty(false, 'course-draft'); cancel(); }}>Cancel</button></div>
+  </form>;
+}
+
+function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; selectedId?: string }) {
+  const [draft, setDraft] = useState<Partial<Assessment>>();
+  const groups = assessmentGroups(s, course.id);
+  const assessments = s.assessments.filter(a => a.courseId === course.id && !assessmentGroupId(a, groups))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const unweighted = (s.academicActivities || []).filter(a => a.courseId === course.id && a.kind === 'assessment' && !a.aggregate && !assessmentGroupId(a, groups));
+  return <div id="course-assignments">
+    <div className="section-heading"><h3>Assessments</h3><button disabled={!!draft} onClick={() => setDraft({
+      courseId: course.id, title: '', dueDate: s.today, weightPercent: 10
+    })}>Add assessment</button></div>
+    {draft && <form id="assessment-draft" className="edit-form" onChange={() => dirty(true, 'assessment-draft')} onSubmit={async event => {
+      event.preventDefault();
+      const prior = s.assessments.find(a => a.id === draft.id);
+      if (prior && prior.dueDate !== draft.dueDate && !window.confirm('Change the deadline from ' + monthDay(prior.dueDate) + ' to ' + monthDay(draft.dueDate!) + '?')) return;
+      try {
+        await save(() => services.saveAssessment(draft as Parameters<typeof services.saveAssessment>[0]));
+        dirty(false, 'assessment-draft');
+        setDraft(undefined);
+      } catch {}
+    }}>
+      <label>Title<input required value={draft.title} onChange={event => setDraft({...draft, title: event.target.value})}/></label>
+      <div className="form-grid">
+        <label>Deadline<input required type="date" min={s.semester.start} max={s.semester.end} value={draft.dueDate}
+          onChange={event => setDraft({...draft, dueDate: event.target.value})}/></label>
+        <label>Weight (%)<input required type="number" min={0} max={100} step="any" value={draft.weightPercent}
+          onChange={event => setDraft({...draft, weightPercent: Number(event.target.value)})}/></label>
+      </div>
+      <div className="form-actions"><button>Save assessment</button><button type="button" className="secondary"
+        onClick={() => { dirty(false, 'assessment-draft'); setDraft(undefined); }}>Cancel</button></div>
+    </form>}
+    {!assessments.length && !unweighted.length && !groups.length && <p>No assessments saved.</p>}
+    {assessments.map(a => <div className={'session' + (a.id === selectedId ? ' highlighted-row' : '')} key={a.id}>
+      <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
+      <GradeButton assessment={a} open={grade}/>
+      <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
+    </div>)}
+    <details className="workspace-disclosure" open={unweighted.length > 0 || undefined}><summary>Unknown dates or weights</summary>
+      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments/>
+    </details>
+    <details className="workspace-disclosure" open={groups.length > 0 || undefined}><summary>Assessment groups and requirements</summary>
+      <AssessmentGroups s={s} save={save} dirty={dirty} courseId={course.id} grade={grade} editAssessment={row => {
+        setDraft(row); document.getElementById('course-assignments')?.scrollIntoView({ block: 'start' });
+      }}/>
+    </details>
+  </div>;
+}

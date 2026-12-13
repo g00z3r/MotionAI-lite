@@ -1,6 +1,6 @@
 # MotionAI-lite
 
-A local academic planner with deterministic scheduling, study recovery, syllabus review and a command centre. Core workflows run offline after installation.
+A local academic planner with deterministic scheduling, study recovery and syllabus review. Core workflows run offline after installation.
 
 ## Run locally
 
@@ -18,11 +18,11 @@ Set `PORT`, `DB_PATH` and `UPLOAD_DIR` through the shell. To load an environment
 
 ## Academic workflows
 
-- **Command centre.** Review today's briefing, log actual study minutes or missed sessions, complete an evening check-in, record grades and set course study targets. Past unreported sessions remain available in Log study. The workspace timer records elapsed time for display.
-- **Study plan.** Preview a regenerated plan, catch up on reported shortfalls, postpone selected study, or move a session to an exact earlier or later slot. A what-if move does not write to the workspace. Review the full before/after list, approve or discard the proposal, or refresh it if records have changed.
-- **Calendar.** Use **Add to calendar** to create a personal event, work shift, appointment or weekly commitment. Events can be timed or all day. Book time off separately to protect study time and optionally move one affected session earlier. Preview and confirm changes before the event and updated plan are saved together.
-- **Courses and settings.** Choose **Add course** to import a syllabus or create a course manually. Add missing class times from your timetable under **Academic activities & opportunities** in Courses. In Settings, copy availability from any day, add semester-wide teaching breaks, and choose **Use gaps between classes for studying**. New profiles start with gaps enabled on days with manual windows. Choose specific days or turn it off under **Class timetable**. Existing profiles can opt in.
-- **Syllabus import.** Upload a PDF, DOCX or UTF-8 text file up to 10 MB. Review the course, assessments and class timetable with the source open beside them. Choose and confirm your class sections before importing. For scanned PDFs, select **Enter records manually from your source**. The library keeps originals, reviewed notes and exact-phrase search for readable sources. Legacy DOC and OCR are outside the importer.
+- **Today** shows planned study, commitments and upcoming deadlines. Report study from a session, or use **Daily check-in** to report several sessions together. **Progress** shows time reported against weekly targets and recorded grades.
+- **Calendar** has Day, Week, Month and Agenda views. Select an event for details, click a free time to start an event, or use **Add to calendar** for work shifts and time off. Drag a planned study session to a new time or use **Move session**. Resize a timed personal event with its lower handle or edit its end time. Review changes before applying them.
+- **Courses** lists each course’s assessments, timetable, documents, contacts and study target. Record grades from the assessment. Choose **Add course** for manual entry or **Import syllabus** to review a PDF, DOCX or UTF-8 text file up to 10 MB. **Import options** includes manual review for scanned PDFs. The library keeps originals, reviewed notes and exact-phrase search for readable sources.
+- **Settings** contains weekly study hours, copying between days, optional study time between classes, and semester dates and breaks.
+- **Quick actions** opens from the top bar or Ctrl+K / Cmd+K. Use it to reach study-plan updates, catch-up, postponement, what-if previews and suggested changes from anywhere. Apply, discard or refresh a suggestion as needed. What-if previews leave academic records untouched.
 
 ## Data
 

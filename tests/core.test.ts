@@ -88,6 +88,25 @@ test('hourly layout uses local time, separates flexible tasks and lays out overl
  assert.equal(timedBlocks(s,'2026-10-19').find(b=>b.id==='overnight')?.end,1440);assert.equal(timedBlocks(s,'2026-10-20').find(b=>b.id==='overnight')?.start,0);
 });
 
+test('calendar views separate untimed items and rebuild lanes for visible event types', () => {
+ const s = createSeed();
+ s.commitments.push(
+  {id:'overlap-work',title:'Short shift',category:'work',start:'2026-10-19T14:00:00-04:00',end:'2026-10-19T14:30:00-04:00'},
+  {id:'day-off',title:'Time off',category:'timeOff',allDay:true,start:'2026-10-20T00:00:00-04:00',end:'2026-10-21T00:00:00-04:00'}
+ );
+ s.assessments.push({id:'essay',courseId:'calculus',title:'Essay',dueDate:'2026-10-20',weightPercent:10,gradePercent:null});
+ const withWork = calendarEntries(s, '2026-10-19', new Set(['study','work']));
+ assert.equal(withWork.find(entry => entry.id === 'today-calculus')?.block?.lanes, 2);
+ assert.equal(calendarEntries(s, '2026-10-19', new Set(['study']))[0].block?.lanes, 1);
+ const tuesday = calendarEntries(s, '2026-10-20', new Set(['study','deadline','personal']));
+ assert.equal(tuesday.find(entry => entry.id === 'essay')?.block, undefined);
+ assert.equal(tuesday.find(entry => entry.id === 'day-off')?.allDay, true);
+ assert.equal(tuesday.find(entry => entry.id === 'future-calculus')?.duration, 60);
+ assert.equal(tuesday.filter(entry => entry.id === 'seminar').length, 1);
+ const friday = calendarEntries(s, '2026-10-23', new Set(['deadline']));
+ assert.equal(friday.filter(entry => entry.id === 'midterm-calculus').length, 1);
+ assert.equal(friday.find(entry => entry.id === 'midterm-calculus')?.block?.start, 10 * 60);
+});
 
 test('commitments validate timestamps, persist in the active semester and preserve schedules',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'motion-commitment-'));
@@ -108,7 +127,7 @@ test('commitments validate timestamps, persist in the active semester and preser
 
 
 import { createSeed } from '../server/core/seed';
-import { timedBlocks } from '../src/features/academic-ui/calendarLayout';
+import { calendarEntries, timedBlocks } from '../src/features/academic-ui/calendarLayout';
 import { allocate, priority, validateSchedule } from '../server/features/academic/engine';
 import { preview, apply } from '../server/features/academic/services';
 import type { StudentContext, ScheduleChangeProposal, StudySession } from '../shared/types';

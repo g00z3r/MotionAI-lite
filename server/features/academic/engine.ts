@@ -13,53 +13,11 @@ const uuid = (key: string) => {
 
 import { instant, localParts } from '../../../shared/calendarTime';
 export { instant } from '../../../shared/calendarTime';
-import { academicDeadlines, academicOccurrences, calendarWeekday, isClassKind } from '../../../shared/academicCalendar';
-type Slot = { start: number; end: number };
+import { academicDeadlines, calendarWeekday } from '../../../shared/academicCalendar';
+import { studyCapacity as capacity, subtract, CLASS_BUFFER } from '../../../shared/studyCapacity';
+type Slot = ReturnType<typeof capacity>['slots'][number];
 const MINUTE = 60000;
-const CLASS_BUFFER = 15 * MINUTE;
-const MIN_CLASS_GAP = 30 * MINUTE;
 const CLASS_REVIEW_WINDOW = 90 * MINUTE;
-function subtract(slots: Slot[], start: number, end: number): Slot[] {
-  return slots.flatMap(s => end <= s.start || start >= s.end ? [s] : [
-    ...(start > s.start ? [{start:s.start,end:start}] : []),
-    ...(end < s.end ? [{start:end,end:s.end}] : [])
-  ]);
-}
-function mergeSlots(raw: Slot[]): Slot[] {
-  raw.sort((a,b)=>a.start-b.start);
-  const slots: Slot[] = [];
-  for (const slot of raw) {
-    const last = slots.at(-1);
-    if (last && slot.start <= last.end) last.end = Math.max(last.end, slot.end);
-    else slots.push(slot);
-  }
-  return slots;
-}
-function capacity(state: StudentContext, date: string) {
-  const weekday = calendarWeekday(date);
-  const clock = (s: string) => Number(s.slice(0,2))*60+Number(s.slice(3));
-  const manual = state.availability.filter(a=>a.weekday===weekday).map(a=>({start:instant(date,clock(a.startTime),state.profile.timezone),end:instant(date,clock(a.endTime),state.profile.timezone)}));
-  const protectedActivities = academicOccurrences(state,date,date).filter(a=>a.confirmed&&!a.optional);
-  const classes = protectedActivities.filter(a=>isClassKind(a.kind)).map(a=>({courseId:a.courseId,start:Date.parse(a.start),end:Date.parse(a.end)}));
-  const occupied = [
-    ...protectedActivities,
-    ...state.commitments,
-    ...academicDeadlines(state).flatMap(a=>a.start&&a.end?[{start:a.start,end:a.end}]:[])
-  ];
-  const removeOccupied = (slots: Slot[]) => occupied.reduce((free,a)=>subtract(free,Date.parse(a.start),Date.parse(a.end)),slots);
-  const gaps: Slot[] = [];
-  const setting = state.profile.classGapStudy;
-  if (setting?.enabled && (setting.weekdays?.includes(weekday) ?? manual.length > 0)) {
-    const classBlocks = mergeSlots(classes.map(({start,end})=>({start,end})));
-    for (let i=1;i<classBlocks.length;i++) {
-      const start = classBlocks[i-1].end + CLASS_BUFFER;
-      const end = classBlocks[i].start - CLASS_BUFFER;
-      if (end-start >= MIN_CLASS_GAP) gaps.push({start,end});
-    }
-  }
-  const derived = removeOccupied(gaps).filter(slot=>slot.end-slot.start>=MIN_CLASS_GAP);
-  return {classes, slots:mergeSlots([...removeOccupied(manual), ...derived])};
-}
 const total = (slots: Slot[]) => slots.reduce((n,s)=>n+(s.end-s.start)/60000,0);
 function reserve(slots: Slot[], session: StudySession): Slot[] | null {
   if(session.mode==='timed') {

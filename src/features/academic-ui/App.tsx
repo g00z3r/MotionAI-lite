@@ -1,63 +1,292 @@
-import { academicDeadlines, academicOccurrences, activityLabels, eventLabels } from '../../../shared/academicCalendar';
-import { overlapsLocalDates } from '../../../shared/calendarTime';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EventCategory } from '../../../shared/types';
 import { services, setActiveSemester } from '../../api';
-import { CommandCentre, type CommandView } from './CommandCentre';
-import { Courses, Profile, Documents, SetupUpload, SemesterDetails } from './Editors';
-import { TeachingExceptions } from './TeachingExceptions';
-import { Planner } from './Planner';
-import {StudySessionControls,useStudySession} from './StudySession';
-import {useAdaptiveMotion} from './useAdaptiveMotion';
-import {zonedParts} from './calendarLayout';
-const fmtClock=(m:number)=>{const h=Math.floor(m/60);return `${h%12||12}:${String(m%60).padStart(2,'0')} ${h<12||h===24?'AM':'PM'}`;};
-export default function App(){
- const client=useQueryClient();const [panel,setPanel]=useState('');const [command,setCommand]=useState<CommandView>('overview');const [eventStart,setEventStart]=useState<{date?:string;category?:EventCategory;repeat?:boolean}>();const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');const [editorEpoch,setEditorEpoch]=useState(0);const [drafts,setDrafts]=useState<string[]>([]);const draftOwners=useRef<string[]>([]);const dirty=drafts.length>0;const [guardError,setGuardError]=useState('');const [pending,setPending]=useState<(()=>void)|null>(null);const [showAllDeadlines,setShowAllDeadlines]=useState(false);const [unscheduledOpen,setUnscheduledOpen]=useState(false);const afterSave=useRef<{owner:string;next:()=>void}|null>(null);const term=useRef('');const [ready,setReady]=useState<Record<string,boolean>>(()=>(()=>{try{return JSON.parse(localStorage.getItem('motion-workspaces')||'{}');}catch{return {};}})());
- const context=useQuery({queryKey:['context'],queryFn:async()=>{const value=await services.getStudentContext({});if(draftOwners.current.length&&term.current&&term.current!==value.semester.id)throw new Error('Semester changed elsewhere. Finish or discard your draft first.');term.current=value.semester.id;setActiveSemester(value.semester.id);return value;},staleTime:15000,refetchOnWindowFocus:'always'});
- const semesters=useQuery({queryKey:['semesters'],queryFn:()=>services.listSemesters({})});const s=context.data;
- const studySession=useStudySession(s);const taskRoot=useRef<HTMLElement>(null);useAdaptiveMotion(taskRoot,JSON.stringify([s?.sessions,s?.assessments]),s?.semester.id);
- const setup=!!s&&!s.sessions.length&&!ready[s.semester.id];
- useEffect(()=>{function guard(e:BeforeUnloadEvent){if(dirty){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty]);
- function setDirty(value:boolean,owner=''){
-   const next=value?[...new Set([...draftOwners.current,owner])]:draftOwners.current.filter(id=>id!==owner);
-   draftOwners.current=next;
-   setDrafts(next);
-   if(!value&&afterSave.current?.owner===owner){
-     const action=afterSave.current.next;afterSave.current=null;setPending(null);
-     if(next.length)setPending(()=>action);else action();
-   }
- }
- async function save(work:()=>Promise<unknown>){setBusy(true);setMessage('Saving...');try{await work();await client.invalidateQueries({queryKey:['context']});await client.invalidateQueries({queryKey:['semesters']});setMessage('Saved.');}catch(e){const error=e instanceof Error?e.message:'Could not save. Your draft is preserved.';if(afterSave.current)setGuardError(error);afterSave.current=null;setMessage(error);throw e;}finally{setBusy(false);}}
- const run=(work:()=>Promise<unknown>)=>{void save(work).catch(()=>{});};
- function navigate(action:()=>void){if(busy)return;setGuardError('');if(draftOwners.current.length)setPending(()=>action);else action();}
- function openCommand(view:CommandView='overview'){setEventStart(undefined);setCommand(view);setPanel('command');}
- function finish(){if(!s)return;run(async()=>{await services.generateSemesterPlan({start:s.semester.start,end:s.semester.end});openCommand('review');});}
- function useCalendar(){if(!s)return;const next={...ready,[s.semester.id]:true};try{localStorage.setItem('motion-workspaces',JSON.stringify(next));}catch{}setReady(next);setPanel('');}
- const editor=s?{s,save,dirty:setDirty,isDirty:dirty,openImport:()=>navigate(()=>setPanel('import')),refresh:async()=>{await context.refetch({throwOnError:true});}}:null;
- const todayItems=s?[...s.sessions.filter(x=>x.date===s.today).map(x=>({id:x.id,courseId:x.courseId,title:x.title,time:x.mode==='timed'?fmtClock(zonedParts(x.start,s.profile.timezone).minute):'Flexible',duration:x.durationMinutes,status:x.status,kind:'Study'})),...s.commitments.filter(c=>overlapsLocalDates(c.start,c.end,s.today,s.today,s.profile.timezone)).map(c=>({id:c.id,courseId:'',title:c.title,time:c.allDay?'All day':fmtClock(zonedParts(c.start,s.profile.timezone).minute),duration:Math.max(15,Math.round((Date.parse(c.end)-Date.parse(c.start))/60000)),status:'protected',kind:eventLabels[c.category||'personal']})),...academicOccurrences(s,s.today,s.today).filter(a=>a.confirmed&&!a.optional).map(a=>({id:a.id,courseId:a.courseId,title:a.title,time:fmtClock(zonedParts(a.start,s.profile.timezone).minute),duration:(Date.parse(a.end)-Date.parse(a.start))/60000,status:'protected',kind:activityLabels[a.kind]}))].sort((a,b)=>a.time.localeCompare(b.time)):[];
- const upcomingDeadlines=s?academicDeadlines(s).filter(a=>a.gradePercent===null).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)):[];
- const unscheduled=s?s.sessions.filter(x=>x.mode==='flexible'&&x.status==='planned'&&x.date>=s.today).sort((a,b)=>a.date.localeCompare(b.date)):[];
- const status=message&&<div className="workspace-status" role="status">{busy&&<span className="spinner"/>}{message}</div>;
- return <div className="workspace-shell"><nav className="topbar"><a href="#" className="workspace-brand" onClick={e=>{e.preventDefault();navigate(()=>setPanel(''));}}>motion.</a><div className="topbar-actions">{s&&<select aria-label="Semester" disabled={busy} value={s.semester.id} onChange={e=>{const id=e.target.value;navigate(()=>run(async()=>{await client.cancelQueries();await services.selectSemester({id});setActiveSemester(id);setPanel('');}));}}>{semesters.data?.map(x=><option value={x.id} key={x.id}>{x.label}</option>)}</select>}<button className="command-entry" onClick={()=>navigate(()=>openCommand())}>Command centre</button><button className="text-button" onClick={()=>navigate(()=>setPanel('import'))}>+ Import syllabus</button><button className="text-button" onClick={()=>navigate(()=>setPanel('courses'))}>Courses</button><button className="text-button" onClick={()=>navigate(()=>setPanel('settings'))}>Settings</button></div></nav>{(!panel||setup&&panel!=='command')&&status}{context.isError&&<p className="notice" role="alert">{context.error.message}</p>}{!s&&!context.isError&&<div className="skeleton" aria-label="Loading calendar"/>}{s&&editor&&<>{setup?<section className="setup-screen"><span className="eyebrow">LET'S BUILD YOUR SEMESTER</span><h1>From syllabus to study plan.</h1><p>Upload your course documents, review your courses and availability, then create your planner.</p><p className="quiet">Extract a syllabus for review, or add courses and assignments manually. Confirm academic details before generating your plan.</p><p className="quiet">In Goals &amp; availability, choose whether to study between confirmed classes and which days to use.</p><div className="setup-tabs">{[['import','Import syllabus'],['courses','Courses'],['settings','Goals & availability']].map(([id,label])=><button className={((panel||'import')===id?'selected':'secondary')} key={id} onClick={()=>navigate(()=>setPanel(id))}>{label}</button>)}</div><div key={`${s.semester.id}-${panel}-${editorEpoch}`}>{panel==='courses'?<Courses {...editor}/>:panel==='settings'?<><Profile {...editor}/><TeachingExceptions {...editor}/><SemesterDetails {...editor}/></>:<><SetupUpload {...editor}/>{s.courses.length>0&&<Documents {...editor}/>}</>}</div><button disabled={busy||!s.courses.length} onClick={()=>navigate(finish)}>Preview semester plan</button><p className="quiet">Generate your semester study schedule using your availability, deadlines and goals.</p><button className="secondary" onClick={()=>navigate(useCalendar)}>Open calendar</button></section>:<div className="workspace-body"><Planner key={s.semester.id} s={s} addEvent={(date,category,repeat)=>navigate(()=>{openCommand(category==='timeOff'?'time-off':'commitments');setEventStart({date,category,repeat});})} sessionControls={<StudySessionControls session={studySession} busy={busy} open={view=>navigate(()=>openCommand(view))}/>}/><section className="task-panel" ref={taskRoot}>
-  <div className="sidebar-section">
-   <div className="task-heading"><h2>Today</h2><span>{todayItems.length}</span></div>
-   <p className="quiet">{s.today}</p>
-   {!todayItems.length&&<p className="quiet">Nothing scheduled today.</p>}
-   {todayItems.map(item=>{const c=s.courses.find(x=>x.id===item.courseId);return <article data-motion-id={`${item.kind}:${item.id}`} data-motion-version={JSON.stringify(item)} className="task-item compact" key={`${item.kind}-${item.id}`}><div className="task-item-top"><span className="task-type" style={{color:c?.color||'#6d7280'}}>{item.kind==='Commitment'?'🔒 Protected':c?.code||'Study'}</span><span className={`state-tag ${item.status}`}>{item.status}</span></div><strong>{c?`${c.name} — ${item.title}`:item.title}</strong><time>{item.time} · {item.time==='All day'?'':item.duration+' min'}</time></article>;})}
-  </div>
-  <div className="sidebar-section">
-   <div className="task-heading"><h2>Deadlines</h2><span>{upcomingDeadlines.length}</span></div>
-   {!upcomingDeadlines.length&&<p className="quiet">No upcoming deadlines.</p>}
-   {(showAllDeadlines?upcomingDeadlines:upcomingDeadlines.slice(0,4)).map(a=>{const c=s.courses.find(x=>x.id===a.courseId);const daysLeft=Math.round((Date.parse(`${a.dueDate}T12:00:00Z`)-Date.parse(`${s.today}T12:00:00Z`))/86400000);const tag=daysLeft<0?'Overdue':daysLeft===0?'Due today':daysLeft<=3?`In ${daysLeft}d`:`${daysLeft}d`;const timeSpan=a.start&&a.end?` · ${fmtClock(zonedParts(a.start,s.profile.timezone).minute)}–${fmtClock(zonedParts(a.end,s.profile.timezone).minute)}`:'';return <article className={`task-item compact ${daysLeft<=0?'urgent':daysLeft<=3?'soon':''}`} key={a.id}><div className="task-item-top"><span className="task-type" style={{color:c?.color||'#a0896e'}}>{c?.code} · {a.weightPercent===null?'Weight unresolved':a.weightPercent+'%'}</span><span className="deadline-badge">{tag}</span></div><strong>{a.title}</strong><time>Due {a.dueDate}{timeSpan}</time></article>;})}
-   {upcomingDeadlines.length>4&&<button className="text-button" onClick={()=>setShowAllDeadlines(!showAllDeadlines)}>{showAllDeadlines?'Show fewer':`View all deadlines (${upcomingDeadlines.length})`}</button>}
-  </div>
-  {unscheduled.length>0&&<div className="sidebar-section">
-   <button className="unscheduled-toggle" aria-expanded={unscheduledOpen} onClick={()=>setUnscheduledOpen(!unscheduledOpen)}><span>Unscheduled</span><span>{unscheduled.length} {unscheduledOpen?'▴':'▾'}</span></button>
-   {unscheduledOpen&&<div className="unscheduled-list"><p className="quiet">Flexible tasks not yet assigned a time slot.</p>{unscheduled.slice(0,12).map(x=>{const c=s.courses.find(item=>item.id===x.courseId);return <article className="task-item compact" key={x.id}><span className="task-type" style={{color:c?.color}}>{c?.code}</span><strong>{x.title}</strong><time>{x.date} · {x.durationMinutes} min</time></article>;})}</div>}
-  </div>}
-   {s.proposals.at(-1)?.status==='pending'&&<div className="inline-review"><h3>Schedule suggestion</h3><p>{s.proposals.at(-1)?.reason}</p><button disabled={busy} onClick={()=>navigate(()=>openCommand('review'))}>Review changes</button></div>}
- </section></div>}
- {panel&&(!setup||panel==='command')&&<div className="drawer-backdrop"><section className="workspace-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" onKeyDown={e=>{if(e.key==='Escape'&&!pending)navigate(()=>setPanel(''));}}><div className="drawer-heading"><h2 id="drawer-title">{panel==='command'?'Command centre':panel==='import'?'Course documents':panel==='courses'?'Courses & assignments':'Academic settings'}</h2><button className="secondary" autoFocus onClick={()=>navigate(()=>setPanel(''))}>Close</button></div>{status}<div key={`${s.semester.id}-${panel}-${editorEpoch}`}>{panel==='command'?<CommandCentre s={s} busy={busy} save={save} view={command} navigate={setCommand} eventStart={eventStart} openEditor={p=>navigate(()=>setPanel(p))} finishCheckIn={studySession.complete}/>:panel==='import'?<><SetupUpload {...editor}/><Documents {...editor}/><button disabled={busy||!s.courses.length} onClick={()=>navigate(finish)}>Preview semester plan</button></>:panel==='courses'?<Courses {...editor}/>:<><Profile {...editor}/><TeachingExceptions {...editor}/><SemesterDetails {...editor}/><form className="card edit-form" onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await save(async()=>{const t=await services.createSemester({label:String(f.get('label')),start:String(f.get('start')),end:String(f.get('end'))});await services.selectSemester({id:t.id});setActiveSemester(t.id);});setPanel('');}catch{}}}><h3>New semester</h3><label>Label<input name="label" required placeholder="Winter 2027"/></label><label>Start<input type="date" name="start" required/></label><label>End<input type="date" name="end" required/></label><button disabled={busy}>Create semester</button></form></>}</div></section></div>}
- </>}{pending&&<div className="modal-backdrop"><section role="dialog" aria-modal="true" className="card modal"><h2>Save your changes?</h2><p>Save the current draft before continuing, or discard the changes.</p>{guardError&&<p role="alert">{guardError}</p>}<button disabled={busy} onClick={()=>{const owner=draftOwners.current[0];const form=document.getElementById(owner);if(!(form instanceof HTMLFormElement)){setGuardError('Return to the draft to finish saving.');return;}const submitter=form.querySelector<HTMLButtonElement>('button[data-confirm-import]');if(submitter?.disabled){setGuardError('Resolve the required syllabus details or refresh the review before saving.');return;}if(!form.reportValidity()){setPending(null);return;}afterSave.current={owner,next:pending};if(owner==='syllabus-draft'&&!submitter)setPending(null);form.requestSubmit(submitter||undefined);}}>Save & continue</button><button className="secondary" disabled={busy} onClick={()=>{draftOwners.current=[];setDrafts([]);setEditorEpoch(value=>value+1);afterSave.current=null;setPending(null);pending();}}>Discard</button><button className="text-button" disabled={busy} onClick={()=>{afterSave.current=null;setPending(null);}}>Stay</button></section></div>}</div>;
+import { WorkflowContent, workflowTitles, type Save, type Workflow } from './CommandCentre';
+import { CourseWorkspace, type CourseSelection } from './CourseWorkspace';
+import { SetupUpload, type EditorProps } from './Editors';
+import { EventDetails } from './EventDetails';
+import { Planner, type EventStart } from './Planner';
+import { StudySessionControls, useStudySession } from './StudySession';
+import { WorkspaceDialog } from './WorkspaceDialog';
+import { Progress, Settings, Today } from './WorkspacePages';
+import type { CalendarEntry } from './calendarLayout';
+import { clockValue } from './workspaceDates';
+
+const pages = ['Today', 'Calendar', 'Courses', 'Progress', 'Settings'] as const;
+type Page = typeof pages[number] | 'Import';
+type Dialog = { kind: 'quick' } | { kind: 'event'; entry: CalendarEntry } | { kind: 'workflow'; workflow: Workflow };
+type Message = { text: string; tone: 'busy' | 'error' | 'success' };
+const defaultCourse: CourseSelection = { id: '', section: 'Assessments' };
+
+export default function App() {
+  const client = useQueryClient();
+  const [page, setPage] = useState<Page>('Today');
+  const [calendarDate, setCalendarDate] = useState('');
+  const [course, setCourse] = useState(defaultCourse);
+  const [dialog, setDialog] = useState<Dialog>();
+  const [message, setMessage] = useState<Message>();
+  const writePending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [editorEpoch, setEditorEpoch] = useState(0);
+  const [dirty, setChanged] = useState(false);
+  const draftOwners = useRef<string[]>([]);
+  const [guardError, setGuardError] = useState('');
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const afterSave = useRef<{ owner: string; next: () => void } | null>(null);
+  const term = useRef('');
+  const main = useRef<HTMLElement>(null);
+  const mountedPage = useRef<Page>('Today');
+
+  const context = useQuery({
+    queryKey: ['context'], queryFn: async () => {
+      const value = await services.getStudentContext({});
+      if (draftOwners.current.length && term.current && term.current !== value.semester.id) {
+        throw new Error('The semester changed elsewhere. Finish or discard your draft.');
+      }
+      term.current = value.semester.id;
+      setActiveSemester(value.semester.id);
+      return value;
+    },
+    staleTime: 15000, refetchOnWindowFocus: 'always'
+  });
+  const semesters = useQuery({ queryKey: ['semesters'], queryFn: () => services.listSemesters({}) });
+  const s = context.data;
+  const timer = useStudySession(s);
+
+  useEffect(() => {
+    function guard(event: BeforeUnloadEvent) {
+      if (dirty) { event.preventDefault(); event.returnValue = ''; }
+    }
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
+  useEffect(() => {
+    function quick(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.altKey) {
+        event.preventDefault();
+        if (!dialog && !pending && !writePending.current && s) setDialog({ kind: 'quick' });
+      }
+    }
+    window.addEventListener('keydown', quick);
+    return () => window.removeEventListener('keydown', quick);
+  }, [dialog, pending, s]);
+  useEffect(() => {
+    if (mountedPage.current === page) return;
+    mountedPage.current = page;
+    window.scrollTo(0, 0);
+    main.current?.querySelector('h1')?.focus({ preventScroll: true });
+  }, [page]);
+  useEffect(() => {
+    if (message?.tone !== 'success') return;
+    const timeout = window.setTimeout(() => setMessage(undefined), 4600);
+    return () => clearTimeout(timeout);
+  }, [message]);
+
+  function setDirty(value: boolean, owner = '') {
+    const next = value ? [...new Set([...draftOwners.current, owner])] : draftOwners.current.filter(id => id !== owner);
+    draftOwners.current = next;
+    setChanged(next.length > 0);
+    if (value || afterSave.current?.owner !== owner) return false;
+    const action = afterSave.current.next;
+    afterSave.current = null;
+    if (next.length) setPending(() => action);
+    else { setPending(null); action(); }
+    return true;
+  }
+
+  const save: Save = async (work, success = 'Saved.') => {
+    if (writePending.current) throw new Error('A save is already in progress.');
+    writePending.current = true;
+    setBusy(true);
+    setMessage({ tone: 'busy', text: 'Saving…' });
+    try {
+      await work();
+      await client.invalidateQueries({ queryKey: ['context'] });
+      if (client.getQueryState(['context'])?.status === 'error') {
+        setMessage({ tone: 'error', text: 'Saved. Refresh the workspace to see the update.' });
+      } else {
+        setMessage({ tone: 'success', text: success });
+      }
+    } catch (failure) {
+      const text = failure instanceof Error ? failure.message : 'Could not save. Check your entries and try again.';
+      if (afterSave.current) setGuardError(text);
+      afterSave.current = null;
+      setMessage({ tone: 'error', text: text.replace(/^[A-Z_]+: /, '') });
+      throw failure;
+    } finally {
+      writePending.current = false;
+      setBusy(false);
+    }
+  };
+
+  function navigate(action: () => void) {
+    if (writePending.current) return;
+    setGuardError('');
+    if (draftOwners.current.length) setPending(() => action);
+    else action();
+  }
+  function go(next: Page) {
+    if (page === next && !dialog) return;
+    navigate(() => { setDialog(undefined); setPage(next); });
+  }
+  function closeDialog() {
+    if (writePending.current) return;
+    setDialog(undefined);
+    setMessage(previous => previous?.tone === 'error' ? undefined : previous);
+  }
+  function setWorkflow(workflow: Workflow) { setDialog({ kind: 'workflow', workflow }); }
+  function openWorkflow(workflow: Workflow) { navigate(() => { setMessage(undefined); setWorkflow(workflow); }); }
+  function openCourse(selection: CourseSelection) {
+    navigate(() => { setCourse(selection); setPage('Courses'); setDialog(undefined); });
+  }
+  function addEvent(start: EventStart) { openWorkflow({ view: start.category === 'timeOff' ? 'time-off' : 'commitments', start }); }
+  function selectEntry(entry: CalendarEntry) {
+    navigate(() => { setMessage(undefined); setDialog({ kind: 'event', entry }); });
+  }
+  function openGrade(id?: string) { openWorkflow({ view: 'grades', id }); }
+  function switchSemester(id: string, create?: () => Promise<string>) {
+    navigate(() => {
+      void save(async () => {
+        await client.cancelQueries();
+        const selected = await services.selectSemester({ id: create ? await create() : id });
+        term.current = selected.semester.id;
+        setActiveSemester(selected.semester.id);
+        client.setQueryData(['context'], selected);
+        await client.invalidateQueries({ queryKey: ['semesters'] });
+        setCourse(defaultCourse);
+        setCalendarDate('');
+        setDialog(undefined);
+        setPage('Today');
+      }, 'Semester opened.').catch(() => {});
+    });
+  }
+  const editor: EditorProps | undefined = s && {
+    s, save, dirty: setDirty, isDirty: dirty, openImport: () => go('Import'),
+    refresh: async () => { await context.refetch({ throwOnError: true }); }
+  };
+  const date = calendarDate || s?.today || '';
+  const actions: [string, () => void][] = [
+    ['Report study', () => openWorkflow({ view: 'log' })],
+    ['Daily check-in', () => openWorkflow({ view: 'check-in' })],
+    ['Record a grade', () => openGrade()],
+    ['Add an event', () => addEvent({ date })],
+    ['Add a work shift', () => addEvent({ date, category: 'work' })],
+    ['Book time off', () => addEvent({ date, category: 'timeOff' })],
+    ['Edit study availability', () => go('Settings')],
+    ['Import a syllabus', () => go('Import')],
+    ['Add a course', () => openCourse({ ...defaultCourse, adding: true })],
+    ['Create or update study plan', () => openWorkflow({ view: 'plan' })],
+    ['Review suggested changes', () => openWorkflow({ view: 'review' })]
+  ];
+  const status = message && <div className={'workspace-message message-' + message.tone} role={message.tone === 'error' ? 'alert' : 'status'}>
+    {message.tone === 'busy' && <span className="spinner" aria-hidden="true"/>}{message.text}
+    {message.tone === 'error' && <button className="text-button" onClick={() => setMessage(undefined)}>Dismiss</button>}
+  </div>;
+  const currentProposal = s?.proposals.at(-1);
+  const pendingProposal = currentProposal?.status === 'pending';
+  let dialogContent: ReactNode;
+  let dialogTitle = '';
+  if (s && dialog?.kind === 'quick') {
+    dialogTitle = 'Quick actions';
+    dialogContent = <QuickActions actions={actions}/>;
+  } else if (s && dialog?.kind === 'event') {
+    dialogTitle = dialog.entry.title;
+    dialogContent = <EventDetails entry={dialog.entry} s={s} busy={busy} save={save} close={closeDialog}
+      workflow={openWorkflow} editEvent={addEvent} openCourse={openCourse}/>;
+  } else if (s && dialog?.kind === 'workflow') {
+    const current = dialog.workflow.view === 'review' && (dialog.workflow.id
+      ? s.proposals.find(item => item.id === dialog.workflow.id) : currentProposal);
+    dialogTitle = current && current.status === 'applied' ? 'Calendar update'
+      : dialog.workflow.view === 'commitments' && dialog.workflow.start?.commitmentId ? 'Edit event'
+      : dialog.workflow.view === 'commitments' && dialog.workflow.start?.category === 'work' ? 'Add work shift'
+      : workflowTitles[dialog.workflow.view];
+    dialogContent = <WorkflowContent s={s} busy={busy} save={save} workflow={dialog.workflow} open={setWorkflow}
+      close={closeDialog} finishCheckIn={timer.complete}/>;
+  }
+  return <div className="workspace-shell">
+    <a className="skip-link" href="#workspace-main">Skip to content</a>
+    <div className="workspace-top">
+      <div className="brand-group"><button className="workspace-brand" onClick={() => go('Today')}>Motion<span>.</span></button>
+        {s && <select className="semester-select" aria-label="Semester" disabled={busy} value={s.semester.id} onChange={event => switchSemester(event.target.value)}>
+          {(semesters.data || [s.semester]).map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
+        </select>}
+      </div>
+      <nav className="primary-nav" aria-label="Main navigation">
+        {pages.map(item => <button key={item} aria-current={(item === page || page === 'Import' && item === 'Courses') ? 'page' : undefined}
+          onClick={() => go(item)}>{item}</button>)}
+      </nav>
+      <button className="secondary quick-trigger" aria-keyshortcuts="Control+K Meta+K" disabled={!s || busy} onClick={() => setDialog({ kind: 'quick' })}>Quick actions <kbd aria-hidden="true">Ctrl K</kbd></button>
+    </div>
+    <main id="workspace-main" ref={main} tabIndex={-1}>
+      {!dialog && status && <div className="workspace-toast">{status}</div>}
+      {context.isError && <div className="notice" role="alert">{context.error.message}
+        <button className="text-button" onClick={() => void context.refetch()}>Retry</button></div>}
+      {!s && !context.isError && <p className="loading-workspace" role="status"><span className="spinner" aria-hidden="true"/> Loading workspace…</p>}
+      {s && editor && <div className={'page-content ' + (page === 'Calendar' ? 'wide-page' : '')} key={s.semester.id + ':' + editorEpoch}>
+        {page === 'Today' && <Today s={s} openWorkflow={openWorkflow} selectEntry={selectEntry} goCalendar={() => {
+          setCalendarDate(s.today); go('Calendar');
+        }} addCourse={() => go('Courses')} editAvailability={() => go('Settings')}/>}
+        {page === 'Calendar' && <>
+          {pendingProposal && <div className="calendar-alert"><button className="text-button" onClick={() => openWorkflow({ view: 'review' })}>Review suggested changes</button></div>}
+          <Planner s={s} date={date} setDate={setCalendarDate} addEvent={addEvent} selectEntry={selectEntry}
+            moveStudy={(id, day, minute) => openWorkflow({ view: 'move', id, destination: day + 'T' + clockValue(minute) })}
+            sessionControls={<StudySessionControls session={timer} busy={busy} open={() => openWorkflow({ view: 'check-in' })}/>}/>
+        </>}
+        {page === 'Courses' && <CourseWorkspace {...editor} selection={course} select={openCourse} grade={openGrade}/>}
+        {page === 'Progress' && <Progress s={s} grade={openGrade} report={() => openWorkflow({ view: 'log' })}
+          openCourse={id => openCourse({ id, section: 'Study target' })}/>}
+        {page === 'Settings' && <Settings editor={editor} createSemester={(label, start, end) =>
+          switchSemester('', async () => (await services.createSemester({ label, start, end })).id)}/>}
+        {page === 'Import' && <section className="workspace-page import-page">
+          <div className="page-heading"><h1 tabIndex={-1}>Import syllabus</h1><button className="secondary" onClick={() => go('Courses')}>Back to courses</button></div>
+          <SetupUpload {...editor} onImported={id => openCourse({ id, section: 'Assessments' })}/>
+        </section>}
+      </div>}
+    </main>
+    {dialog && dialogContent && <WorkspaceDialog title={dialogTitle} close={closeDialog}
+      className={dialog.kind === 'quick' ? 'quick-dialog' : dialog.kind === 'workflow' && dialog.workflow.view === 'review' ? 'review-dialog' : ''}>
+      {status}{dialog.kind === 'workflow' ? <div key={dialog.workflow.view + ':' + (dialog.workflow.id || '')}>{dialogContent}</div> : dialogContent}
+    </WorkspaceDialog>}
+    {pending && <WorkspaceDialog title="Save your changes?" className="guard-dialog" close={() => { afterSave.current = null; setPending(null); }}>
+      <p>You have an unfinished draft.</p>
+      {guardError && <p role="alert">{guardError}</p>}
+      <div className="form-actions">
+        <button disabled={busy} onClick={() => {
+          const owner = draftOwners.current[0];
+          const form = document.getElementById(owner);
+          if (!(form instanceof HTMLFormElement)) { setGuardError('Return to the draft to finish saving.'); return; }
+          const submitter = form.querySelector<HTMLButtonElement>('button[data-confirm-import]');
+          if (submitter?.disabled) { setGuardError('Finish the required syllabus details before saving.'); return; }
+          const invalid = form.querySelector<HTMLElement>(':is(input, select, textarea):invalid');
+          if (invalid) {
+            setPending(null);
+            for (let parent = invalid.parentElement; parent && parent !== form; parent = parent.parentElement) {
+              if (parent instanceof HTMLDetailsElement) parent.open = true;
+            }
+            requestAnimationFrame(() => { invalid.focus(); form.reportValidity(); });
+            return;
+          }
+          afterSave.current = { owner, next: pending };
+          if (owner === 'syllabus-draft' && !submitter) setPending(null);
+          form.requestSubmit(submitter || undefined);
+        }}>Save &amp; continue</button>
+        <button className="secondary" disabled={busy} onClick={() => {
+          draftOwners.current = []; setChanged(false); setEditorEpoch(value => value + 1);
+          afterSave.current = null; setPending(null); pending();
+        }}>Discard draft</button>
+        <button className="text-button" disabled={busy} onClick={() => { afterSave.current = null; setPending(null); }}>Stay</button>
+      </div>
+    </WorkspaceDialog>}
+  </div>;
+}
+
+function QuickActions({ actions }: { actions: [string, () => void][] }) {
+  const [query, setQuery] = useState('');
+  const matches = actions.filter(([label]) => query.trim().toLowerCase().split(/ +/).every(word => label.toLowerCase().includes(word)));
+  return <form onSubmit={event => { event.preventDefault(); matches[0]?.[1](); }}>
+    <label className="sr-only" htmlFor="action-search">Search actions</label>
+    <input id="action-search" type="search" placeholder="Search actions" autoFocus value={query} onChange={event => setQuery(event.target.value)}/>
+    <ul className="quick-results">{matches.map(([label, action]) => <li key={label}><button type="button" className="text-button" onClick={action}>{label}<span aria-hidden="true">›</span></button></li>)}</ul>
+    {!matches.length && <p role="status">No matching actions.</p>}
+  </form>;
 }

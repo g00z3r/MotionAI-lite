@@ -15,10 +15,11 @@ const require=createRequire(import.meta.url);
 const Zip=require('adm-zip') as new()=>{addFile(name:string,data:Buffer):void;toBuffer():Buffer};
 const paragraph=(text:string,style?:string)=>`<w:p>${style?`<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`:''}<w:r><w:t>${text.replaceAll('&','&amp;')}</w:t></w:r></w:p>`;
 const table=(rows:string[][])=>'<w:tbl>'+rows.map(row=>'<w:tr>'+row.map(cell=>'<w:tc>'+paragraph(cell)+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>';
-const docx=(body:string)=>{
+const docx=(body:string,numbering?:string)=>{
   const zip=new Zip();
   zip.addFile('[Content_Types].xml',Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'));
   zip.addFile('word/document.xml',Buffer.from(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`));
+  if(numbering)zip.addFile('word/numbering.xml',Buffer.from(`<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${numbering}</w:numbering>`));
   return zip.toBuffer().toString('base64');
 };
 const asText=(content:string)=>Buffer.from(content,'utf8').toString('base64');
@@ -90,6 +91,8 @@ test('DOCX shares semantic review, persists weighted and unweighted group leaves
   assert.ok(rpt.passages[0].locator);
   const reopened=await openStore(path);
   const state=reopened.read();
+  assert.equal(state.sessions.length,0);
+  assert.equal(state.proposals.length,0);
   assert.equal(state.courses[0].name,'Applied Biology, reviewed');
   assert.equal(state.documents.length,1);
   assert.equal(state.assessments.length,2);
@@ -104,6 +107,10 @@ test('DOCX shares semantic review, persists weighted and unweighted group leaves
   assert.ok(!academicOccurrences(state,'2026-11-24','2026-11-24').some(a=>!a.optional));
   assert.ok(timedBlocks(state,'2026-10-20').some(block=>block.kind==='Lecture'));
   const plannerApi=createServices(reopened);
+  const calendar=await plannerApi.getSchedule({start:'2026-10-13',end:'2026-12-03'});
+  assert.deepEqual(calendar.deadlines?.filter(row=>row.weightPercent===null).map(row=>row.dueDate),['2026-11-12','2026-12-03']);
+  assert.ok(calendar.activities?.some(row=>row.kind==='lecture'&&row.date==='2026-10-27'));
+  assert.ok(!calendar.activities?.some(row=>row.kind==='lecture'&&['2026-10-13','2026-11-24'].includes(row.date)));
   await plannerApi.recordGrade({assessmentId:state.assessments[0].id,gradePercent:60});
   await plannerApi.recordGrade({assessmentId:state.assessments[1].id,gradePercent:100});
   assert.equal(reopened.read().courses[0].currentGrade,80);
@@ -124,6 +131,39 @@ test('DOCX shares semantic review, persists weighted and unweighted group leaves
   await plannerApi.saveAssessmentGroup({id:group.id,courseId:saved.courseId,title:group.title,weightPercent:30,componentIds:[state.assessments[1].id],mergeFromId:split.id});
   assert.ok(reopened.read().assessments.every(row=>row.groupId===group.id));
   assert.deepEqual(reopened.read().assessments.map(row=>row.gradePercent),[60,100]);
+}));
+
+test('DOCX preview keeps document structure and source locators while course contacts exclude policy addresses',()=>workspace(async (_store,api)=>{
+  const filename='MATH 2FM3.docx';
+  const pdfBase64=docx([
+    paragraph('MATH 2FM3 – Introduction to Mathematical Finance','Heading1'),
+    '<w:p><w:r><w:t xml:space="preserve"> Instructor: Traian Pirvu</w:t><w:tab/><w:t>| E-mail: pirvu@example.edu</w:t><w:tab/><w:t>| Office: HH 413</w:t></w:r></w:p>',
+    paragraph('Teaching Assistant: Jules Wu'),
+    paragraph('Unassigned addresses: first@example.edu and second@example.edu'),
+    table([['Assessment','Weight','Due date'],['Assignment 1','','November 10']]),
+    '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="9"/></w:numPr></w:pPr><w:r><w:rPr><w:b/><w:i/><w:u w:val="single"/></w:rPr><w:t>Read &lt;script&gt; as text.</w:t></w:r><w:r><w:br/><w:t>Review the rubric.</w:t></w:r></w:p>',
+    paragraph('Academic Accommodation of Students with Disabilities','Heading2'),
+    paragraph('Student Accessibility Services can arrange accommodations.'),
+    paragraph('sas@example.edu'),
+  ].join(''),'<w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="9"><w:abstractNumId w:val="4"/></w:num>');
+  const result=await api.importSyllabus({filename,pdfBase64,useSemesterYear:true});
+  const people=result.draft!.details!.people!;
+  assert.deepEqual(people.map(({name,email})=>[name,email]),[
+    ['Traian Pirvu','pirvu@example.edu'],['Jules Wu',undefined],[undefined,'first@example.edu'],[undefined,'second@example.edu'],
+  ]);
+  assert.equal(people[0].office,'HH 413');
+  assert.equal(people[0].evidence?.[0].locator,'Paragraph 2');
+  assert.match(result.text,/sas@example\.edu/);
+  const blocks=result.docxPreview!;
+  const first=blocks[0];
+  assert.ok(first.kind==='paragraph'&&first.paragraph.heading===1);
+  const assessmentTable=blocks.find(block=>block.kind==='table')!;
+  assert.equal(assessmentTable.rows[1].locator,'Table 1, row 2');
+  assert.equal(assessmentTable.rows[1].cells[0].paragraphs[0].runs[0].text,'Assignment 1');
+  assert.ok(result.draft?.assessments.find(row=>row.title==='Assignment 1')?.evidence?.some(row=>row.locator===assessmentTable.rows[1].locator));
+  const list=blocks.flatMap(block=>block.kind==='paragraph'&&block.paragraph.list?[block.paragraph]:[])[0];
+  assert.deepEqual(list.list,{id:'9',level:0,ordered:true,start:3});
+  assert.deepEqual(list.runs,[{text:'Read <script> as text.',bold:true,italic:true,underline:true},{text:'\nReview the rubric.'}]);
 }));
 
 test('flexible recurrence remains unknown without frequency evidence; unsafe or unsupported document bodies fail read-only',()=>workspace(async (store,api)=>{

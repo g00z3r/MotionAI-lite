@@ -1,122 +1,163 @@
 import { useState, type FormEvent } from 'react';
-import type { Commitment, EventCategory, ScheduleChangeProposal, StudentContext } from '../../../shared/types';
-import { instant, localParts } from '../../../shared/calendarTime';
-import { eventLabels } from '../../../shared/academicCalendar';
+import type { Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudySession } from '../../../shared/types';
+import { localParts } from '../../../shared/calendarTime';
+import { calendarDay, eventLabels } from '../../../shared/academicCalendar';
 import { services } from '../../api';
+import type { Save } from './CommandCentre';
+import type { EventStart } from './Planner';
 import { localTime, ProposalReview } from './ProposalReview';
+import { clockValue, dateInput, monthDay, timestamp } from './workspaceDates';
 
-type Save = (work: () => Promise<unknown>) => Promise<void>;
-
-function timestamp(value: string, timezone: string) {
-  const [date, clock] = value.split('T');
-  const [hour, minute] = clock.split(':').map(Number);
-  return new Date(instant(date, hour * 60 + minute, timezone)).toISOString();
+function localInput(date: string, minute: number) {
+  return minute < 1440 ? date + 'T' + clockValue(minute) : calendarDay(date, 1) + 'T00:00';
 }
 
-function dateInput(value: string, timezone: string) {
-  const { date, minutes } = localParts(Date.parse(value), timezone);
-  return date + 'T' + String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
-}
-
-function nextDate(date: string) {
-  const day = new Date(date + 'T12:00Z');
-  day.setUTCDate(day.getUTCDate() + 1);
-  return day.toISOString().slice(0, 10);
-}
-
-export function CommitmentActions({ s, save, busy, timeOff, review, preferredDate, initialCategory, repeatInitially }: {
-  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; preferredDate?:string;initialCategory?:EventCategory;repeatInitially?:boolean;
+export function CommitmentActions({ s, save, busy, timeOff, review, start }: {
+  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; start?: EventStart;
 }) {
-  const [selected, setSelected] = useState<Commitment>();
-  const [wholeDays, setWholeDays] = useState(timeOff);
-  const [category,setCategory]=useState<EventCategory>(initialCategory||'personal');
-  const [recurring,setRecurring]=useState(!!repeatInitially);
+  const [selected, setSelected] = useState(s.commitments.find(item => item.id === start?.commitmentId));
+  const zone = s.profile.timezone;
+  const min = s.today > s.semester.start ? s.today : s.semester.start;
+  const commitments = s.commitments.filter(item => (item.category === 'timeOff') === timeOff)
+    .slice().sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  function edit(item?: Commitment) { setSelected(item); }
+  function remove(id: string) {
+    void save(() => services.previewCommitmentChange({ kind: 'remove', id }), 'Removal ready to review.').then(review).catch(() => {});
+  }
+  return <div className="workflow">
+    {min <= s.semester.end && <CommitmentForm key={selected?.id || 'new'} s={s} save={save} busy={busy}
+      timeOff={timeOff} review={review} start={start} selected={selected}/>}
+    {min > s.semester.end && <p>This semester has ended.</p>}
+    {selected ? <div className="form-actions">
+      <button className="text-button danger" disabled={busy} onClick={() => remove(selected.id)}>Review removal</button>
+      {!start?.commitmentId && <button className="text-button" disabled={busy} onClick={() => edit()}>Add another event</button>}
+    </div> : commitments.length > 0 && <details className="existing-events">
+      <summary>{timeOff ? 'Booked time off' : 'Edit an existing event'}</summary>
+      {commitments.map(item => <div className="session" key={item.id}>
+        <div><strong>{item.title}</strong><p>{eventLabels[item.category || 'personal']} · {item.allDay
+          ? monthDay(localParts(Date.parse(item.start), zone).date) + ' · All day'
+          : localTime(item.start, zone)}{item.seriesId && ' · Repeats'}</p></div>
+        {localParts(Date.parse(item.start), zone).date >= min && <button className="secondary" disabled={busy} onClick={() => edit(item)}>Edit</button>}
+      </div>)}
+    </details>}
+  </div>;
+}
+
+function CommitmentForm({ s, save, busy, timeOff, review, start, selected }: {
+  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; start?: EventStart; selected?: Commitment;
+}) {
+  const [wholeDays, setWholeDays] = useState(selected?.allDay ?? timeOff);
+  const [category, setCategory] = useState<EventCategory>(selected?.category || start?.category || 'personal');
+  const [recurring, setRecurring] = useState(!!start?.repeat);
   const [workAhead, setWorkAhead] = useState(false);
   const zone = s.profile.timezone;
-  const movable = s.sessions.filter(item => item.date >= s.today && item.status === 'planned');
-  const commitments = s.commitments.filter(item=>item.category==='timeOff'?timeOff:!timeOff).slice().sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const min = s.today > s.semester.start ? s.today : s.semester.start;
-  const initialDate=preferredDate&&preferredDate>=min&&preferredDate<=s.semester.end?preferredDate:min;
-  const build = (form: FormData) => {
-    const start = String(form.get('start')), end = String(form.get('end'));
-    const datesOnly = wholeDays;
-    const values = {
-      title: String(form.get('title')),
-      category:timeOff?'timeOff' as const:category,allDay:datesOnly,
-      start: timestamp(datesOnly ? start + 'T00:00' : start, zone),
-      end: timestamp(datesOnly ? nextDate(end) + 'T00:00' : end, zone)
-    };
-    if (selected) return { kind: 'edit' as const, id: selected.id, ...values };
-    return {
-      kind: 'add' as const, timeOff, ...values,
-      ...(!timeOff&&recurring?{recurrence:{until:String(form.get('until')),intervalWeeks:Number(form.get('interval'))}}:{}),
-      ...(timeOff && workAhead ? { workAhead: {
-        sessionId: String(form.get('ahead-session')), start: timestamp(String(form.get('ahead-start')), zone)
-      } } : {})
-    };
-  };
+  const initialDate = start?.date && start.date >= min && start.date <= s.semester.end ? start.date : min;
+  const initialMinute = start?.minute ?? 17 * 60;
+  const initialStart = selected ? dateInput(selected.start, zone) : localInput(initialDate, initialMinute);
+  const initialEnd = selected && start?.commitmentId === selected.id && start.endMinute !== undefined
+    ? localInput(initialDate, start.endMinute) : selected ? dateInput(selected.end, zone) : localInput(initialDate, initialMinute + 60);
+  const [from, setFrom] = useState(initialStart);
+  const [until, setUntil] = useState(initialEnd);
+  const [firstDay, setFirstDay] = useState(initialStart.slice(0, 10));
+  const [lastDay, setLastDay] = useState(selected ? localParts(Date.parse(selected.end) - 1, zone).date : initialDate);
+  const movable = timeOff ? s.sessions.filter(item => item.date >= s.today && item.status === 'planned') : [];
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      await save(() => services.previewCommitmentChange(build(form)));
+      await save(() => {
+        const values = {
+          title: String(form.get('title')),
+          start: selected && !selected.allDay && !wholeDays && from === initialStart
+            ? selected.start : timestamp(wholeDays ? firstDay + 'T00:00' : from, zone),
+          end: selected && !selected.allDay && !wholeDays && until === dateInput(selected.end, zone)
+            ? selected.end : timestamp(wholeDays ? calendarDay(lastDay, 1) + 'T00:00' : until, zone),
+          category: timeOff ? 'timeOff' as const : category,
+          allDay: wholeDays
+        };
+        if (Date.parse(values.end) <= Date.parse(values.start)) throw new Error('Choose an end time after the start time.');
+        if (selected) return services.previewCommitmentChange({ kind: 'edit', id: selected.id, ...values });
+        return services.previewCommitmentChange({ kind: 'add', timeOff, ...values,
+          ...(!timeOff && recurring ? { recurrence: { until: String(form.get('until')), intervalWeeks: Number(form.get('interval')) } } : {}),
+          ...(timeOff && workAhead ? { workAhead: {
+            sessionId: String(form.get('ahead-session')), start: timestamp(String(form.get('ahead-start')), zone)
+          } } : {})
+        });
+      }, 'Changes ready to review.');
       review();
     } catch {}
   }
-  async function remove(id: string) {
-    try {
-      await save(() => services.previewCommitmentChange({ kind: 'remove', id }));
-      review();
-    } catch {}
-  }
-  return <section className="card workflow">
-    <h3>{timeOff ? 'Book time off' : 'Add an event'}</h3>
-    {timeOff && <p>Choose a period to protect from study. Existing classes, assessments and commitments stay in place. The preview shows what can move and how much study time remains unplaced.</p>}
-    <form key={selected?.id||'new'} onSubmit={submit}>
-      <label>{timeOff ? 'Label' : 'Commitment name'}<input name="title" required maxLength={200} defaultValue={selected?.title || (timeOff ? 'Time off' : '')}/></label>
-      {!timeOff&&<label>Event category<select value={category} onChange={e=>setCategory(e.target.value as EventCategory)}><option value="personal">Personal commitment</option><option value="work">Work shift</option><option value="appointment">Appointment</option></select></label>}
-      <label><input type="checkbox" checked={wholeDays} onChange={e => setWholeDays(e.target.checked)}/> All day</label>
-      <div className="form-grid">
-        {wholeDays ? <>
-          <label>First day<input name="start" type="date" required min={min} max={s.semester.end} defaultValue={selected?localParts(Date.parse(selected.start),zone).date:initialDate}/></label>
-          <label>Last day, inclusive<input name="end" type="date" required min={min} max={s.semester.end} defaultValue={selected?localParts(Date.parse(selected.end)-1,zone).date:initialDate}/></label>
-        </> : <>
-          <label>Start<input name="start" type="datetime-local" required min={min + 'T00:00'} defaultValue={selected ? dateInput(selected.start, zone) : initialDate + 'T17:00'}/></label>
-          <label>End<input name="end" type="datetime-local" required defaultValue={selected ? dateInput(selected.end, zone) : initialDate + 'T18:00'}/></label>
-        </>}
-      </div>
-      {!timeOff&&!selected&&<><label><input type="checkbox" checked={recurring} onChange={e=>setRecurring(e.target.checked)}/> Repeat weekly</label>
-        {recurring&&<div className="form-grid"><label>Every (weeks)<input name="interval" type="number" min={1} max={16} defaultValue={1} required/></label>
-        <label>Repeat through<input name="until" type="date" min={min} max={s.semester.end} defaultValue={s.semester.end} required/></label></div>}</>}
-      {timeOff && movable.length > 0 && <>
-        <label>Outstanding study<select value={workAhead ? 'ahead' : 'rebalance'} onChange={event => setWorkAhead(event.target.value === 'ahead')}>
-          <option value="rebalance">Rebalance around time off</option>
-          <option value="ahead">Move one affected session earlier, then rebalance</option>
-        </select></label>
-        {workAhead && <div className="form-grid">
-          <label>Affected session<select name="ahead-session" required defaultValue=""><option value="">Choose a session</option>
-            {movable.map(item => <option key={item.id} value={item.id}>
-              {item.date} · {s.courses.find(c => c.id === item.courseId)?.code} {item.title} · {item.durationMinutes} min
-            </option>)}
-          </select></label>
-          <label>Earlier start<input name="ahead-start" type="datetime-local" required min={min + 'T00:00'}/></label>
-        </div>}
+  return <form onSubmit={submit}>
+    {timeOff && !selected && <p>Time off blocks study. Your classes and deadlines stay where they are.</p>}
+    {selected?.seriesId && <p><strong>Repeat scope</strong> · This event on {monthDay(initialStart.slice(0, 10))} only</p>}
+    <label>{timeOff ? 'Label' : 'Event name'}<input name="title" required maxLength={200} defaultValue={selected?.title || (timeOff ? 'Time off' : '')}/></label>
+    {!timeOff && <label>Type<select value={category} onChange={event => setCategory(event.target.value as EventCategory)}>
+      <option value="personal">Personal event</option><option value="work">Work shift</option><option value="appointment">Appointment</option>
+    </select></label>}
+    <label><input type="checkbox" checked={wholeDays} onChange={event => setWholeDays(event.target.checked)}/> All day</label>
+    <div className="form-grid">
+      {wholeDays ? <>
+        <label>First day<input name="start" type="date" required min={min} max={s.semester.end} value={firstDay} onChange={event => {
+          const value = event.target.value;
+          setFirstDay(value);
+          if (value > lastDay) setLastDay(value);
+        }}/></label>
+        <label>Last day<input name="end" type="date" required min={firstDay || min} max={s.semester.end} value={lastDay} onChange={event => setLastDay(event.target.value)}/></label>
+      </> : <>
+        <label>Starts<input name="start" type="datetime-local" required min={min + 'T00:00'} max={s.semester.end + 'T23:59'} value={from} onChange={event => {
+          const value = event.target.value;
+          setFrom(value);
+          if (value && value >= until) {
+            const hour = Number(value.slice(11, 13)), minute = Number(value.slice(14, 16));
+            setUntil(localInput(value.slice(0, 10), (hour + 1) * 60 + minute));
+          }
+        }}/></label>
+        <label>Ends<input name="end" type="datetime-local" required max={calendarDay(s.semester.end, 1) + 'T00:00'} value={until}
+          onChange={event => setUntil(event.target.value)}/></label>
       </>}
-      <p className="muted">Times use {zone}.</p>
-      <button disabled={busy}>{selected ? 'Preview edit' : 'Preview changes'}</button>
-      {selected && <button type="button" className="secondary" onClick={() => setSelected(undefined)}>Cancel edit</button>}
-    </form>
-    {<>
-      <h3>{timeOff?'Booked time off':'Scheduled events'}</h3>
-      {commitments.map(item => <div className="session" key={item.id}>
-        <div><strong>{item.title}</strong><p>{eventLabels[item.category||'personal']} · {item.allDay?localParts(Date.parse(item.start),zone).date+' · All day':localTime(item.start, zone)+' to '+localTime(item.end, zone)}{item.seriesId?' · Repeating event':''}</p></div>
-        {localParts(Date.parse(item.start), zone).date >= s.today && <>
-          <button className="text-button" disabled={busy} onClick={() => {setSelected(item);setWholeDays(!!item.allDay);setCategory(item.category||'personal');}}>Edit</button>
-          <button className="text-button" disabled={busy} onClick={() => void remove(item.id)}>Review removal</button>
-        </>}
-      </div>)}
+    </div>
+    {!timeOff && !selected && <><label><input type="checkbox" checked={recurring} onChange={event => setRecurring(event.target.checked)}/> Repeat weekly</label>
+      {recurring && <div className="form-grid"><label>Weeks between events<input name="interval" type="number" min={1} max={16} defaultValue={1} required/></label>
+        <label>Repeat through<input name="until" type="date" min={(wholeDays ? firstDay : from.slice(0, 10)) || min} max={s.semester.end} defaultValue={s.semester.end} required/></label></div>}
     </>}
-  </section>;
+    {timeOff && !selected && movable.length > 0 && <details><summary>Work ahead before time off</summary>
+      <label><input type="checkbox" checked={workAhead} onChange={event => setWorkAhead(event.target.checked)}/> Move one affected session earlier</label>
+      {workAhead && <div className="form-grid">
+        <label>Affected session<select name="ahead-session" required defaultValue=""><option value="">Choose a session</option>
+          {movable.map(item => <option key={item.id} value={item.id}>{monthDay(item.date)} · {s.courses.find(c => c.id === item.courseId)?.code} {item.title}</option>)}
+        </select></label>
+        <label>Earlier start<input name="ahead-start" type="datetime-local" required min={min + 'T00:00'}/></label>
+      </div>}
+    </details>}
+    <div className="form-actions"><button disabled={busy}>{busy ? 'Checking calendar…' : 'Review changes'}</button>
+      {!wholeDays && <small>{zone}</small>}</div>
+  </form>;
+}
+
+const moveInput = (s: StudentContext, session: StudySession, destination: string) => {
+  const start = timestamp(destination, s.profile.timezone);
+  const end = new Date(Date.parse(start) + session.durationMinutes * 60_000).toISOString();
+  return { reason: 'Move ' + session.title, intent: { moves: [{ sessionId: session.id, start, end }] } };
+};
+
+export function MoveStudyForm({ s, save, busy, review, id, destination }: {
+  s: StudentContext; save: Save; busy: boolean; review: () => void; id: string; destination?: string;
+}) {
+  const session = s.sessions.find(item => item.id === id && item.status === 'planned' && item.date >= s.today);
+  if (!session) return <p>This session can no longer be moved.</p>;
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const input = String(new FormData(event.currentTarget).get('destination'));
+    void save(() => services.previewScheduleChanges(moveInput(s, session, input)), 'Move ready to review.').then(review).catch(() => {});
+  }}>
+    <div className="form-context"><strong>{s.courses.find(course => course.id === session.courseId)?.code} · {session.title}</strong>
+      <p>{session.mode === 'timed' ? localTime(session.start, s.profile.timezone) : monthDay(session.date) + ' · Flexible'} · {session.durationMinutes} min</p></div>
+    <label>New start<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
+      defaultValue={destination || (session.mode === 'timed' ? dateInput(session.start, s.profile.timezone) : '')}/></label>
+    <button disabled={busy}>{busy ? 'Checking calendar…' : 'Review move'}</button>
+  </form>;
 }
 
 export function PlanActions({ s, save, busy, review }: { s: StudentContext; save: Save; busy: boolean; review: () => void }) {
@@ -126,96 +167,86 @@ export function PlanActions({ s, save, busy, review }: { s: StudentContext; save
   const occupied = busy || simulating;
   async function request(input: Parameters<typeof services.previewScheduleChanges>[0], simulate: boolean) {
     setSimulation(undefined);
+    setError('');
     if (simulate) {
       setSimulating(true);
       try { setSimulation(await services.simulateScheduleChanges(input)); }
       finally { setSimulating(false); }
       return;
     }
-    await save(() => services.previewScheduleChanges(input));
+    await save(() => services.previewScheduleChanges(input), 'Study plan ready to review.');
     review();
   }
   const sessions = s.sessions.filter(session => session.status === 'planned' && session.date >= s.today)
     .sort((a, b) => a.date.localeCompare(b.date));
-  async function replan(reason: string) {
+  async function replan(catchUp = false) {
     try {
-      await request({ reason }, false);
+      if (!s.sessions.length && !catchUp) {
+        await save(() => services.generateSemesterPlan({ start: s.semester.start, end: s.semester.end }), 'Study plan ready to review.');
+        review();
+      } else {
+        await request({ reason: catchUp ? 'Find time for outstanding study' : 'Update study plan after changes to goals, deadlines or availability' }, false);
+      }
     } catch {}
   }
-  return <>
-    <section className="card workflow">
-      <h3>Study plan</h3>
-      <div className="command-actions">
-        <button disabled={occupied || !s.courses.length} onClick={() => void replan('Recalculate future study using goals, deadlines and available time')}>Preview refreshed plan</button>
-        <button disabled={occupied || !s.logs.length} onClick={() => void replan('Recalculate catch-up using reported study and remaining capacity')}>Preview catch-up</button>
-      </div>
+  return <div className="workflow">
+    <div className="form-actions">
+      <button disabled={occupied || !s.courses.length} onClick={() => void replan()}>{s.sessions.length ? 'Preview updated plan' : 'Create study plan'}</button>
+      <button className="secondary" disabled={occupied || !s.logs.length} onClick={() => void replan(true)}>Preview catch-up</button>
+    </div>
+    <details><summary>Move a session or work ahead</summary>
       <form onSubmit={async event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const session = sessions.find(item => item.id === form.get('session'));
         if (!session) return;
-        const raw = String(form.get('destination'));
         const simulate = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'simulate';
-        setError('');
-        try {
-          const start = timestamp(raw, s.profile.timezone);
-          const end = new Date(Date.parse(start) + session.durationMinutes * 60_000).toISOString();
-          const input = { reason: 'Move ' + session.title + ' into a specific study slot',
-              intent: { moves: [{ sessionId: session.id, start, end }] } };
-          await request(input, simulate);
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure));
-        }
+        try { await request(moveInput(s, session, String(form.get('destination'))), simulate); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
       }}>
-        <h4>Move a session or work ahead</h4>
-        <p>Choose a planned session and a new time. Reporting extra minutes on completed study also credits future demand through the planner.</p>
         <div className="form-grid">
           <label>Session<select name="session" required defaultValue=""><option value="">Choose a session</option>
-            {sessions.map(item => <option key={item.id} value={item.id}>{item.date} · {s.courses.find(c => c.id === item.courseId)?.code} {item.title} · {item.durationMinutes} min</option>)}
+            {sessions.map(item => <option key={item.id} value={item.id}>{monthDay(item.date)} · {s.courses.find(c => c.id === item.courseId)?.code} {item.title} · {item.durationMinutes} min</option>)}
           </select></label>
-          <label>New time<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}/></label>
+          <label>New start<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}/></label>
         </div>
-        <div className="command-actions">
-          <button value="preview" disabled={occupied || !sessions.length}>Preview move</button>
+        <div className="form-actions">
+          <button disabled={occupied || !sessions.length}>Review move</button>
           <button value="simulate" className="secondary" disabled={occupied || !sessions.length}>Run what-if</button>
         </div>
       </form>
+    </details>
+    <details><summary>Postpone study</summary>
       <form onSubmit={async event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        const courseId = String(form.get('course'));
+        const course = s.courses.find(item => item.id === form.get('course'));
         const date = String(form.get('resume'));
         const dates = [];
-        for (let day = s.today; day < date && dates.length < 100; day = nextDate(day)) dates.push(day);
-        setError('');
-        if (!dates.length || nextDate(dates.at(-1)!) !== date) {
+        for (let day = s.today; day < date && dates.length < 100; day = calendarDay(day, 1)) dates.push(day);
+        if (!dates.length || calendarDay(dates.at(-1)!, 1) !== date) {
           setError('Choose a date within the next 100 days.');
           return;
         }
-        const course = s.courses.find(item => item.id === courseId);
-        const intent = course ? { excludeCourseDates: dates.map(day => ({ courseId, date: day })) } : { excludeDates: dates };
-        const reason = 'Resume ' + (course?.code || 'all') + ' study on ' + date + ' as capacity permits';
-        try {
-          await request({ reason, intent }, (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'simulate');
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure));
-        }
+        const intent = course ? { excludeCourseDates: dates.map(day => ({ courseId: course.id, date: day })) } : { excludeDates: dates };
+        try { await request({ reason: 'Resume ' + (course?.code || 'all') + ' study on ' + monthDay(date), intent },
+          (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'simulate'); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
       }}>
-        <h4>Postpone study</h4>
         <div className="form-grid">
-          <label>Study to postpone<select name="course"><option value="">All courses</option>
+          <label>Course<select name="course"><option value="">All courses</option>
             {s.courses.map(course => <option key={course.id} value={course.id}>{course.code}</option>)}
           </select></label>
-          <label>Resume on<input name="resume" type="date" required min={nextDate(s.today)} max={s.semester.end}/></label>
+          <label>Resume on<input name="resume" type="date" required min={calendarDay(s.today, 1)} max={s.semester.end}/></label>
         </div>
-        <div className="command-actions">
-          <button value="preview" disabled={occupied || !s.courses.length || s.today >= s.semester.end}>Preview postponement</button>
-          <button value="simulate" className="secondary" disabled={occupied || !s.courses.length || s.today >= s.semester.end}>Simulate postponement</button>
+        <div className="form-actions">
+          <button disabled={occupied || !s.courses.length || s.today >= s.semester.end}>Review postponement</button>
+          <button value="simulate" className="secondary" disabled={occupied || !s.courses.length || s.today >= s.semester.end}>Run what-if</button>
         </div>
       </form>
-      {simulating && <p role="status">Calculating what-if plan…</p>}
-      {error && <p role="alert">{error}</p>}
-    </section>
+    </details>
+    {simulating && <p role="status">Calculating what-if plan…</p>}
+    {error && <p role="alert">{error}</p>}
     {simulation && <ProposalReview proposal={simulation} s={s} busy={busy}/>}
-  </>;
+  </div>;
 }

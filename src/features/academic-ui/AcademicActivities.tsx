@@ -5,16 +5,96 @@ import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusRev
 import { services } from '../../api';
 import type { EditorProps } from './Editors';
 import { ActivityFields, Evidence } from './SyllabusReview';
-export function AcademicActivities({s,save,dirty:markDirty}:EditorProps){
- const dirty=(value:boolean)=>markDirty(value,'activity-draft');
- const [edit,setEdit]=useState<DraftActivity|null>(null),[courseId,setCourseId]=useState(s.courses[0]?.id||''),[id,setId]=useState(''),[scope,setScope]=useState<'one'|'future'|'all'>('future'),[date,setDate]=useState(s.today),[notice,setNotice]=useState('');
- const next=academicOccurrences(s,s.today,calendarDay(s.today,13)).filter(o=>o.optional&&['officeHours','review','help'].includes(o.kind));
- return <section className="card"><div className="section-heading"><h2>Academic activities & opportunities</h2><button disabled={!s.courses.length} onClick={()=>{setId('');setCourseId(s.courses.some(c=>c.id===courseId)?courseId:s.courses[0].id);setEdit({kind:'lecture',title:'New lecture',optional:false,confirmed:false,schedule:{startDate:s.today,endDate:s.semester.end,weekdays:[],startTime:'',endTime:''}});}}>+ Activity</button></div><p className="quiet">If your syllabus omits class times, add them here from your confirmed timetable.</p>
- {notice&&<p role="status">{notice}</p>}
- {edit&&<form id="activity-draft" className="edit-form" onSubmit={async e=>{e.preventDefault();try{await save(()=>id&&edit.kind!=='assessment'?services.editAcademicActivity({id,date,scope,patch:{title:edit.title,schedule:edit.schedule,location:edit.location,optional:edit.optional,confirmed:edit.confirmed,section:edit.section,person:edit.person,contactId:edit.contactId,appointmentOnly:edit.appointmentOnly,dueDate:edit.dueDate,weightPercent:edit.weightPercent,aggregate:edit.aggregate,submission:edit.submission}}):services.saveAcademicActivity({activity:{...edit,id:id||undefined,courseId} as Omit<AcademicActivity,'id'>}));setEdit(null);dirty(false);}catch(e){setNotice(e instanceof Error?e.message:'Could not save activity.');}}}>
- <label>Course<select disabled={!!id} value={courseId} onChange={e=>setCourseId(e.target.value)}>{s.courses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><ActivityFields lockKind={!!id} value={edit} onChange={v=>{setEdit(v);dirty(true);}}/>{edit.kind==='officeHours'&&<label>Course contact<select value={edit.contactId||''} onChange={e=>{const person=s.courses.find(c=>c.id===courseId)?.details?.people?.find(p=>p.id===e.target.value);setEdit({...edit,contactId:person?.id??null,person:person?.name??''});dirty(true);}}><option value="">Unresolved</option>{s.courses.find(course=>course.id===courseId)?.details?.people?.filter(person=>person.name||person.email).map(person=><option key={person.id} value={person.id}>{person.name||person.email}</option>)}</select></label>}{id&&<><label>Edit scope<select value={scope} onChange={e=>setScope(e.target.value as typeof scope)}><option value="one">One occurrence</option><option value="future">This and future occurrences</option><option value="all">Entire remaining series (past stays preserved)</option></select></label><label>Occurrence / effective date<input required type="date" min={s.today} max={s.semester.end} value={date} onChange={e=>{setDate(e.target.value);const original=s.academicActivities?.find(a=>a.id===id);if(original)setEdit(activityAt(original,e.target.value));}}/></label></>}<button>Save academic activity</button>{id&&edit.kind!=='assessment'&&<button type="button" className="secondary" onClick={()=>void save(()=>services.editAcademicActivity({id,date,scope,patch:{cancelled:true}})).then(()=>{setEdit(null);dirty(false);}).catch(e=>setNotice(e.message))}>Cancel selected occurrence(s)</button>}<button type="button" className="secondary" onClick={()=>{setEdit(null);dirty(false);}}>Close</button></form>}
- {(s.academicActivities||[]).filter(a=>a.kind!=='assessment'||!a.aggregate&&!assessmentGroupId(a,assessmentGroups(s,a.courseId))).map(a=>{const current=activityAt(a,s.today);return <article className="session" key={a.id}><div><strong>{s.courses.find(c=>c.id===a.courseId)?.code} · {current.title}</strong><p>{activityLabels[a.kind]} · {current.optional?'Optional':current.confirmed?'Protected class':'Unconfirmed'}{current.schedule?` · days ${current.schedule.weekdays.join(', ')} · ${current.schedule.startTime}–${current.schedule.endTime}`:' · Schedule unknown'}{current.location?` · ${current.location}`:''}{current.person?` · ${current.person}`:''}{a.kind==='assessment'?` · ${a.dueDate||'Date unannounced'} · ${a.weightPercent??'Unknown'}%${a.aggregate?' category total':''}`:''}</p><Evidence evidence={a.evidence}/></div>{<button onClick={()=>{setId(a.id);setCourseId(a.courseId);setDate(s.today);setEdit(current);dirty(true);}}>Edit</button>}</article>;})}
- <h3>Available help in the next two weeks</h3><p className="quiet">Opportunities do not reserve time. Attendance checks availability and protects commitments. Planned study may need an approved adjustment.</p>
- {!next.length&&<p>No scheduled opportunities found. Appointment-only or incomplete office hours remain listed above.</p>}{next.map(o=><article className="session" key={o.id}><div><strong>{o.title}</strong><p>{o.date} · {new Date(o.start).toLocaleTimeString([], {timeZone:s.profile.timezone,hour:'2-digit',minute:'2-digit'})} · {o.location||'Location unknown'}</p></div><button onClick={()=>void save(()=>services.attendAcademicOpportunity({activityId:o.activityId,date:o.date})).catch(e=>setNotice(e.message))}>Attend this session</button></article>)}
- </section>;
+import { localTime } from './ProposalReview';
+import { monthDay } from './workspaceDates';
+import { classWeekdays } from './RecurrenceFields';
+
+export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false }: EditorProps & {
+  forCourse: string; assessments?: boolean;
+}) {
+  const dirty = (value: boolean) => markDirty(value, 'activity-draft');
+  const [edit, setEdit] = useState<DraftActivity | null>(null);
+  const [id, setId] = useState('');
+  const [scope, setScope] = useState<'one' | 'future' | 'all'>('future');
+  const [date, setDate] = useState(s.today);
+  const [notice, setNotice] = useState('');
+  const course = s.courses.find(item => item.id === forCourse);
+  const groups = assessments ? assessmentGroups(s, forCourse) : [];
+  const rows = (s.academicActivities || []).filter(item => item.courseId === forCourse &&
+    (assessments ? item.kind === 'assessment' && !item.aggregate && !assessmentGroupId(item, groups) : item.kind !== 'assessment'));
+  const next = assessments ? [] : academicOccurrences(s, s.today, calendarDay(s.today, 13)).filter(item =>
+    item.courseId === forCourse && item.optional && ['officeHours', 'review', 'help'].includes(item.kind));
+  function begin() {
+    setId('');
+    setEdit(assessments ? { kind: 'assessment', title: '', optional: false, confirmed: false } :
+      { kind: 'lecture', title: 'Lecture', optional: false, confirmed: false,
+        schedule: { startDate: s.today, endDate: s.semester.end, weekdays: [], startTime: '', endTime: '' } });
+  }
+  function finish() { setEdit(null); dirty(false); }
+  return <section className="card">
+    <div className="section-heading"><h3>{assessments ? 'Assessments with incomplete details' : 'Other course items'}</h3>
+      <button className="secondary" disabled={!!edit} onClick={begin}>{assessments ? 'Add incomplete assessment' : 'Add course item'}</button></div>
+    {notice && <p role="alert">{notice}</p>}
+    {edit && <form id="activity-draft" className="edit-form" onSubmit={async event => {
+      event.preventDefault();
+      const { title, schedule, location, optional, confirmed, section, person, contactId, appointmentOnly,
+        dueDate, weightPercent, aggregate, submission } = edit;
+      try {
+        await save(() => id && edit.kind !== 'assessment'
+          ? services.editAcademicActivity({ id, date, scope, patch: { title, schedule, location, optional, confirmed,
+            section, person, contactId, appointmentOnly, dueDate, weightPercent, aggregate, submission } })
+          : services.saveAcademicActivity({ activity: { ...edit, id: id || undefined, courseId: forCourse } as Omit<AcademicActivity, 'id'> }));
+        finish();
+      } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not save course item.'); }
+    }}>
+      <ActivityFields lockKind={!!id || assessments} value={edit} onChange={value => { setEdit(value); dirty(true); }}/>
+      {edit.kind === 'officeHours' && <label>Course contact<select value={edit.contactId || ''} onChange={event => {
+        const person = course?.details?.people?.find(item => item.id === event.target.value);
+        setEdit({ ...edit, contactId: person?.id ?? null, person: person?.name ?? '' });
+        dirty(true);
+      }}><option value="">Unknown</option>{course?.details?.people?.filter(person => person.name || person.email).map(person =>
+        <option key={person.id} value={person.id}>{person.name || person.email}</option>)}</select></label>}
+      {id && edit.kind !== 'assessment' && <>
+        <label>Apply to<select value={scope} onChange={event => setScope(event.target.value as typeof scope)}>
+          <option value="one">This session only</option><option value="future">This and later sessions</option><option value="all">All remaining sessions</option>
+        </select></label>
+        <label>Effective date<input required type="date" min={s.today} max={s.semester.end} value={date} onChange={event => {
+          setDate(event.target.value);
+          const original = s.academicActivities?.find(item => item.id === id);
+          if (original) setEdit(activityAt(original, event.target.value));
+        }}/></label>
+      </>}
+      <div className="form-actions">
+        <button>Save {assessments ? 'assessment' : 'course item'}</button>
+        {id && edit.kind !== 'assessment' && <button type="button" className="secondary"
+          onClick={() => void save(() => services.editAcademicActivity({ id, date, scope, patch: { cancelled: true } }))
+            .then(finish).catch(error => setNotice(error.message))}>Cancel selected sessions</button>}
+        <button type="button" className="secondary" onClick={finish}>Close editor</button>
+      </div>
+    </form>}
+    {rows.map(item => {
+      const current = activityAt(item, s.today);
+      const detail = assessments
+        ? [item.dueDate ? monthDay(item.dueDate) : 'Date to be announced', item.weightPercent == null ? 'Weight unknown' : item.weightPercent + '%']
+        : [activityLabels[item.kind], current.optional ? 'Optional' : current.confirmed ? 'Confirmed' : 'Unconfirmed',
+          current.schedule ? current.schedule.weekdays.map(day => classWeekdays[day - 1]).join(', ') + ' · ' +
+            current.schedule.startTime + '–' + current.schedule.endTime : 'Times unknown', current.location, current.person];
+      return <article className="session" key={item.id}>
+        <div><strong>{current.title}</strong><p>{detail.filter(Boolean).join(' · ')}</p><Evidence evidence={item.evidence}/></div>
+        <button className="secondary" disabled={!!edit} onClick={() => {
+          setId(item.id); setDate(s.today); setEdit(current); setNotice(''); dirty(true);
+        }}>Edit details</button>
+      </article>;
+    })}
+    {!assessments && next.length > 0 && <>
+      <h3>Available help</h3>
+      <p>Optional sessions only reserve time if you choose to attend.</p>
+      {next.map(item => <article className="session" key={item.id}>
+        <div><strong>{item.title}</strong><p>{localTime(item.start, s.profile.timezone)} · {item.location || 'Location unknown'}</p></div>
+        <button className="secondary" onClick={() => void save(() => services.attendAcademicOpportunity({
+          activityId: item.activityId, date: item.date
+        })).catch(error => setNotice(error.message))}>Attend this session</button>
+      </article>)}
+    </>}
+  </section>;
 }

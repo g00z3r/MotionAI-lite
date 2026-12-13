@@ -1,6 +1,6 @@
 # MotionAI-lite product vision
 
-MotionAI-lite helps students meet academic goals within the time they actually have. The academic calendar and command centre give students a single place to manage deadlines, fixed commitments, rest, availability and study. Automation is deterministic and works offline.
+MotionAI-lite helps students meet academic goals within the time they actually have. Today shows what is due and what to study. The calendar is the scheduling workspace, and each course brings its assessments, timetable, documents, contacts and study target together. Automation is deterministic and works offline.
 
 ## Plan, act and adapt
 

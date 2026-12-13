@@ -43,7 +43,7 @@ export interface DraftActivity extends Omit<AcademicActivity,'id'|'courseId'> { 
 export interface AcademicDocumentFact { kind: 'requirement'|'rubric'|'reading'|'policy'|'choice'|'cancellation'|'opportunity'|'grading'|'topic'; text:string; evidence:SourceEvidence[]; include?:boolean }
 export interface SyllabusDraft { knowledge?:AcademicDocumentFact[]; courseName: string | null; courseCode: string | null; details?:CourseDetails; assessments: DraftAssessment[]; activities?:DraftActivity[]; exceptions?:Omit<AcademicException,'id'|'courseId'>[]; suggestedWeeks?:{date:LocalDate;startDate:LocalDate;endDate:LocalDate;evidence:SourceEvidence[]}[]; warnings: string[] }
 // Preview only. Legacy assessments contains complete rows; draft retains incomplete rows for review.
-export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft; importKey?:string; sourceRevision?:number; semesterId?:string; extraction?:{pages:number;rows:number;tables:number;milliseconds:number} }
+export interface SyllabusResult { course: Course; assessments: Assessment[]; source: 'local'; text: string; warnings: string[]; draft?: SyllabusDraft; importKey?:string; sourceRevision?:number; semesterId?:string; extraction?:{pages:number;rows:number;tables:number;milliseconds:number}; docxPreview?: import('./docxPreview').DocxBlock[] }
 export interface Semester { id: string; label: string; start: LocalDate; end: LocalDate }
 export interface CourseDocument { knowledge?:AcademicDocumentFact[]; id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp }
 export interface WorkspaceContext { semester: Semester; documents: CourseDocument[] }

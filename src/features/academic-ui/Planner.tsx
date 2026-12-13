@@ -1,26 +1,137 @@
-import { overlapsLocalDates } from '../../../shared/calendarTime';
-import { academicDeadlines, academicOccurrences, activityLabels, eventLabels } from '../../../shared/academicCalendar';
-import { zonedParts } from './calendarLayout';
-import { HourlyCalendar } from './HourlyCalendar';
-import { useMemo,useState,useRef,type ReactNode } from 'react';
-import {useAdaptiveMotion} from './useAdaptiveMotion';
+import { useMemo, useState, type ReactNode } from 'react';
+import { calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
 import type { EventCategory, StudentContext } from '../../../shared/types';
-const clock=(value:string,timezone:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
-const iso=(d:Date)=>d.toISOString().slice(0,10);
-const add=(date:string,n:number)=>{const d=new Date(`${date}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+n);return iso(d);};
-export function Planner({s,sessionControls,addEvent}:{s:StudentContext;sessionControls?:ReactNode;addEvent:(date:string,category?:EventCategory,repeat?:boolean)=>void}){
- const root=useRef<HTMLElement>(null);
- const [showOpportunities,setShowOpportunities]=useState(false);
- const [view,setView]=useState('Weekly');const [date,setDate]=useState(s.today);
- const d=new Date(`${date}T12:00:00Z`);const monday=add(date,-((d.getUTCDay()+6)%7));
- const monthStart=`${date.slice(0,7)}-01`;const gridStart=add(monthStart,-((new Date(`${monthStart}T12:00:00Z`).getUTCDay()+6)%7));
- const days=useMemo(()=>view==='Daily'?[date]:Array.from({length:view==='Weekly'?7:42},(_,i)=>add(view==='Weekly'?monday:gridStart,i)),[view,date,monday,gridStart]);
- useAdaptiveMotion(root,JSON.stringify([s.sessions,s.assessments]),view+date);
- function move(n:number){if(view==='Monthly'){const next=new Date(d);next.setUTCMonth(next.getUTCMonth()+n,1);setDate(iso(next));}else setDate(add(date,n*(view==='Weekly'?7:1)));}
- return <section className="calendar" ref={root}><div className="calendar-toolbar"><div className="calendar-date"><h1>{new Intl.DateTimeFormat('en',{month:'long',year:'numeric',timeZone:'UTC'}).format(d)}</h1><div className="calendar-arrows"><button aria-label="Previous dates" onClick={()=>move(-1)}>&larr;</button><button onClick={()=>setDate(s.today)}>Today</button><button aria-label="Next dates" onClick={()=>move(1)}>&rarr;</button></div></div>{sessionControls}<details className="calendar-add"><summary>Add to calendar</summary><div className="syllabus-actions"><button onClick={()=>addEvent(date)}>Add event</button><button className="secondary" onClick={()=>addEvent(date,'work')}>Add work shift</button><button className="secondary" onClick={()=>addEvent(date,'personal',true)}>Add recurring event</button><button className="secondary" onClick={()=>addEvent(date,'timeOff')}>Book time off</button></div></details><label><input type="checkbox" checked={showOpportunities} onChange={e=>setShowOpportunities(e.target.checked)}/>Optional opportunities</label><div className="segmented">{['Daily','Weekly','Monthly'].map(v=><button aria-pressed={view===v} className={view===v?'selected':''} onClick={()=>setView(v)} key={v}>{v}</button>)}</div></div>{view==='Weekly'?<HourlyCalendar s={s} days={days} showOpportunities={showOpportunities}/>:<div className={`calendar-grid ${view.toLowerCase()}`}>{days.map(day=>{
- const outside=day<s.semester.start||day>s.semester.end;
- const academic=academicOccurrences(s,day,day).filter(a=>a.confirmed&&!a.optional||showOpportunities&&a.optional).map(a=>({id:a.id,title:a.title,courseId:a.courseId,detail:`${String(Math.floor(zonedParts(a.start,s.profile.timezone).minute/60)).padStart(2,'0')}:${String(zonedParts(a.start,s.profile.timezone).minute%60).padStart(2,'0')} · ${a.location||''}`,type:a.optional?'Opportunity':activityLabels[a.kind]}));
- const events=[...academic,...s.sessions.filter(x=>x.date===day).map(x=>({id:x.id,title:x.title,courseId:x.courseId,detail:x.mode==='timed'?`${clock(x.start,s.profile.timezone)} - ${clock(x.end,s.profile.timezone)}`:`Flexible / ${x.durationMinutes} min`,type:'Study'})),...academicDeadlines(s).filter(x=>x.dueDate===day).map(x=>({id:x.id,title:x.title,courseId:x.courseId,detail:x.weightPercent===null?'Weight unknown':`${x.weightPercent}% of grade`,type:'Deadline'})),...s.commitments.filter(x=>overlapsLocalDates(x.start,x.end,day,day,s.profile.timezone)).map(x=>({id:x.id,title:x.title,courseId:'',detail:x.allDay?'All day':zonedParts(x.start,s.profile.timezone).date<day?'Continues':clock(x.start,s.profile.timezone),type:eventLabels[x.category||'personal']}))];
- return <div className={`calendar-column ${day===s.today?'is-today':''} ${outside?'outside-term':''}`} key={day}><button className="day-heading" onClick={()=>{setDate(day);setView('Daily');}}><span>{new Intl.DateTimeFormat('en',{weekday:'short',timeZone:'UTC'}).format(new Date(`${day}T12:00Z`))}</span><strong>{Number(day.slice(-2))}</strong></button>{outside?<span className="quiet">Outside term</span>:<div className="day-events">{events.map(x=>{const c=s.courses.find(c=>c.id===x.courseId);return <article data-motion-id={`${x.type}:${x.id}`} data-motion-version={JSON.stringify(x)} className={`calendar-event ${x.type==='Deadline'?'deadline':''}`} style={{borderLeftColor:c?.color||'#aaa'}} key={`${x.type}-${x.id}`}><small>{x.type} {c?.code}</small><strong>{x.title}</strong><span>{x.detail}</span></article>;})}{!events.length&&view==='Daily'&&<p className="quiet">No tasks scheduled.</p>}</div>}</div>;
- })}</div>}</section>;
+import { calendarEntries, calendarTypes, type CalendarEntry, type CalendarType } from './calendarLayout';
+import { HourlyCalendar } from './HourlyCalendar';
+import { clockLabel, dayDate, longDate, monthDay, shortDate } from './workspaceDates';
+
+export type EventStart = { date?: string; minute?: number; category?: EventCategory; repeat?: boolean; commitmentId?: string; endMinute?: number };
+export type CalendarDay = { date: string; entries: CalendarEntry[] };
+type View = 'Day' | 'Week' | 'Month' | 'Agenda';
+const views: View[] = ['Day', 'Week', 'Month', 'Agenda'];
+const defaultTypes = Object.keys(calendarTypes).filter(type => type !== 'opportunity') as CalendarType[];
+const monthLabel = new Intl.DateTimeFormat('en-CA', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function entryTitle(entry: CalendarEntry, code?: string) {
+  return [code, entry.title].filter(Boolean).join(' · ');
+}
+export function entryTime(entry: CalendarEntry) {
+  if (entry.block) {
+    const start = clockLabel(entry.block.start), end = clockLabel(entry.block.end);
+    return (start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start) + '–' + end;
+  }
+  if (entry.duration) return entry.duration + ' min, flexible';
+  return entry.allDay ? 'All day' : 'Due that day';
+}
+export function EntryRow({ entry, code, open }: { entry: CalendarEntry; code?: string; open: () => void }) {
+  return <button className={'agenda-entry entry-' + entry.type} onClick={open}>
+    <span className="agenda-time">{entryTime(entry)}</span>
+    <span className="agenda-description">
+      <strong>{entryTitle(entry, code)}</strong>
+      <small>{entry.label}{entry.result && ' · ' + (entry.result === 'completed' ? 'Reported' : 'Missed')}</small>
+    </span>
+    <span aria-hidden="true">›</span>
+  </button>;
+}
+
+export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, sessionControls }: {
+  s: StudentContext; date: string; setDate: (date: string) => void; addEvent: (start: EventStart) => void;
+  selectEntry: (entry: CalendarEntry) => void; moveStudy: (id: string, date: string, minute: number) => void;
+  sessionControls?: ReactNode;
+}) {
+  const [view, setView] = useState<View>(() => matchMedia('(max-width: 680px)').matches ? 'Agenda' : 'Week');
+  const [types, setTypes] = useState(() => new Set(defaultTypes));
+  const [availability, setAvailability] = useState(true);
+  const monday = calendarDay(date, 1 - calendarWeekday(date));
+  const monthStart = date.slice(0, 7) + '-01';
+  const monthGrid = calendarDay(monthStart, 1 - calendarWeekday(monthStart));
+  const first = view === 'Month' ? monthGrid : view === 'Week' ? monday : date;
+  const count = view === 'Month' ? 42 : view === 'Day' ? 1 : 7;
+  const days = useMemo(() => Array.from({ length: count }, (_, index) => {
+    const day = calendarDay(first, index);
+    return { date: day, entries: calendarEntries(s, day, types) };
+  }), [s, first, count, types]);
+  const courses = useMemo(() => new Map(s.courses.map(course => [course.id, course.code])), [s.courses]);
+  const code = (entry: CalendarEntry) => courses.get(entry.courseId || '');
+  const openDay = (day: string) => { setDate(day); setView('Day'); };
+  function step(direction: number) {
+    if (view === 'Month') {
+      const month = dayDate(date);
+      month.setUTCMonth(month.getUTCMonth() + direction, 1);
+      setDate(month.toISOString().slice(0, 10));
+    } else {
+      setDate(calendarDay(date, direction * count));
+    }
+  }
+  const activeRange = view === 'Day' ? longDate(date) : view === 'Month'
+    ? monthLabel.format(dayDate(date)) : monthDay(first) + ' – ' + monthDay(calendarDay(first, count - 1));
+  const canAdd = date >= s.today && date >= s.semester.start && date <= s.semester.end;
+  return <section className="calendar planner" aria-label="Calendar">
+    <div className="planner-heading">
+      <div><h1 tabIndex={-1}>Calendar</h1><p className="calendar-range" aria-live="polite">{activeRange}</p></div>
+      <div className="planner-actions">
+        {sessionControls}
+        <details className="planner-menu">
+          <summary className="primary-summary">Add to calendar <span aria-hidden="true">▾</span></summary>
+          <div className="planner-popover">
+            {([
+              ['New event', { date }],
+              ['Add work shift', { date, category: 'work' }],
+              ['Book time off', { date, category: 'timeOff' }]
+            ] as [string, EventStart][]).map(([label, start]) => <button className="text-button" key={label} onClick={event => {
+              event.currentTarget.closest('details')!.open = false;
+              addEvent(start);
+            }}>{label}</button>)}
+          </div>
+        </details>
+      </div>
+    </div>
+    <div className="planner-toolbar">
+      <div className="planner-navigation">
+        <button className="secondary calendar-arrow" aria-label={'Previous ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(-1)}>←</button>
+        <button className="secondary" onClick={() => setDate(s.today)}>Today</button>
+        <button className="secondary calendar-arrow" aria-label={'Next ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(1)}>→</button>
+        <input type="date" aria-label="Go to date" value={date} onChange={event => event.currentTarget.value && /^\d{4}-\d\d-\d\d$/.test(event.currentTarget.value) && setDate(event.currentTarget.value)}/>
+      </div>
+      <div className="planner-options">
+        <div className="view-switch" role="group" aria-label="Calendar view">
+          {views.map(item => <button key={item} aria-pressed={item === view} onClick={() => setView(item)}>{item}</button>)}
+        </div>
+        <details className="planner-menu filter-menu">
+          <summary>Show <span aria-hidden="true">▾</span></summary>
+          <div className="planner-popover">
+            {(Object.entries(calendarTypes) as [CalendarType, string][]).map(([type, label]) => <label key={type}>
+              <input type="checkbox" checked={types.has(type)} onChange={event => {
+                const next = new Set(types);
+                if (event.target.checked) next.add(type); else next.delete(type);
+                setTypes(next);
+              }}/>{label}
+            </label>)}
+            <label><input type="checkbox" checked={availability} onChange={event => setAvailability(event.target.checked)}/>Study availability</label>
+          </div>
+        </details>
+      </div>
+    </div>
+    {view === 'Day' || view === 'Week' ? <HourlyCalendar s={s} days={days} availability={availability} visibility={[...types].sort().join(',')}
+      addEvent={addEvent} selectEntry={selectEntry} moveStudy={moveStudy} openDay={view === 'Week' ? openDay : undefined}/>
+      : view === 'Month' ? <div className="month-scroll" tabIndex={0} role="region" aria-label="Month grid">
+        <div className="month-grid">
+          {weekdays.map(day => <div className="month-weekday" key={day}>{day}</div>)}
+          {days.map(({ date: day, entries }) => <section key={day} className={'month-cell ' + (day.slice(0, 7) !== date.slice(0, 7) ? 'outside-month' : '')}>
+            <button className="month-date" aria-current={day === s.today ? 'date' : undefined} aria-label={'Open ' + longDate(day)} onClick={() => openDay(day)}>{Number(day.slice(-2))}</button>
+            {entries.slice(0, 3).map(entry => <button className={'month-event entry-' + entry.type} key={entry.type + entry.id}
+              aria-label={entry.label + ' · ' + entryTitle(entry, code(entry))} onClick={() => selectEntry(entry)}>{entry.label} · {entryTitle(entry, code(entry))}</button>)}
+            {entries.length > 3 && <button className="text-button" onClick={() => openDay(day)}>+{entries.length - 3} more</button>}
+          </section>)}
+        </div>
+      </div> : <div className="calendar-agenda">
+        {days.every(day => !day.entries.length) && <p className="empty-line">Nothing to show for these dates.</p>}
+        {days.filter(day => day.entries.length).map(day => <section key={day.date}>
+          <h2>{shortDate(day.date)}</h2>
+          {day.entries.map(entry => <EntryRow key={entry.type + entry.id} entry={entry} code={code(entry)} open={() => selectEntry(entry)}/>)}
+        </section>)}
+        {canAdd && <button className="text-button" onClick={() => addEvent({ date })}>Add an event</button>}
+      </div>}
+  </section>;
 }

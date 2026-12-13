@@ -41,8 +41,24 @@ The working branch started at Pass 3.6 (`0f62817`). The [audit](docs/DETERMINIST
 - Added **Edit timetable** on each course card. Students can add or edit recurring classes, complete imported entries in place, cancel a single class, or remove and restore the remaining series. Syllabus review shares the recurrence fields and allows courses to be saved with missing class times.
 - The calendar and allocator expand the same saved class series. The regression covers calendar blocks and buffered study capacity after completing an incomplete series, editing its time and removing it. It also checks stable IDs, past times, reading week and individual cancellations. Verified the production build, all 30 tests and the isolated HTTP check-in through proposal approval and refreshed context.
 
+## Syllabus review hotfix
+
+- Moved course contacts into their own section and sized review inputs from their available width. DOCX review now opens a selectable formatted preview with linked evidence and excerpt actions. Raw text and the original file remain available.
+- MATH 2FM3 now pairs Traian Pirvu with his address. The Student Accessibility Services passage stays in the source. Previously saved contacts are preserved. Full Word page layout, images and advanced formatting remain outside the preview.
+- Headless Edge exercised all five review sections at viewport widths of 320, 390, 850, 1,024 and 1,440 px. It checked the original MATH 2FM3 DOCX, raw and formatted views, evidence jumps, excerpt saving and the PDF canvas. A separate import verified weighted and unweighted deadlines, recurring classes and a teaching exception with zero study sessions or proposals. The production build, all 31 application tests and the isolated HTTP check-in through approval and refreshed context passed.
+
 ## Pass 3 — Remaining syllabus work
 
 Measure review time with students using new courses and unfamiliar layouts. Prioritize source-backed individual weights and assessment dates in point-based or conditional schemes, and collect a more diverse holdout corpus before expanding executable grading. Improve reading order where columns have staggered baselines and expand linked recurrence exceptions. Legacy DOC, OCR, complex Word layouts and broader format coverage remain future work. Weekly personal events can be changed occurrence by occurrence. Whole-series editing and recurring assessment grade formulas remain future work.
 
 Pass 1 uses the existing simulated workspace date. The allocator still reports unplaced demand, and high-impact reconciliation still requires a decision. Review old schedule changes with a new preview when historical proposals lack structured inputs. Applied time off can be reversed through a reviewed commitment removal, which recalculates the current plan.
+
+## Pass 4 — Student workspace and calendar
+
+- Today, Calendar, Courses, Progress and Settings replace the command drawer as primary destinations. Today hosts the briefing. Quick actions gives reporting, grades, booking and planning a searchable entry point. Calendar and course items open their relevant actions directly.
+- Day and Week share a timed calendar, with Month and Agenda alternatives. Overlap lanes respond to visibility filters, and separate untimed entries retain their original dates. A slot opens a prefilled event form. Study movement and timed commitment resizing show a destination and enter the existing preview and approval flow. Keyboard controls cover those actions. Confirmed timetable gaps use the same calculation as the allocator.
+- Course workspaces group assessments, class times, documents, contacts and goals. Syllabus review keeps formatted originals and evidence. Weekly availability has weekday summaries, keyboard time entry and copying. The workspace uses native modal focus restoration, local save feedback and reduced motion.
+- The production build, 32 tests and isolated HTTP adaptation smoke passed. Scripted Edge walkthroughs covered calendar navigation and filtering, drag, resize, move back, an invalid move, recurring work, atomic time off, contextual grades, a scoped class edit, availability draft recovery, target edits, study and check-in, PDF and DOCX source review, and responsiveness from 320 to 1,440 px. See the [interaction audit](docs/PASS_4_UX.md) for findings, measurement and follow-up.
+- Real student walkthroughs, assistive-technology coverage and dense calendar sessions remain to be evaluated. Series-wide personal edits and corrections to previously reported study remain outside this pass.
+
+- Settings availability now uses native hour, minute and AM/PM dropdowns, with quarter-hour options grouped separately and all minutes available. Copying, multiple windows and save validation use the existing flow. The production build, 32 tests and the isolated HTTP availability save and adaptation smoke passed. Native dropdown interactions were not exercised in a browser.

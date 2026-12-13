@@ -8,7 +8,7 @@ import { reviewIssues, isDatedAssessment } from '../../../shared/syllabusReview'
 
 export async function importSyllabus(input:SyllabusImport,state:StudentContext):Promise<SyllabusResult>{
  const bytes=syllabusBytes(input);
- const layout=await extractDocumentLayout(input).catch(error=>{
+ const layout=await extractDocumentLayout(input,true).catch(error=>{
    if(input.manual&&error instanceof ServiceError&&['NO_PDF_TEXT','NO_DOCUMENT_TEXT'].includes(error.code))return undefined;
    throw error;
  });
@@ -21,7 +21,7 @@ export async function importSyllabus(input:SyllabusImport,state:StudentContext):
    if(individual)draft.warnings.push(`${exception.title}: select the affected recurring activity and edit one occurrence; this source will not cancel every class.`);
    return !individual;
  });
- return {...syllabusResult(draft,state),text:layout?.text||'',importKey:syllabusKey(bytes),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
+ return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,importKey:syllabusKey(bytes),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
 }
 export const syllabusKey=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 
