@@ -24,6 +24,7 @@ export function workloadServices(store: Store): Pick<ApplicationServices,'getWor
         if (minutesPerPage!==undefined) course.readingPaces=[...(course.readingPaces??[]).filter(p=>p.source!==source),{source,minutesPerPage}];
         item.workload=workload;
       } else item.workload=input.workload;
+      const previousEstimate=item.estimatedStudyMinutes;
       if (input.estimatedStudyMinutes===null) delete item.estimatedStudyMinutes;
       else item.estimatedStudyMinutes=input.estimatedStudyMinutes;
       if (input.remainingMinutes===null) delete item.remainingCorrection;
@@ -31,6 +32,8 @@ export function workloadServices(store: Store): Pick<ApplicationServices,'getWor
         const ids=new Set(state.sessions.filter(s=>s.assessmentId===item.id && s.courseId===item.courseId).map(s=>s.id));
         const afterLogId=state.logs.filter(l=>ids.has(l.sessionId)).at(-1)?.id;
         item.remainingCorrection={minutes:input.remainingMinutes,...(afterLogId && {afterLogId})};
+      } else if (item.estimatedStudyMinutes!==previousEstimate) {
+        delete item.remainingCorrection;
       }
       previewAfterEdit(state,'Workload estimate or preparation window changed');
     }),

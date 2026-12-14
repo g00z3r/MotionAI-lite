@@ -33,6 +33,7 @@ export interface StudyTask {
   start: string;
   end: string;
   remaining: number;
+  requiredThisWeek?: number;
   placed: number;
   score: number;
   forecastDays?: Record<string,number>;
@@ -47,7 +48,7 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
   const logById = new Map(reports.map(({ log }) => [log.sessionId, log]));
   const model = workloadModel(state);
   const deadlines = model.deadlines;
-  const outlook = state.profile.studyPlanning && start===state.today ?
+  const outlook = state.profile.studyPlanning && start===laterDate(state.today,state.profile.semesterStart) ?
     new Map(forecastWorkload(state,true).items.map(item=>[item.id,item])) : undefined;
   const assessments = deadlines.flatMap(assessment => {
     if (assessment.gradePercent !== null || assessment.dueDate < start) return [];
@@ -94,7 +95,8 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
         const fraction = daysBetween(opens,date)/Math.max(1,daysBetween(opens,assessment.dueDate));
         const pacing = assessment.workload?.pacing;
         const distribution = pacing==='early' ? 2-1.5*fraction : pacing==='late' ? .5+1.5*fraction : 1;
-        const weight = dayWeight(date, assessment.courseId) * distribution * (date === assessment.dueDate ? .6 : 1)
+        const flexibleTimedDue = !!state.profile.studyPlanning && state.profile.studyPlanning.mode !== 'timed' && !!assessment.start && date === assessment.dueDate;
+        const weight = (flexibleTimedDue ? 0 : dayWeight(date, assessment.courseId)) * distribution * (date === assessment.dueDate ? .6 : 1)
           * (assessment.workload?.finishDaysEarly && date>calendarDay(assessment.dueDate,-assessment.workload.finishDaysEarly) ? .05 : 1);
         all += weight;
         if (date <= finish) throughWeek += weight;
@@ -113,10 +115,13 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
         ? Math.min(size, placed + minimum) : target;
       item.requested = Math.max(item.requested, requested);
       const remaining = Math.max(0, requested - placed);
+      const requiredThisWeek = finish === assessment.dueDate ? remaining : Math.min(remaining, Math.max(0, capacityFloor - placed));
+      const daysUntilDue = daysBetween(begin, assessment.dueDate);
       if (remaining) tasks.push({
-        courseId: assessment.courseId, assessment, purpose, remaining,
+        courseId: assessment.courseId, assessment, purpose, remaining, requiredThisWeek,
         forecastDays:forecast && (need.goal?.studyWeekdays || forecast.windowCapacity<=size*1.2) && assessments.some(other=>other!==item && other.opens<=finish && other.assessment.dueDate>=begin) ? byDate : undefined, placed: 0, start: begin, end: finish,
-        score: need.score + 6 + (assessment.weightPercent??0) / 15 + 5 / (1 + daysBetween(begin, assessment.dueDate) / 4)
+        score: need.score + 6 + (assessment.weightPercent??0) / 15 + 5 / (1 + daysUntilDue / 4)
+          + (finish === assessment.dueDate && daysUntilDue <= 2 ? 6 / (1 + daysUntilDue) : 0)
           + (reassessed ? 1 : 0)
       });
     }

@@ -92,3 +92,36 @@ The oracle, learning fixtures, report correction and transaction tests live in [
 - Future availability uses entered windows and known commitments. The roster flag identifies uncertainty. It cannot predict the length or date of an unknown shift. Optional course review uses spare planning capacity after assessment demand.
 - Sparse self-reports, omitted off-app time, very different assignments in the same category and nonrepresentative examples can bias learned estimates. The working ranges and margin need calibration with consenting students. Reading pace follows a named source within its course and semester. The system has no cross-semester identity matching.
 - Scope, evidence, stable IDs, reports and dated windows are ordinary local records. An importer can populate the same records after validation. A reported observation records its original basis, and a forecast is derived from a single Store snapshot. No network or model dependency, background writer, imported student data or database-wide migration was added. LMS and external calendar ingestion remain future work.
+
+## Independent audit, defect resolution and realistic semester verification
+
+An independent audit after commit `a0ef86c` traced Pass 8 end-to-end across UI, validation, persistence, estimation, forecasting and scheduling against realistic multi-course semesters and edge cases.
+
+### Defects identified and fixed
+
+1. **Forecast-vs-allocator starvation in crunch weeks (`studyDemand.ts`, `engine.ts`):** On the realistic 5-course Fall 2026 semester (31 assessments, 190 classes, reading week, timed midterms and finals), `forecastWorkload` reported `0` missing minutes while `allocate` left `161` minutes unscheduled (`computing-project` 106m, `philosophy-essay` 50m, `biology-phylogeny` 5m) because heavily weighted December finals consumed late-November weekly budget ahead of assignments due that week. Prioritizing non-deferrable weekly demand (work due that week or required by the joint capacity floor) and excluding timed exam due dates from flexible-mode `dayWeight` eliminated the contradiction (`0` unscheduled minutes, `0` repeat-preview churn).
+2. **Right-aligned flow false warnings (`workloadForecast.ts`):** Reverse-chronological flow filled exam due dates and packed trailing openings first, triggering 10 false `check-fit` alerts on the 31-item Fall 2026 semester (all 7 timed exams plus 3 sliver splits) and false `provisional` flags on work that fit confirmed roster days. Explicit no-due-day checks (for flexible mode), confirmed-only checks (for work rosters), and local witness rebalancing for sub-minimum slivers and break collisions reduced false `check-fit` alerts on Fall 2026 from `10` to `0` while keeping genuine tight packing and due-day constraints flagged.
+3. **Capacity accounting and stale/conflicting reservations (`workloadForecast.ts`):** Conflicting reservations and reservations on completed/graded assessments remained in `fixed`, double-penalizing weekly and daily budgets; raw `physical` capacity also counted sub-minimum fragments (`< 15 min`) against untimed completed study. Reservations are now classified as `valid`, `conflict`, or `stale`, and `physical` sums only usable openings.
+4. **Study reporting capacity-overflow crash and reservation preservation (`services.ts`):** Reporting independent study (`reportAssessmentWork`) or extra actual minutes (`logStudySession`) on `today` when another planned flexible session existed on `today` could overflow remaining flexible capacity and throw `Flexible allocations exceed remaining capacity` inside `validateSchedule`, rolling back the student's report. `reportAdjustment` now detects today-capacity overflow and reconciles `today` safely (using `repairDates: [today]` in `on-request` mode so no new bookings are invented). `retainRemainingStudy` also preserves student-reserved sessions ahead of unreserved auto-planned sessions when trimming partial progress.
+5. **Category parity, unnamed reading pace and stale remaining overrides (`shared/studyWorkload.ts`, `workloadEstimate.ts`, `workloadServices.ts`, `editing.ts`, `StudyReport.tsx`):** Shared `workloadCategory` aligned frontend `StudyReport` and `WorkloadEditor` with server `workloadBasis`, eliminating HTTP 400 rejections on reading quizzes and general course reading sessions. Unnamed readings now calibrate their own remaining pace from their own reported pages without leaking across separate readings, and explicitly changing `estimatedStudyMinutes` clears stale `remainingCorrection`.
+6. **Student-facing UX and Courses integration (`Workload.tsx`, `CourseWorkspace.tsx`, `AcademicActivities.tsx`, `AssessmentGroups.tsx`, `StudyReport.tsx`, `planning.ts`):** Added direct **Workload** access from Courses (including undated reviewed assessments and group components); added course codes, natural `hr / min` durations, working ranges, multi-shortage counts, and `'too few available minutes'` explanations in `WorkloadSummary`; auto-revealed scope/reading inputs in `WorkloadEditor` from inferred activity; sorted and dated independent-study options in `StudyReport`; and extended `academicBriefing` to surface active shortages whose `startBy` falls within the 6-day horizon.
+
+### Realistic semester evaluation (`evaluation/evaluate-workload.ts`)
+
+| Scenario | Open items | Forecast missing (min) | Allocator unscheduled (min) | `check-fit` | Provisional | Week-1 study (min) | Weekend sessions |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Full 5-course semester (quiet start → midterms → crunch → finals) | 31 | 0 | 0 | 0 | 0 | 30 | 0 |
+| Midterm crunch with irregular shifts and roster horizon | 20 | 0 | 15 | 0 | 15 | 716 | 0 |
+| Reduced availability & 480m weekly cap (early shortage detection) | 15 | 163 | 219 | 1 | 3 | 470 | 0 |
+| Unexpectedly slow reading source & struggling assignment | 2 | 80 | 90 | 0 | 0 | 230 | 0 |
+
+Stress benchmark (74 days, 80 open tasks, 400 reports): forecast `15.3 ms` median (`17.3 ms` max), 2-week allocation `31.5 ms` median (`36.2 ms` max), response `41,441` bytes.
+
+### Final verification
+
+- `npm run build` (`tsc --noEmit && vite build`): passed.
+- `npm test`: **65/65 passed** (`tests/workload-pass8.test.ts` expanded with 5 integrated regression tests covering report-overflow safety, conflicting/stale reservations, false-alarm elimination, realistic 5-course semester alignment, category parity, unnamed reading learning, estimate-override clearing, overdue/undated handling, and semester isolation).
+- `node --import tsx tests/adaptation-smoke.ts`: passed (in-process + isolated HTTP smoke).
+- `node --import tsx evaluation/evaluate-scheduling.ts`: passed (`0` deadline violations, `0` break violations, `0` repeat-preview churn).
+- `node --import tsx evaluation/evaluate-workload.ts`: passed (realistic scenarios + stress benchmark).
+- Isolated browser walkthrough (`http://127.0.0.1:3199`, desktop 1280px and mobile 390px): verified `WorkloadSummary` course codes, natural `hr/min` formatting, working ranges, `Courses -> WorkloadEditor` auto-recognized scope inputs and persistence across reload, `Report study` independent reading report with pages + remaining estimate and persistence across reload, absence of `Pages read` on non-reading assessments, zero console/page errors, and zero horizontal overflow at 390px.

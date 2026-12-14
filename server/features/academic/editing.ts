@@ -28,8 +28,10 @@ export function editingServices(store: Store): Pick<ApplicationServices,'updateS
     if(input.dueDate<s.semester.start||input.dueDate>s.semester.end)throw new ServiceError('INVALID_DATE','Deadline must be within the semester.');
     let assessment=input.id?requireRecord(s.assessments.find(a=>a.id===input.id),'Assessment'):undefined;
     if(assessment)Object.assign(assessment,input);else{assessment={...input,id:randomUUID(),gradePercent:null};s.assessments.push(assessment);}
+    const previousEstimate=assessment.estimatedStudyMinutes;
     if(estimatedStudyMinutes===null)delete assessment.estimatedStudyMinutes;
     else if(estimatedStudyMinutes!==undefined)assessment.estimatedStudyMinutes=estimatedStudyMinutes;
+    if(estimatedStudyMinutes!==undefined&&assessment.estimatedStudyMinutes!==previousEstimate)delete assessment.remainingCorrection;
     if(planningKind===null)delete assessment.planningKind;
     else if(planningKind!==undefined)assessment.planningKind=planningKind;
     if(preparationDays===null)delete assessment.preparationDays;

@@ -9,8 +9,8 @@ import { localTime } from './ProposalReview';
 import { monthDay } from './workspaceDates';
 import { classWeekdays } from './RecurrenceFields';
 
-export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false }: EditorProps & {
-  forCourse: string; assessments?: boolean;
+export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false, openWorkload }: EditorProps & {
+  forCourse: string; assessments?: boolean; openWorkload?: (id: string) => void;
 }) {
   const dirty = (value: boolean) => markDirty(value, 'activity-draft');
   const [edit, setEdit] = useState<DraftActivity | null>(null);
@@ -81,6 +81,7 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
             current.schedule.startTime + '–' + current.schedule.endTime : 'Times unknown', current.location, current.person];
       return <article className="session" key={item.id}>
         <div><strong>{current.title}</strong><p>{detail.filter(Boolean).join(' · ')}</p><Evidence evidence={item.evidence}/></div>
+        {assessments && openWorkload && !item.optionalAssessment && <button className="text-button" disabled={!!edit} onClick={() => openWorkload(item.id)}>Workload</button>}
         <button className="secondary" disabled={!!edit} onClick={() => {
           setId(item.id); setDate(s.today); setEdit(current); setNotice(''); dirty(true);
         }}>Edit details</button>

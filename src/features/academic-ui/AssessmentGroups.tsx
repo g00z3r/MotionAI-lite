@@ -9,7 +9,7 @@ import { FlexibleAssessmentFields } from './FlexibleAssessmentFields';
 type GroupEdit = {id?:string;title:string;weightPercent:number|null;ids:string[];mergeFromId?:string;flexible?:FlexibleAssessment;optional?:boolean};
 type ComponentEdit = {id?:string;groupId:string;title:string;dueDate:string|null;weightPercent:number|null};
 
-export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade}:{courseId:string;editAssessment:(row:Assessment)=>void;grade:(id:string)=>void}&EditorProps) {
+export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,openWorkload}:{courseId:string;editAssessment:(row:Assessment)=>void;grade:(id:string)=>void;openWorkload?:(id:string)=>void}&EditorProps) {
   const [editing,setEditing]=useState<GroupEdit>();
   const [component,setComponent]=useState<ComponentEdit>();
   const groups=assessmentGroups(s,courseId);
@@ -60,6 +60,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade}:{c
       {leaves.filter(row=>owner(row)===group.id).map(row=><div className="session assessment-component" key={row.id}>
         <div><strong>{row.title}</strong><p>{row.dueDate||'Deadline unknown'} · {row.weightPercent==null?'Weight unknown':row.weightPercent+'%'}</p></div>
         {'gradePercent' in row&&<GradeButton assessment={row} open={grade}/>}
+        {openWorkload && (!('gradePercent' in row) ? !row.optionalAssessment : row.gradePercent===null) && <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>openWorkload(row.id)}>Workload</button>}
         <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>{
           if('gradePercent' in row)editAssessment(row);
           else setComponent({id:row.id,groupId:group.id,title:row.title,dueDate:row.dueDate??null,weightPercent:row.weightPercent??null});

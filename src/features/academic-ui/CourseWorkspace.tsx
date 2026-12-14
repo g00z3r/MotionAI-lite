@@ -17,8 +17,8 @@ const sections = ['Assessments', 'Timetable', 'Documents', 'Course info', 'Study
 export type CourseSection = typeof sections[number];
 export type CourseSelection = { id: string; section: CourseSection; assessmentId?: string; adding?: boolean };
 
-export function CourseWorkspace({ selection, select, grade, ...editor }: EditorProps & {
-  selection: CourseSelection; select: (selection: CourseSelection) => void; grade: (id: string) => void;
+export function CourseWorkspace({ selection, select, grade, openWorkload, ...editor }: EditorProps & {
+  selection: CourseSelection; select: (selection: CourseSelection) => void; grade: (id: string) => void; openWorkload: (id: string) => void;
 }) {
   const { s, openImport } = editor;
   const course = s.courses.find(item => item.id === selection.id) || s.courses[0];
@@ -50,7 +50,7 @@ export function CourseWorkspace({ selection, select, grade, ...editor }: EditorP
           </button>)}
         </nav>
         <div key={course.id + selection.section}>
-          {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} selectedId={selection.assessmentId}/>}
+          {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} openWorkload={openWorkload} selectedId={selection.assessmentId}/>}
           {selection.section === 'Timetable' && <>
             <CourseTimetable {...editor} course={course}/>
             <details className="workspace-disclosure"><summary>Class cancellations and breaks</summary><TeachingExceptions {...editor} courseId={course.id}/></details>
@@ -125,7 +125,7 @@ function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
   </form>;
 }
 
-function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; selectedId?: string }) {
+function Assessments({ s, save, dirty, course, grade, openWorkload, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; openWorkload: (id: string) => void; selectedId?: string }) {
   const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'|'planningKind'|'preparationDays'>> & {estimatedStudyMinutes?:number|null;planningKind?:Assessment['planningKind']|null;preparationDays?:number|null}>();
   const draftPrior=draft?.id?s.assessments.find(a=>a.id===draft.id):{title:'',dueDate:s.today,weightPercent:10};
   const values=(item:typeof draft)=>item&&JSON.stringify([item.title?.trim(),item.dueDate,item.weightPercent,item.estimatedStudyMinutes??null,item.planningKind??null,item.preparationDays??null,item.deadlineStatus==='tentative']);
@@ -178,13 +178,14 @@ function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps 
     {assessments.map(a => <div className={'session' + (a.id === selectedId ? ' highlighted-row' : '')} key={a.id}>
       <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)}{a.deadlineStatus==='tentative'&&' (tentative)'} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
       <GradeButton assessment={a} open={grade}/>
+      {a.gradePercent === null && <button className="text-button" disabled={!!draft} onClick={() => openWorkload(a.id)}>Workload</button>}
       <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
     </div>)}
     <details className="workspace-disclosure" open={unweighted.length > 0 || undefined}><summary>Unknown dates or weights</summary>
-      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments/>
+      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments openWorkload={openWorkload}/>
     </details>
     <details className="workspace-disclosure" open={groups.length > 0 || undefined}><summary>Assessment groups and requirements</summary>
-      <AssessmentGroups s={s} save={save} dirty={dirty} courseId={course.id} grade={grade} editAssessment={row => {
+      <AssessmentGroups s={s} save={save} dirty={dirty} courseId={course.id} grade={grade} openWorkload={openWorkload} editAssessment={row => {
         setDraft(row); document.getElementById('course-assignments')?.scrollIntoView({ block: 'start' });
       }}/>
     </details>

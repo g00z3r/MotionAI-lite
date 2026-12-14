@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { StudentContext, StudyOutcome, StudyReport as Report } from '../../../shared/types';
 import { academicDeadlines } from '../../../shared/academicCalendar';
-import { studyOutcomeLabels } from '../../../shared/studyWorkload';
+import { studyOutcomeLabels, workloadCategory } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import { monthDay } from './workspaceDates';
@@ -61,13 +61,15 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
         {sessions.map(session => <option value={session.id} key={session.id}>
           {monthDay(session.date)} · {courseCode(session.courseId)} {session.title} · {session.durationMinutes} min
         </option>)}
-        <optgroup label="Work outside a planned session">{deadlines.filter(a=>a.gradePercent===null).map(a=><option key={a.id} value={'assessment:'+a.id}>{courseCode(a.courseId)} · {a.title}</option>)}</optgroup>
+        <optgroup label="Work outside a planned session">{deadlines.filter(a=>a.gradePercent===null)
+          .sort((a,b)=>Number(a.dueDate<s.today)-Number(b.dueDate<s.today) || a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
+          .map(a=><option key={a.id} value={'assessment:'+a.id}>{courseCode(a.courseId)} · {a.title} · {monthDay(a.dueDate)}</option>)}</optgroup>
       </select></label>}
     {!(checkIn ? today : sessions).length && (checkIn || !deadlines.some(a=>a.gradePercent===null)) && <p>No sessions to report {checkIn ? 'today.' : 'yet.'}</p>}
     {relevant.map(session => {
       const result = outcomes[session.id] || (!checkIn ? 'progress' : '');
       const work=deadlines.find(a=>a.id===session.assessmentId);
-      const reading=work?.workload?.activity==='reading' || (!work?.workload?.activity && (session.purpose==='reading' || (independent && /\b(reading|chapter|read)\b/i.test(independent.title))));
+      const reading=!!work && workloadCategory(work)==='reading';
       return <fieldset key={session.id}>
         <legend>{courseCode(session.courseId)} · {session.title}</legend>
         <label>Result<select value={result} onChange={event =>

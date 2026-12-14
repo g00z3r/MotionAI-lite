@@ -455,13 +455,17 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     const eligible = tasks.map(task=>weekDays.filter(day=>allowed(task.courseId,day.date,day.weekday)));
     const seenStarts = new Map<number,number>();
     while (budget >= minimum) {
-      let selected: {task: StudyTask; placement: Candidate} | undefined;
+      let selected: {task: StudyTask; placement: Candidate; urgent: boolean} | undefined;
       tasks.forEach((task,i) => {
         if (task.remaining < minimum) return;
         const placement = bestPlacement(task,eligible[i],budget,minimum,state.profile.preferredSessionMinutes,rule,
           lastEncounters.get(task.courseId) || [],seenStarts,reading.has(task.courseId),
           task.assessment && demand.avoidNewToday.has(task.assessment.id) ? state.today : undefined);
-        if (placement && (!selected || placement.score > selected.placement.score)) selected = {task,placement};
+        if (!placement) return;
+        const urgent = (task.requiredThisWeek ?? 0) - task.placed >= minimum;
+        if (!selected || (urgent !== selected.urgent ? urgent : placement.score > selected.placement.score)) {
+          selected = {task,placement,urgent};
+        }
       });
       if (!selected) break;
       const {task,placement:{day,duration,start: at,purpose,existing}} = selected;

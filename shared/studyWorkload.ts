@@ -1,6 +1,8 @@
-import type { Assessment, AssessmentKind, Availability, StudyPlanning, StudentContext, StudentProfile, StudyOutcome, StudyPurpose, StudyShortfall, StudyWorkload } from './types';
+import type { Assessment, AssessmentKind, Availability, StudyPlanning, StudentContext, StudentProfile, StudyOutcome, StudyPurpose, StudyShortfall, StudyWorkload, WorkloadInputs } from './types';
 import { availabilityClock } from './availabilityTime';
 import { academicDeadlines, calendarDay } from './academicCalendar';
+
+export type WorkloadCategory = NonNullable<WorkloadInputs['activity']>;
 
 export const defaultCourseStudyMinutes = 90;
 export const defaultStudyWorkload: StudyWorkload = {
@@ -21,6 +23,16 @@ export function assessmentKind(item: Pick<Assessment, 'planningKind' | 'title' |
   if (/\bmid[ -]?term\b/i.test(item.title)) return 'midterm';
   if (/\bquiz(?:zes)?\b/i.test(item.title)) return 'quiz';
   if (/\b(exam|examination|test)\b/i.test(item.title) || item.start) return 'test';
+  return 'assignment';
+}
+
+export function workloadCategory(item: Pick<Assessment, 'planningKind' | 'title' | 'start' | 'workload'>): WorkloadCategory {
+  if (item.workload?.activity) return item.workload.activity;
+  if (assessmentKind(item) !== 'assignment') return 'exam';
+  if (/\b(reading|chapter|read)\b/i.test(item.title)) return 'reading';
+  if (/\b(problem set|problems|exercises)\b/i.test(item.title)) return 'problems';
+  if (/\b(essay|report|paper|writing|reflection|research)\b/i.test(item.title)) return 'essay';
+  if (/\b(project|capstone)\b/i.test(item.title)) return 'project';
   return 'assignment';
 }
 

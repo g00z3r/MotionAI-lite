@@ -32,7 +32,7 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
   const from = addDays(date, -6), through = addDays(date, 6);
   const deadlines=academicDeadlines(state).filter(a=>a.gradePercent===null&&a.dueDate>=date&&a.dueDate<=through)
     .sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
-  const short = forecastWorkload({...state,today:date}).items.filter(item=>item.missing && item.due<=through).map(item=>item.title);
+  const short = forecastWorkload({...state,today:date}).items.filter(item=>item.missing && (item.due<=through || (!!item.startBy && item.startBy<=through))).map(item=>item.title);
   const milestones=(state.academicActivities||[]).flatMap(row=>{
     const rule=row.flexible?.milestone;
     if(!row.aggregate||row.optionalAssessment||!rule||rule.before<date||rule.before>addDays(date,7))return [];

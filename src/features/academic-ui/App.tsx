@@ -233,7 +233,7 @@ export default function App() {
             moveStudy={(id, day, minute) => openWorkflow({ view: 'move', id, destination: day + 'T' + clockValue(minute) })}
             sessionControls={<StudySessionControls session={timer} busy={busy} open={() => openWorkflow({ view: 'check-in' })}/>}/>
         </>}
-        {page === 'Courses' && <CourseWorkspace {...editor} selection={course} select={openCourse} grade={openGrade}/>}
+        {page === 'Courses' && <CourseWorkspace {...editor} selection={course} select={openCourse} grade={openGrade} openWorkload={id => openWorkflow({ view: 'workload', id })}/>}
         {page === 'Progress' && <Progress s={s} grade={openGrade} report={() => openWorkflow({ view: 'log' })}
           openCourse={id => openCourse({ id, section: 'Study target' })}/>}
         {page === 'Settings' && <Settings editor={editor} createSemester={(label, start, end) =>

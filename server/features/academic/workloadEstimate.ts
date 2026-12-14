@@ -1,9 +1,9 @@
 import { academicDeadlines, calendarDay } from '../../../shared/academicCalendar';
-import { assessmentKind, defaultStudyPlanning } from '../../../shared/studyWorkload';
-import type { StudentContext, StudyLog, StudyPurpose, WorkloadInputs } from '../../../shared/types';
+import { assessmentKind, defaultStudyPlanning, workloadCategory, type WorkloadCategory } from '../../../shared/studyWorkload';
+import type { StudentContext, StudyLog, StudyPurpose } from '../../../shared/types';
 
 export type Deadline = ReturnType<typeof academicDeadlines>[number];
-type Category = NonNullable<WorkloadInputs['activity']>;
+type Category = WorkloadCategory;
 const rounded = (n:number) => Math.max(5, Math.round(n / 5) * 5);
 const typical: Record<Category,number> = {reading:45, problems:75, essay:150, project:240, exam:120, assignment:65};
 const purpose: Record<Category,StudyPurpose> = {reading:'reading', problems:'problem-solving', essay:'writing', project:'assignment', exam:'exam-preparation', assignment:'assignment'};
@@ -11,15 +11,7 @@ const purpose: Record<Category,StudyPurpose> = {reading:'reading', problems:'pro
 export function workloadBasis(state:StudentContext, a:Deadline) {
   const spec = a.workload ?? {};
   const kind = assessmentKind(a);
-  let category = spec.activity;
-  if (!category) {
-    if (kind !== 'assignment') category = 'exam';
-    else if (/\b(reading|chapter|read)\b/i.test(a.title)) category = 'reading';
-    else if (/\b(problem set|problems|exercises)\b/i.test(a.title)) category = 'problems';
-    else if (/\b(essay|report|paper|writing|reflection|research)\b/i.test(a.title)) category = 'essay';
-    else if (/\b(project|capstone)\b/i.test(a.title)) category = 'project';
-    else category = 'assignment';
-  }
+  const category = workloadCategory(a);
   const course = state.courses.find(c=>c.id===a.courseId);
   const confidence = course?.confidence ?? 3;
   const source = spec.source?.normalize('NFKC').trim().toLowerCase();
@@ -89,10 +81,10 @@ export function workloadModel(state:StudentContext) {
     const comparable = spec.useHistory===false ? [] : history.filter(h=>h.id!==a.id && h.course===a.courseId &&
       h.category===basis.category && h.source===basis.source);
     const pageSamples = comparable.filter(h=>h.pages).map(h=>h.rate);
-    // A reported page count can inform subsequent work on the same source immediately.
-    const ownPages = (reports.get(a.id) ?? []).filter(l=>l.pagesRead && l.actualMinutes>0 && l.workloadEvidence?.source===basis.source);
-    if (basis.source && spec.useHistory!==false) pageSamples.push(...ownPages.map(l=>l.actualMinutes/l.pagesRead!));
-    const byPage = basis.category==='reading' && !!basis.quantity && !!basis.source && pageSamples.length>0;
+    // A reported page count can inform subsequent work on this reading or source immediately.
+    const ownPages = (reports.get(a.id) ?? []).filter(l=>l.pagesRead && l.actualMinutes>0 && (!basis.source || l.workloadEvidence?.source===basis.source));
+    if (basis.category==='reading' && spec.useHistory!==false) pageSamples.push(...ownPages.map(l=>l.actualMinutes/l.pagesRead!));
+    const byPage = basis.category==='reading' && !!basis.quantity && pageSamples.length>0;
     const samples = byPage ? pageSamples : comparable.filter(h=>!h.pages).map(h=>h.rate);
     const learned = rounded(byPage ? basis.quantity! * calibrate(samples,basis.pageRate)
       : basis.baseMinutes*calibrate(samples,1));

@@ -11,6 +11,7 @@ import { savePlanningAvailability } from './planning';
 import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
 import { workloadModel } from './workloadEstimate';
+import { reservationCheck } from './workloadForecast';
 
 function minor(changes: ScheduleChange[], state: StudentContext): boolean {
   if (!changes.length) return true;
@@ -29,10 +30,11 @@ type Adjustment = Pick<ScheduleChangeProposal,'repairDates'|'releaseAssessments'
 function retainRemainingStudy(state:StudentContext, assessmentIds:string[]) {
   const revised = new Map<string,StudySession|null>();
   const model=workloadModel(state);
+  const isReserved = reservationCheck(state);
   for (const assessment of model.deadlines.filter(a=>assessmentIds.includes(a.id))) {
     let remaining = assessment.gradePercent!==null ? 0 : model.estimate(assessment).remaining;
     const future = state.sessions.filter(s=>s.assessmentId===assessment.id&&s.status==='planned'&&s.date>=state.today)
-      .sort((a,b)=>a.date.localeCompare(b.date)||(a.mode==='timed'?Date.parse(a.start):Infinity)-(b.mode==='timed'?Date.parse(b.start):Infinity));
+      .sort((a,b)=>Number(isReserved(b))-Number(isReserved(a))||a.date.localeCompare(b.date)||(a.mode==='timed'?Date.parse(a.start):Infinity)-(b.mode==='timed'?Date.parse(b.start):Infinity));
     for (const session of future) {
       if (!remaining) { revised.set(session.id,null); continue; }
       if (remaining < session.durationMinutes) {
@@ -46,11 +48,18 @@ function retainRemainingStudy(state:StudentContext, assessmentIds:string[]) {
   return state.sessions.flatMap(session=>revised.has(session.id)?(revised.get(session.id)?[revised.get(session.id)!]:[]):[session]);
 }
 
+function dateExceedsCapacity(state: StudentContext, sessions: StudySession[], date: string): boolean {
+  try { validateSchedule(state, sessions, new Set([date])); return false; }
+  catch { return true; }
+}
+
 function propose(state: StudentContext, reason: string, start: string, end: string, intent?: import('../../../shared/types').ScheduleIntent, adjustment:Adjustment={}): ScheduleChangeProposal {
-  const result = adjustment.releaseAssessments ? {
-    sessions:retainRemainingStudy(state,adjustment.releaseAssessments),unscheduledMinutes:0,studyShortfalls:[],studyLimitException:false
-  } : adjustment.repairDates?.length===0 ? {sessions:state.sessions,unscheduledMinutes:0,studyShortfalls:[],studyLimitException:false}
-    : allocate(state,start,end,intent,adjustment.repairDates&&new Set(adjustment.repairDates));
+  const result = adjustment.releaseAssessments && adjustment.repairDates?.length ?
+    allocate({...state,sessions:retainRemainingStudy(state,adjustment.releaseAssessments)},start,end,intent,new Set(adjustment.repairDates))
+    : adjustment.releaseAssessments ? {
+      sessions:retainRemainingStudy(state,adjustment.releaseAssessments),unscheduledMinutes:0,studyShortfalls:[],studyLimitException:false
+    } : adjustment.repairDates?.length===0 ? {sessions:state.sessions,unscheduledMinutes:0,studyShortfalls:[],studyLimitException:false}
+      : allocate(state,start,end,intent,adjustment.repairDates&&new Set(adjustment.repairDates));
   const changes: ScheduleChange[]=[];
   const next=new Map(result.sessions.map(s=>[s.id,s]));
   for(const before of state.sessions) {
@@ -144,12 +153,13 @@ function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposa
 }
 // Atomic helper for C: preview and apply only the existing minor/no-change policy.
 export function reportAdjustment(state: StudentContext, reports:StudyReport[], confidenceChanged=false): Adjustment {
-  if (state.profile.studyPlanning?.mode === 'on-request' && !reports.some(report => report.outcome === 'finished' || report.outcome === 'progress')) {
-    return {repairDates:[]};
+  const onRequest = state.profile.studyPlanning?.mode === 'on-request';
+  if (onRequest && !reports.some(report => report.outcome === 'finished' || report.outcome === 'progress')) {
+    return dateExceedsCapacity(state, state.sessions, state.today) ? {repairDates:[state.today]} : {repairDates:[]};
   }
   // A report may change other work from the same source or category. Apply
   // the usual proposal policy only when another estimate actually changes.
-  if (state.profile.studyPlanning?.mode!=='on-request' && reports.some(r=>r.pagesRead || r.outcome==='finished')) {
+  if (!onRequest && reports.some(r=>r.pagesRead || r.outcome==='finished')) {
     const submitted=new Set(reports.map(r=>r.sessionId));
     const sessions=state.sessions.filter(s=>submitted.has(s.id));
     const touched=new Set(sessions.map(s=>s.assessmentId));
@@ -164,10 +174,13 @@ export function reportAdjustment(state: StudentContext, reports:StudyReport[], c
       return (estimate.opens<=nextWeek || planned.has(a.id)) && Math.abs(before.estimate(a).remaining-estimate.remaining)>=15;
     })) return {};
   }
-  if (reports.some(report=>report.remainingMinutes!==undefined) && state.profile.studyPlanning?.mode!=='on-request') return {};
-  if (reports.some(report=>report.outcome!=='finished'&&report.outcome!=='progress') || (confidenceChanged&&!reports.length)) return {};
-  const ids = new Set(reports.map(report=>state.sessions.find(s=>s.id===report.sessionId)?.assessmentId).filter((id):id is string=>!!id));
-  return ids.size ? {releaseAssessments:[...ids]} : {repairDates:[]};
+  if (!onRequest && reports.some(report=>report.remainingMinutes!==undefined)) return {};
+  if (!onRequest && (reports.some(report=>report.outcome!=='finished'&&report.outcome!=='progress') || (confidenceChanged&&!reports.length))) return {};
+  const ids = [...new Set(reports.map(report=>state.sessions.find(s=>s.id===report.sessionId)?.assessmentId).filter((id):id is string=>!!id))];
+  const trimmed = ids.length ? retainRemainingStudy(state, ids) : state.sessions;
+  const overflow = dateExceedsCapacity(state, trimmed, state.today);
+  if (overflow) return onRequest ? { ...(ids.length ? {releaseAssessments:ids} : {}), repairDates:[state.today] } : ids.length ? {} : {repairDates:[state.today]};
+  return ids.length ? {releaseAssessments:ids} : {repairDates:[]};
 }
 export function adaptAfterCheckIn(state: StudentContext, reportsSubmitted:StudyReport[], confidenceChanged:boolean): ScheduleChangeProposal {
   const latest=state.checkIns.at(-1);

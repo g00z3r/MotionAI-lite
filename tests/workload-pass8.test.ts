@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { createLegacyDemo } from './legacy-demo';
 import { forecastWorkload } from '../server/features/academic/workloadForecast';
 import { workloadModel } from '../server/features/academic/workloadEstimate';
-import { allocate } from '../server/features/academic/engine';
+import { allocate, validateSchedule } from '../server/features/academic/engine';
 import { createServices } from '../server/core/services';
 import { openStore } from '../server/core/store';
 import { schemas } from '../server/core/validation';
-import { calendarDay } from '../shared/academicCalendar';
-import { defaultStudyPlanning, defaultStudyWorkload } from '../shared/studyWorkload';
-import type { Assessment, WorkloadInputs } from '../shared/types';
+import { calendarDay, calendarWeekday } from '../shared/academicCalendar';
+import { instant } from '../shared/calendarTime';
+import { defaultStudyPlanning, defaultStudyWorkload, workloadCategory } from '../shared/studyWorkload';
+import type { AcademicActivity, Assessment, Course, StudentContext, WorkloadInputs } from '../shared/types';
 
 const first='2026-10-19';
 const date=(n:number)=>calendarDay(first,n);
@@ -261,5 +262,195 @@ test('workload service retains reviewed identities, rejects stale writes and mak
     await api.reportAssessmentWork({...record,actualMinutes:10,pagesRead:1,remainingMinutes:undefined,outcome:'finished',sourceRevision:store.read().revision});
     assert.equal((await api.getWorkloadOutlook({})).items.some(i=>i.id==='imported'),false);
     assert.equal((await openStore(path)).read().logs.length,2);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('independent study and extra actual minutes reconcile today safely without capacity-validation failure',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'motion-report-overflow-'));
+  try {
+    for (const mode of ['flexible','on-request'] as const) {
+      const store=await openStore(join(dir,mode+'.json'));
+      const s=workspace();
+      s.profile.studyPlanning={...defaultStudyPlanning,mode};
+      s.assessments=[item('essay',60,4,0),item('lab',60,4,0)];
+      s.sessions=[
+        {id:'s-essay',courseId:'calculus',assessmentId:'essay',title:'Essay',date:first,status:'planned',mode:'flexible',durationMinutes:30},
+        {id:'s-lab',courseId:'calculus',assessmentId:'lab',title:'Lab',date:first,status:'planned',mode:'flexible',durationMinutes:30}
+      ];
+      await store.mutate(state=>Object.assign(state,s,{revision:state.revision}));
+      const api=createServices(store);
+      await api.reportAssessmentWork({assessmentId:'lab',sourceRevision:store.read().revision,actualMinutes:60,outcome:'finished'});
+      const after=store.read();
+      assert.equal(after.logs.length,1);
+      assert.equal(after.sessions.some(x=>x.assessmentId==='lab' && x.status==='planned'),false);
+      if (mode==='on-request') {
+        assert.ok(after.sessions.filter(x=>x.status==='planned').length<=1,'on-request mode never invents new bookings');
+      }
+      validateSchedule(after,after.sessions,new Set(after.sessions.filter(x=>x.date>=first).map(x=>x.date)));
+    }
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('conflicting or stale reservations never double-penalize capacity, and partial progress keeps reserved sessions',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'motion-reservation-'));
+  try {
+    const s=workspace();
+    s.profile.studyWorkload!.weeklyMinutes=60;
+    s.assessments=[item('essay',60,1,0)];
+    // Reserved Monday 09:00-10:00, then a work shift blocks that exact slot.
+    s.sessions=[{id:'res',courseId:'calculus',assessmentId:'essay',title:'Essay',date:first,status:'planned',mode:'timed',
+      start:first+'T09:00:00-04:00',end:first+'T10:00:00-04:00',durationMinutes:60,reserved:true}];
+    s.commitments=[{id:'shift',title:'Shift',category:'work',start:first+'T09:00:00-04:00',end:first+'T10:00:00-04:00'}];
+    const out=forecastWorkload(s).items[0];
+    assert.equal(out.reserved,0);
+    assert.equal(out.missing,0,'Tuesday still has the full 60-minute weekly budget');
+    assert.equal(out.status,'check-fit');
+    // Stale reservation for an already-graded assessment must not consume weekly budget.
+    s.commitments=[];
+    s.assessments=[{...item('done',60,0,0),gradePercent:90},item('next',60,1,0)];
+    s.sessions=[{id:'stale',courseId:'calculus',assessmentId:'done',title:'Done',date:first,status:'planned',mode:'timed',
+      start:first+'T09:00:00-04:00',end:first+'T10:00:00-04:00',durationMinutes:60,reserved:true}];
+    assert.equal(shortage(s),0);
+    // Partial progress trims unreserved flexible sessions before a manually reserved timed session.
+    const store=await openStore(join(dir,'retain.json'));
+    const r=workspace();
+    r.assessments=[item('paper',100,4,0)];
+    const reservedStart=date(2)+'T09:00:00-04:00', reservedEnd=date(2)+'T10:00:00-04:00';
+    r.sessions=[
+      {id:'auto-1',courseId:'calculus',assessmentId:'paper',title:'Work',date:date(1),status:'planned',mode:'flexible',durationMinutes:40},
+      {id:'manual-1',courseId:'calculus',assessmentId:'paper',title:'Work',date:date(2),status:'planned',mode:'timed',start:reservedStart,end:reservedEnd,durationMinutes:60,reserved:true}
+    ];
+    await store.mutate(state=>Object.assign(state,r,{revision:state.revision}));
+    const api=createServices(store);
+    await api.reportAssessmentWork({assessmentId:'paper',sourceRevision:store.read().revision,actualMinutes:40,outcome:'progress'});
+    const kept=store.read().sessions.find(x=>x.id==='manual-1');
+    assert.ok(kept && kept.mode==='timed' && kept.durationMinutes===60 && kept.start===reservedStart,'manual reservation preserved intact');
+    assert.equal(store.read().sessions.some(x=>x.id==='auto-1'),false,'unreserved flexible session trimmed first');
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('forecast avoids false check-fit or provisional warnings and ignores sub-minimum slot fragments',()=>{
+  const s=workspace();
+  // Timed exam due Friday with open Mon-Thu in flexible mode should fit without due-day reservation warning.
+  const exam=item('midterm',120,4,0);
+  exam.start=date(4)+'T10:00:00-04:00'; exam.end=date(4)+'T11:00:00-04:00';
+  s.assessments=[exam];
+  const openExam=forecastWorkload(s).items[0];
+  assert.equal(openExam.status,'fits');
+  assert.equal(openExam.byDate[date(4)],undefined,'flexible witness keeps pre-exam work off exam due day when earlier days fit');
+  // When ONLY exam due day has time before the exam, flexible mode flags check-fit honestly.
+  s.availability=[{id:'fri',weekday:5,startTime:'08:00',endTime:'10:00'}];
+  const tightExam=forecastWorkload(s).items[0];
+  assert.equal(tightExam.missing,0);
+  assert.equal(tightExam.status,'check-fit');
+  assert.match(tightExam.fitNote ?? '',/Reserve a time/);
+  // With requireBreaks and ample days, two 30m tasks do not falsely trigger check-fit.
+  const b=workspace();
+  b.profile.studyPlanning={...defaultStudyPlanning,mode:'timed',requireBreaks:true};
+  b.assessments=[item('Essay',30,4,0),item('Quiz',30,4,0)];
+  assert.ok(forecastWorkload(b).items.every(i=>i.status==='fits'));
+  // Roster horizon marks only work that depends on unconfirmed dates provisional.
+  const w=workspace();
+  w.profile.workSchedule={knownThrough:date(2)};
+  w.assessments=[item('Early',60,4,0),item('Later',60,10,7)];
+  const wItems=forecastWorkload(w).items;
+  assert.equal(wItems.find(i=>i.id==='Early')?.provisional,false);
+  assert.equal(wItems.find(i=>i.id==='Later')?.provisional,true);
+  // Sub-minimum 10m fragment cannot absorb 10m of untimed completed study.
+  const f=workspace();
+  f.availability=[{id:'tiny',weekday:1,startTime:'08:00',endTime:'08:10'},{id:'real',weekday:1,startTime:'09:00',endTime:'10:00'}];
+  f.sessions=[{id:'done',courseId:'calculus',title:'Done',date:first,status:'completed',mode:'flexible',durationMinutes:30}];
+  f.logs=[{id:'l1',sessionId:'done',date:first,status:'completed',actualMinutes:30,outcome:'progress'}];
+  f.assessments=[item('Work',40,0,0)];
+  assert.equal(shortage(f),10,'60m usable minus 30m untimed leaves 30m, so 40m work is 10m short');
+});
+
+test('realistic 5-course semester keeps forecast and allocator aligned with zero false warnings or starved deadlines',()=>{
+  const timezone='America/Toronto';
+  const semester={id:'fall-2026',label:'Fall 2026',start:'2026-09-01',end:'2026-12-18'};
+  const ts=(day:string,clock:string)=>{const [h,m]=clock.split(':').map(Number);return new Date(instant(day,h*60+m,timezone)).toISOString();};
+  const mkCourse=(id:string,code:string,difficulty:number,confidence:number):Course=>({id,code,name:code,color:'#6659ce',difficulty,confidence,currentGrade:0,targetGrade:85,details:{term:'Fall 2026',delivery:'In person',gradingMode:'weighted'}});
+  const mkMeeting=(c:Course,kind:'lecture'|'tutorial'|'lab',weekdays:number[],startTime:string,endTime:string,startDate='2026-09-02',intervalWeeks=1):AcademicActivity=>({
+    id:c.id+'-'+kind,courseId:c.id,kind,title:c.code+' '+kind,confirmed:true,optional:false,schedule:{startDate,endDate:'2026-12-04',weekdays,startTime,endTime,intervalWeeks}
+  });
+  const calculus=mkCourse('calculus','MATH 135',4,3),computing=mkCourse('computing','CS 110',4,3),biology=mkCourse('biology','BIOL 120',3,4),history=mkCourse('history','HIST 150',3,3),philosophy=mkCourse('philosophy','PHIL 104',3,4);
+  const courses=[calculus,computing,biology,history,philosophy];
+  const mk=(c:Course,rows:[string,string,string,number,number,[string,string]?][]):Assessment[]=>rows.map(([id,title,day,weightPercent,estimatedStudyMinutes,examTime])=>{
+    const dueDate='2026-'+day;
+    return {id:c.id+'-'+id,courseId:c.id,title,dueDate,weightPercent,estimatedStudyMinutes,gradePercent:null,...(examTime&&{start:ts(dueDate,examTime[0]),end:ts(dueDate,examTime[1])})};
+  });
+  const state:StudentContext={
+    revision:0,semester,today:semester.start,
+    profile:{id:'demo',name:'Alex',timezone,semesterStart:semester.start,semesterEnd:semester.end,preferredSessionMinutes:80,studyPreference:'afternoon',classGapStudy:{enabled:true,weekdays:[1,2,3,4,5]},studyPlanning:structuredClone(defaultStudyPlanning),studyWorkload:{weeklyMinutes:720,dailyMinutes:180,latestFinish:'19:30',restDays:[6,7],protectedEvenings:[5],minimumBreak:10}},
+    courses,goals:courses.map(c=>({id:'g-'+c.id,courseId:c.id,targetGrade:85,weeklyMinutes:60})),
+    availability:[{id:'mon',weekday:1,startTime:'11:00',endTime:'17:30'},{id:'tue',weekday:2,startTime:'11:00',endTime:'18:30'},{id:'wed',weekday:3,startTime:'11:00',endTime:'17:30'},{id:'thu',weekday:4,startTime:'11:00',endTime:'18:30'},{id:'fri',weekday:5,startTime:'10:30',endTime:'15:30'}],
+    academicVersion:1,
+    academicActivities:[
+      mkMeeting(calculus,'lecture',[1,3,5],'09:30','10:20'),mkMeeting(calculus,'tutorial',[2],'13:30','14:20','2026-09-08'),
+      mkMeeting(computing,'lecture',[1,3],'13:00','14:20'),mkMeeting(computing,'lab',[4],'15:00','16:50','2026-09-10'),
+      mkMeeting(biology,'lecture',[2,4],'09:30','10:50'),mkMeeting(biology,'lab',[3],'15:00','17:50','2026-09-09',2),
+      mkMeeting(history,'lecture',[2,4],'11:30','12:50'),mkMeeting(history,'tutorial',[5],'11:30','12:20','2026-09-11'),
+      mkMeeting(philosophy,'lecture',[1,3],'10:30','11:50'),mkMeeting(philosophy,'tutorial',[5],'13:30','14:20','2026-09-11')
+    ],
+    academicExceptions:[{id:'labour-day',title:'Labour Day',kind:'cancellation',startDate:'2026-09-07',endDate:'2026-09-07'},{id:'reading-week',title:'Reading week',kind:'week',startDate:'2026-10-12',endDate:'2026-10-16'}],
+    assessments:[
+      ...mk(calculus,[['limits','Limits problem set','09-16',7,120],['derivatives','Derivatives quiz','09-28',5,55],['rates','Related rates problem set','10-07',8,150],['midterm','Calculus midterm','10-21',25,255,['18:00','19:30']],['optimization','Optimization problem set','11-06',10,150],['integrals','Integration quiz','11-26',5,65],['final','Calculus final exam','12-09',40,330,['09:00','12:00']]]),
+      ...mk(computing,[['setup','Setup quiz','09-04',3,30],['loops','Loops assignment','09-25',10,160],['files','Files assignment','10-08',12,205],['midterm','Programming midterm','10-22',20,240,['17:30','19:00']],['testing','Unit testing assignment','11-13',10,130],['project','Transit project','12-02',20,330],['final','Programming final exam','12-15',25,300,['14:00','16:30']]]),
+      ...mk(biology,[['population','Population lab worksheet','09-21',8,90],['selection','Natural selection quiz','10-01',7,60],['midterm','Ecology midterm','10-20',25,230,['17:00','18:30']],['report','Biodiversity lab report','11-09',15,210],['phylogeny','Phylogeny lab','11-23',10,110],['final','Ecology final exam','12-11',35,290,['13:30','16:00']]]),
+      ...mk(history,[['source','Street map analysis','09-24',15,150],['midterm','Modern cities midterm','10-27',20,210,['17:00','18:30']],['bibliography','Annotated bibliography','11-05',15,160],['essay','Housing reform essay','11-27',30,340],['final','Modern cities final exam','12-17',20,210,['09:00','11:00']]]),
+      ...mk(philosophy,[['arguments','Arguments quiz','09-18',5,50],['utilitarianism','Utilitarianism paper','10-02',15,160],['midterm','Ethical theories midterm','10-30',20,190,['15:30','17:00']],['case','Informed consent case','11-12',15,180],['essay','Distributive justice essay','12-04',20,290],['final','Ethics final exam','12-14',25,240,['09:00','11:00']]])
+    ],
+    documents:[],syllabusImports:[],commitments:[],sessions:[],logs:[],checkIns:[],proposals:[]
+  };
+  const out=forecastWorkload(state);
+  assert.equal(out.items.length,31);
+  assert.equal(out.items.filter(i=>i.missing>0).length,0);
+  assert.equal(out.items.filter(i=>i.status==='check-fit').length,0,'zero false check-fit alarms across 31 realistic assessments');
+  const plan=allocate(state,semester.start,semester.end);
+  assert.equal(plan.unscheduledMinutes,0,'allocator matches feasible forecast with zero starved deadlines');
+  assert.ok(plan.sessions.every(s=>calendarWeekday(s.date)<6),'protected weekends remain free');
+  validateSchedule(state,plan.sessions,new Set(plan.sessions.map(s=>s.date)));
+  const repeat=allocate({...state,sessions:plan.sessions},semester.start,semester.end);
+  assert.deepEqual(repeat.sessions,plan.sessions,'repeat allocation has zero churn');
+});
+
+test('category parity, unnamed own-page pace, estimate override clearing correction, overdue/undated items and semester isolation',async()=>{
+  assert.equal(workloadCategory({title:'Chapter 3 Reading Quiz',planningKind:undefined}),'exam');
+  assert.equal(workloadCategory({title:'Chapter 3 Reading',planningKind:undefined}),'reading');
+  const dir=await mkdtemp(join(tmpdir(),'motion-isolation-'));
+  try {
+    const store=await openStore(join(dir,'db.json'));
+    const s=workspace();
+    s.assessments=[
+      {...item('unnamed-read',undefined,4,0),title:'Chapter 4 Reading',workload:{activity:'reading',quantity:20}},
+      {...item('other-read',undefined,5,0),title:'Chapter 5 Reading',workload:{activity:'reading',quantity:20}},
+      {...item('overdue',60,-2,-5),title:'Late lab'}
+    ];
+    s.academicActivities=[{id:'undated',courseId:'calculus',kind:'assessment',title:'TBA Reading',optional:false,confirmed:false}];
+    await store.mutate(state=>Object.assign(state,s,{revision:state.revision}));
+    const api=createServices(store);
+    // Overdue ungraded work does not trigger false future shortages; undated item is counted and editable.
+    const initial=await api.getWorkloadOutlook({});
+    assert.equal(initial.undated,1);
+    assert.equal(initial.items.some(i=>i.id==='overdue'),false);
+    await api.saveWorkload({assessmentId:'undated',sourceRevision:store.read().revision,estimatedStudyMinutes:90,workload:{activity:'reading',quantity:15,source:'Reader',minutesPerPage:6}});
+    assert.equal(store.read().academicActivities![0].estimatedStudyMinutes,90);
+    // Unnamed reading adapts its own remaining pace from ownPages without leaking to another unnamed reading.
+    await api.reportAssessmentWork({assessmentId:'unnamed-read',sourceRevision:store.read().revision,actualMinutes:40,pagesRead:5,outcome:'progress'});
+    const afterOwn=await api.getWorkloadOutlook({});
+    assert.ok(afterOwn.items.find(i=>i.id==='unnamed-read')!.estimate>80,'own reading pace updates from its own reported pages');
+    assert.equal(afterOwn.items.find(i=>i.id==='other-read')!.estimate,80,'unnamed reading pages do not leak across separate readings');
+    // Explicit estimate change clears stale remainingCorrection.
+    await api.saveWorkload({assessmentId:'other-read',sourceRevision:store.read().revision,estimatedStudyMinutes:null,remainingMinutes:50,workload:{activity:'reading',quantity:20}});
+    assert.equal((await api.getWorkloadOutlook({})).items.find(i=>i.id==='other-read')!.minutes,50);
+    await api.saveWorkload({assessmentId:'other-read',sourceRevision:store.read().revision,estimatedStudyMinutes:120,workload:{activity:'reading',quantity:20}});
+    assert.equal((await api.getWorkloadOutlook({})).items.find(i=>i.id==='other-read')!.minutes,120);
+    // Semester isolation: another semester has clean outlook and wrong scope is rejected.
+    const firstId=store.read().semester.id;
+    const second=await api.createSemester({label:'Winter 2027',start:'2027-01-05',end:'2027-04-20'});
+    await api.selectSemester({id:second.id});
+    assert.equal((await api.getWorkloadOutlook({})).items.length,0);
+    const wrongScope=createServices(store.scope(firstId));
+    await assert.rejects(wrongScope.saveWorkload({assessmentId:'other-read',sourceRevision:store.read().revision,estimatedStudyMinutes:100,workload:{}}),/semester/i);
   } finally {await rm(dir,{recursive:true,force:true});}
 });
