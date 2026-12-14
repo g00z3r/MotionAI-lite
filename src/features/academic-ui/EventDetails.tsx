@@ -16,10 +16,12 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
   s: StudentContext; entry: CalendarEntry; busy: boolean; save: Save; close: () => void;
   workflow: (workflow: Workflow) => void; editEvent: (start: EventStart) => void; openCourse: (selection: CourseSelection) => void;
 }) {
+  const [postpone, setPostpone] = useState(false);
   const [editing, setEditing] = useState(false);
   const course = s.courses.find(c => c.id === entry.courseId);
   const session = entry.type === 'study' ? s.sessions.find(item => item.id === entry.id) : undefined;
   const deadline = entry.type === 'deadline' ? academicDeadlines(s).find(item => item.id === entry.id) : undefined;
+  const canPostpone = session?.mode === 'flexible' && session.status === 'planned' && session.date >= s.today && !!session.assessmentId;
   const assessed = deadline && s.assessments.find(item => item.id === deadline.id);
   const commitment = entry.type === 'personal' || entry.type === 'work' ? s.commitments.find(item => item.id === entry.id) : undefined;
   const occurrence = entry.type === 'class' || entry.type === 'opportunity'
@@ -43,10 +45,13 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       {log && <div><dt>Result</dt><dd>{log.outcome ? studyOutcomeLabels[log.outcome] + ' · ' + log.actualMinutes + ' min'
         : log.status === 'missed' ? 'Missed' : log.actualMinutes + ' min studied'}</dd></div>}
     </dl>
-    {session?.purpose&&<details className="workspace-disclosure"><summary>Study tip</summary><p>{studyPurpose[session.purpose].approach}</p></details>}
+    {session?.purpose&&<details className="workspace-disclosure"><summary>Study tip</summary><p>{studyPurpose[session.purpose].approach}</p>
+      {session.durationMinutes>=45&&<p>Take a short break when you reach a stopping point.</p>}</details>}
     <div className="form-actions">
       {session?.status === 'planned' && session.date <= s.today && <button onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
-      {session?.status === 'planned' && session.date >= s.today && <button className="secondary" onClick={() => workflow({ view: 'move', id: session.id })}>Move session</button>}
+      {session?.status === 'planned' && session.date >= s.today && <button className="secondary" onClick={() => workflow({ view: 'move', id: session.id })}>{session.mode === 'timed' ? 'Move session' : 'Reserve time'}</button>}
+      {canPostpone && <button className="text-button" aria-expanded={postpone} onClick={() => setPostpone(!postpone)}>Choose a later day</button>}
+      {deadline && <button className="secondary" onClick={()=>workflow({view:'workload',id:deadline.id})}>Review workload</button>}
       {assessed && <button onClick={() => workflow({ view: 'grades', id: assessed.id })}>{assessed.gradePercent === null ? 'Record grade' : 'Edit grade'}</button>}
       {commitment && localParts(Date.parse(commitment.start), zone).date >= s.today && <button
         onClick={() => editEvent({ date: entry.date, commitmentId: commitment.id, category: commitment.category })}>Edit event</button>}
@@ -59,6 +64,16 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
         id: course.id, section: occurrence ? 'Timetable' : 'Assessments', assessmentId: deadline?.id || session?.assessmentId
       })}>{occurrence ? 'Open timetable' : deadline || session?.assessmentId ? 'Open assessment in course' : 'Open course'}</button>}
     </div>
+    {postpone && canPostpone && <form onSubmit={event=>{
+      event.preventDefault();
+      const date = String(new FormData(event.currentTarget).get('postpone-date'));
+      void save(() => services.previewScheduleChanges({reason:'Postpone '+session.title, applyIfSimple:true,
+        intent:{postpone:{sessionId:session.id,date}}})).then(result => result.status === 'applied' ? close() : workflow({view:'review'})).catch(()=>{});
+    }}>
+      <label>Move the recommendation to<input type="date" name="postpone-date" required min={calendarDay(session.date,1)} max={s.semester.end}
+        defaultValue={calendarDay(session.date,1)}/></label>
+      <button disabled={busy}>Save day</button>
+    </form>}
   </div>;
 }
 

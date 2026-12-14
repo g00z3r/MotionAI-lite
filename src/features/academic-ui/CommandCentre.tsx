@@ -2,18 +2,19 @@ import { useState } from 'react';
 import type { AcademicGoal, Assessment, StudentContext } from '../../../shared/types';
 import { services } from '../../api';
 import { CommitmentActions, PlanActions, MoveStudyForm } from './PlanningActions';
+import { WorkloadEditor } from './Workload';
 import { ProposalReview } from './ProposalReview';
 import { StudyReport } from './StudyReport';
 import type { EventStart } from './Planner';
 import { monthDay } from './workspaceDates';
 
-export type WorkflowView = 'log' | 'check-in' | 'grades' | 'time-off' | 'commitments' | 'plan' | 'review' | 'move';
+export type WorkflowView = 'log' | 'check-in' | 'grades' | 'time-off' | 'commitments' | 'plan' | 'review' | 'move' | 'workload';
 export type Workflow = { view: WorkflowView; start?: EventStart; id?: string; destination?: string };
 export const workflowTitles: Record<WorkflowView, string> = {
-  log: 'Report study', 'check-in': 'Daily check-in', grades: 'Record a grade', 'time-off': 'Book time off',
-  commitments: 'Add an event', plan: 'Study plan', review: 'Suggested changes', move: 'Move study session'
+  workload:'Assessment workload', log: 'Report study', 'check-in': 'Daily check-in', grades: 'Record a grade', 'time-off': 'Book time off',
+  commitments: 'Add an event', plan: 'Study plan', review: 'Suggested changes', move: 'Study time'
 };
-export type Save = (work: () => Promise<unknown>, message?: string|(()=>string)) => Promise<void>;
+export type Save = <T>(work: () => Promise<T>, message?: string|(()=>string)) => Promise<T>;
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function WorkflowContent({ s, busy, save, workflow, open, close, finishCheckIn }: {
@@ -26,11 +27,12 @@ export function WorkflowContent({ s, busy, save, workflow, open, close, finishCh
   const apply = (work: () => Promise<unknown>, message: string, done?: () => void) =>
     void save(work, message).then(done).catch(() => {});
   if (view === 'log' || view === 'check-in') return <StudyReport s={s} checkIn={view === 'check-in'} save={save} initialSession={id}
-    done={() => { if (view === 'check-in') { finishCheckIn(); review(); } else close(); }}/>;
+    done={needsReview => { if (view === 'check-in') finishCheckIn(); if (needsReview) review(); else close(); }}/>;
   if (view === 'time-off' || view === 'commitments') return <CommitmentActions
     s={s} busy={busy} save={save} timeOff={view === 'time-off'} start={start} review={review} close={close}/>;
   if (view === 'plan') return <PlanActions s={s} busy={busy} save={save} review={review}/>;
-  if (view === 'move') return <MoveStudyForm s={s} busy={busy} save={save} review={review} id={id!} destination={destination}/>;
+  if (view === 'move') return <MoveStudyForm s={s} busy={busy} save={save} review={review} close={close} id={id!} destination={destination}/>;
+  if (view === 'workload' && id) return <WorkloadEditor key={id} s={s} id={id} save={save} close={close}/>;
   if (view === 'grades') return <GradeForm s={s} busy={busy} save={save} id={id} done={close}/>;
   if (!proposal || proposal.status === 'discarded') return <p className="empty-line">There are no suggested changes to review.</p>;
   return <ProposalReview proposal={proposal} s={s} busy={busy}

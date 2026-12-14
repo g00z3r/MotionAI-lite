@@ -1,4 +1,7 @@
 import { academicDeadlines, calendarDay } from '../../../shared/academicCalendar';
+import { forecastWorkload } from './workloadForecast';
+import { workloadModel } from './workloadEstimate';
+export { assessmentEffort } from './workloadEstimate';
 import type { Course, StudentContext, StudyPurpose, StudySession } from '../../../shared/types';
 
 type Deadline = ReturnType<typeof academicDeadlines>[number];
@@ -23,27 +26,6 @@ export function priority(state: StudentContext, course: Course, date: string) {
   return coursePriority(state, course, date) + urgency;
 }
 
-function assessmentPurpose(a: Deadline): StudyPurpose {
-  if (a.start || /\b(exam|midterm|test|quiz)\b/i.test(a.title)) return 'exam-preparation';
-  if (/\b(research|bibliography)\b/i.test(a.title)) return 'research';
-  if (/\b(essay|report|paper|writing|reflection)\b/i.test(a.title)) return 'writing';
-  if (/\b(reading|chapter)\b/i.test(a.title)) return 'reading';
-  if (/\b(problem set|practice problems|mathematics)\b/i.test(a.title)) return 'problem-solving';
-  return 'assignment';
-}
-
-export function assessmentEffort(state: StudentContext, assessment: Deadline) {
-  const purpose = assessmentPurpose(assessment);
-  const course = state.courses.find(c=>c.id===assessment.courseId);
-  const quiz = /\bquiz\b/i.test(assessment.title);
-  const substantial = purpose==='writing'||purpose==='research'||/\b(final|cumulative)\b/i.test(assessment.title);
-  const adjustment = ((course?.difficulty ?? 3)-3)*5 + (3-(course?.confidence ?? 3))*5;
-  const size = assessment.estimatedStudyMinutes ?? Math.min(360,Math.max(20,
-    Math.round(((quiz?20:substantial?60:35)+(assessment.weightPercent??0)*(quiz?2:4)+adjustment)/5)*5));
-  const lead = Math.min(28,Math.max(quiz?2:substantial?9:4,Math.ceil(size/(quiz?30:substantial?13:20))));
-  return { purpose, size, lead };
-}
-
 export interface StudyTask {
   courseId: string;
   assessment?: Deadline;
@@ -53,6 +35,7 @@ export interface StudyTask {
   remaining: number;
   placed: number;
   score: number;
+  forecastDays?: Record<string,number>;
 }
 
 export function studyDemand(state: StudentContext, start: string, end: string, fixed: StudySession[], minimum: number) {
@@ -62,19 +45,20 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
     return session ? [{ log, session }] : [];
   });
   const logById = new Map(reports.map(({ log }) => [log.sessionId, log]));
-  const deadlines = academicDeadlines(state);
+  const model = workloadModel(state);
+  const deadlines = model.deadlines;
+  const outlook = state.profile.studyPlanning && start===state.today ?
+    new Map(forecastWorkload(state,true).items.map(item=>[item.id,item])) : undefined;
   const assessments = deadlines.flatMap(assessment => {
     if (assessment.gradePercent !== null || assessment.dueDate < start) return [];
-    const {purpose,size,lead} = assessmentEffort(state,assessment);
-    const opens = laterDate(start, calendarDay(assessment.dueDate, -lead));
+    const estimate = model.estimate(assessment);
+    const {purpose} = estimate;
+    const opens = laterDate(start, estimate.opens);
     if (opens > end) return [];
     const previous = reports.filter(r => r.session.assessmentId === assessment.id && r.session.courseId === assessment.courseId);
-    const decision = previous.filter(r=>r.log.outcome==='finished'||r.log.outcome==='struggling').at(-1);
-    if (decision?.log.outcome === 'finished') return [];
-    const progress = previous.reduce((sum, { log }) => sum + (log.outcome === 'struggling' || !log.outcome ? 0 : log.actualMinutes), 0);
-    const reserved = fixed.filter(s => s.assessmentId === assessment.id && s.date >= start && s.date <= assessment.dueDate && s.status === 'planned')
+    const reserved = fixed.filter(s => s.assessmentId === assessment.id && s.date >= start && (!assessment.workload?.releaseDate || s.date>=assessment.workload.releaseDate) && s.date <= assessment.dueDate && s.status === 'planned')
       .reduce((sum, s) => sum + s.durationMinutes, 0);
-    const remaining = Math.max(0, size - progress - reserved);
+    const remaining = Math.max(0, estimate.remaining - reserved);
     const recent = previous.filter(r => r.log.date >= calendarDay(state.today, -14));
     const reassessed = recent.some(r => r.log.status === 'missed' || r.log.outcome === 'struggling' || r.log.outcome === 'progress');
     // After a reported miss, another session on that same day can reuse existing time but
@@ -107,27 +91,38 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
       if (!need) continue;
       let throughWeek = 0, all = 0, thisWeek = 0;
       for (let date = opens; date <= assessment.dueDate; date = calendarDay(date, 1)) {
-        const weight = dayWeight(date, assessment.courseId) * (date === assessment.dueDate ? .6 : 1);
+        const fraction = daysBetween(opens,date)/Math.max(1,daysBetween(opens,assessment.dueDate));
+        const pacing = assessment.workload?.pacing;
+        const distribution = pacing==='early' ? 2-1.5*fraction : pacing==='late' ? .5+1.5*fraction : 1;
+        const weight = dayWeight(date, assessment.courseId) * distribution * (date === assessment.dueDate ? .6 : 1)
+          * (assessment.workload?.finishDaysEarly && date>calendarDay(assessment.dueDate,-assessment.workload.finishDaysEarly) ? .05 : 1);
         all += weight;
         if (date <= finish) throughWeek += weight;
         if (date >= begin && date <= finish) thisWeek += weight;
       }
       // Pace effort over usable days and carry an earlier week's shortfall forward
       // only while this same assessment is still actionable.
-      const target = all ? Math.min(size, Math.ceil(size * throughWeek / all)) : size;
+      const forecast = outlook?.get(assessment.id);
+      const byDate = forecast?.byDate ?? {};
+      // A joint capacity assignment can require work this week even when proportional
+      // pacing would leave most of it for a later, already committed week.
+      const capacityFloor = Object.entries(byDate).reduce((n,[date,minutes])=>n+(date>=start && date<=finish?minutes:0),0);
+      const target = Math.min(size,Math.max(capacityFloor,all ? Math.ceil(size * throughWeek / all) : size));
       if (!thisWeek && finish < assessment.dueDate && all) continue;
       const requested = target > placed && target - placed < minimum && finish < assessment.dueDate
         ? Math.min(size, placed + minimum) : target;
       item.requested = Math.max(item.requested, requested);
       const remaining = Math.max(0, requested - placed);
       if (remaining) tasks.push({
-        courseId: assessment.courseId, assessment, purpose, remaining, placed: 0, start: begin, end: finish,
+        courseId: assessment.courseId, assessment, purpose, remaining,
+        forecastDays:forecast && (need.goal?.studyWeekdays || forecast.windowCapacity<=size*1.2) && assessments.some(other=>other!==item && other.opens<=finish && other.assessment.dueDate>=begin) ? byDate : undefined, placed: 0, start: begin, end: finish,
         score: need.score + 6 + (assessment.weightPercent??0) / 15 + 5 / (1 + daysBetween(begin, assessment.dueDate) / 4)
           + (reassessed ? 1 : 0)
       });
     }
+    if (state.profile.studyPlanning?.optionalReview === false) return tasks;
     for (const { course, goal, score, reviewShare, reviewNeed, struggling } of needs.values()) {
-      const target = Math.round(Math.min(goal?.weeklyMinutes || 0,reviewNeed) * reviewShare);
+      const target = Math.round(Math.min(goal?.weeklyMinutes || 0,state.profile.studyPlanning ? 20 : reviewNeed) * reviewShare);
       const activity = state.sessions.filter(s => s.courseId === course.id && s.date >= termFrom && s.date <= termTo);
       const credit = activity.reduce((total, s) => {
         const log = logById.get(s.id);
@@ -160,6 +155,6 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
     },
     avoidNewToday: new Set(assessments.filter(a => a.avoidNewToday).map(a => a.assessment.id)),
     shortfalls: () => assessments.flatMap(a => a.requested > a.placed
-      ? [{ assessmentId: a.assessment.id, minutes: a.requested - a.placed }] : []),
+      ? [{ assessmentId: a.assessment.id, minutes: a.requested - a.placed, estimateMinutes:a.size }] : []),
   };
 }

@@ -5,6 +5,8 @@ import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 import { adaptAfterCheckIn, previewAfterEdit, reportAdjustment } from '../academic/services';
 import { academicBriefing } from '../academic/planning';
+import { workloadBasis } from '../academic/workloadEstimate';
+import { academicDeadlines } from '../../../shared/academicCalendar';
 import { studyReportSchema } from '../../core/validation';
 
 export function recordStudy(state: StudentContext, input: StudyReport): StudyLog {
@@ -12,9 +14,13 @@ export function recordStudy(state: StudentContext, input: StudyReport): StudyLog
   const session = requireRecord(state.sessions.find(s => s.id === input.sessionId), 'Session');
   if (session.date > state.today) throw new ServiceError('FUTURE_SESSION', 'Cannot log a future session.');
   if (session.status !== 'planned') throw new ServiceError('ALREADY_LOGGED', 'This session already has a result.');
+  const item = academicDeadlines(state).find(a=>a.id===session.assessmentId && a.courseId===session.courseId);
+  const evidence = item && workloadBasis(state,item);
+  if ((input.pagesRead!==undefined && evidence?.category!=='reading') || (input.remainingMinutes!==undefined && !item))
+    throw new ServiceError('INVALID_INPUT','This progress measure does not apply to this work.');
   session.status = input.status;
   if (input.confidence !== undefined) requireRecord(state.courses.find(c => c.id === session.courseId), 'Course').confidence = input.confidence;
-  const log: StudyLog = { ...input, id: randomUUID(), date: state.today };
+  const log: StudyLog = { ...input, ...(evidence && {workloadEvidence:evidence}), id: randomUUID(), date: state.today };
   state.logs.push(log);
   return log;
 }

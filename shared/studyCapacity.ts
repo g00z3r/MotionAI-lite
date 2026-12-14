@@ -1,4 +1,4 @@
-import type { StudentContext } from './types';
+import type { StudentContext, StudyWorkload } from './types';
 import { instant } from './calendarTime';
 import { academicDeadlines, academicOccurrences, calendarWeekday, isClassKind } from './academicCalendar';
 
@@ -33,6 +33,23 @@ function mergeSlots(raw: Slot[]): Slot[] {
   }
   return slots;
 }
+export function sustainableDay(state:StudentContext, date:string, rule:StudyWorkload) {
+  const zone = state.profile.timezone, weekday = calendarWeekday(date);
+  const midnight = instant(date,0,zone), dayEnd = instant(date,1440,zone);
+  const finish = Number(rule.latestFinish.slice(0,2))*60 + Number(rule.latestFinish.slice(3));
+  const cutoff = studyBoundary(date, Math.min(finish,rule.protectedEvenings.includes(weekday)?1020:1440), zone);
+  const available = studyCapacity(state,date);
+  const fixed = available.occupied.filter(s=>s.start<dayEnd+30*MINUTE && s.end>midnight-30*MINUTE);
+  const open = fixed.reduce((free,s)=>subtract(free,s.start,s.end),[{start:midnight,end:dayEnd}]);
+  const busy = (dayEnd-midnight-open.reduce((ms,s)=>ms+s.end-s.start,0))/MINUTE;
+  const limit = Math.max(0,rule.dailyMinutes-15*Math.ceil(Math.max(0,busy-180)/60));
+  return {available,fixed,limit,cutoff,midnight,dayEnd};
+}
+
+export function weekBudget(rule:StudyWorkload, from:string, through:string) {
+  return Math.floor(rule.weeklyMinutes*(1+(Date.parse(through)-Date.parse(from))/86400000)/7);
+}
+
 export function studyCapacity(state: StudentContext, date: string) {
   const weekday = calendarWeekday(date);
   const clock = (s: string) => Number(s.slice(0,2))*60+Number(s.slice(3));

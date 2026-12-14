@@ -100,13 +100,14 @@ export default function App() {
     setBusy(true);
     setMessage({ tone: 'busy', text: 'Saving…' });
     try {
-      await work();
+      const result = await work();
       await client.invalidateQueries({ queryKey: ['context'] });
       if (client.getQueryState(['context'])?.status === 'error') {
         setMessage({ tone: 'error', text: 'Saved. Refresh the workspace to see the update.' });
       } else {
         setMessage({ tone: 'success', text: typeof success==='function'?success():success });
       }
+      return result;
     } catch (failure) {
       const text = failure instanceof Error ? failure.message : 'Could not save. Check your entries and try again.';
       if (afterSave.current) setGuardError(text);
@@ -238,7 +239,7 @@ export default function App() {
         {page === 'Settings' && <Settings editor={editor} createSemester={(label, start, end) =>
           switchSemester('', async () => (await services.createSemester({ label, start, end })).id)}/>}
         {page === 'Import' && <section className="workspace-page import-page">
-          <div className="page-heading"><h1 tabIndex={-1}>Import syllabus</h1><button className="secondary" onClick={() => go('Courses')}>Back to courses</button></div>
+          <div className="page-heading"><h1 tabIndex={-1}>Course setup</h1><button className="secondary" onClick={() => go('Courses')}>Back to courses</button></div>
           <SetupUpload {...editor} onImported={id => openCourse({ id, section: 'Assessments' })}/>
         </section>}
       </div>}

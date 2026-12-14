@@ -1,3 +1,4 @@
+import { workloadServices } from '../features/academic/workloadServices';
 import { inspectDocument } from '../features/academic/documentSearch';
 import { editingServices } from '../features/academic/editing';
 import type { ApplicationServices } from '../../shared/services';
@@ -12,7 +13,7 @@ import { syllabusServices } from '../features/academic/syllabusReview';
 import { studyPreferencesSchema } from './validation';
 import { structureServices } from '../features/academic/structures';
 export function createServices(store: Store): ApplicationServices {
-  return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store),
+  return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...workloadServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store),
     addCommitment: input => store.mutate(state => {
       const commitment = addCommitmentToDraft(state, input);
       previewAfterEdit(state, 'Commitment added: reconcile study time around fixed commitments',{repairDates:changedBlockDates(state,[],[commitment])});
@@ -32,7 +33,12 @@ export function createServices(store: Store): ApplicationServices {
         availability,state.profile,state.availability);
       Object.assign(state.profile,profile);
       savePlanningAvailability(state,{availability},false);
-      if (changesStudy) previewAfterEdit(state,'Study preferences and availability updated');
+      if (changesStudy) {
+        const repairDates = state.profile.studyPlanning?.mode === 'on-request'
+          ? [...new Set(state.sessions.filter(item=>item.status==='planned' && item.date>=state.today).map(item=>item.date))]
+          : undefined;
+        previewAfterEdit(state,'Study preferences and availability updated',repairDates ? {repairDates} : {},true);
+      }
       return state.availability;
     }),
     updateAvailability: input => store.mutate(state => savePlanningAvailability(state,input))

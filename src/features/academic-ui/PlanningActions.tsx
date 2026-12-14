@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudySession } from '../../../shared/types';
+import { studyCapacity, subtract } from '../../../shared/studyCapacity';
 import { localParts } from '../../../shared/calendarTime';
 import { calendarDay, eventLabels } from '../../../shared/academicCalendar';
 import { services } from '../../api';
@@ -152,21 +153,29 @@ const moveInput = (s: StudentContext, session: StudySession, destination: string
   return { reason: 'Move ' + session.title, intent: { moves: [{ sessionId: session.id, start, end }] } };
 };
 
-export function MoveStudyForm({ s, save, busy, review, id, destination }: {
-  s: StudentContext; save: Save; busy: boolean; review: () => void; id: string; destination?: string;
+export function MoveStudyForm({ s, save, busy, review, close, id, destination }: {
+  s: StudentContext; save: Save; busy: boolean; review: () => void; close: () => void; id: string; destination?: string;
 }) {
   const session = s.sessions.find(item => item.id === id && item.status === 'planned' && item.date >= s.today);
   if (!session) return <p>This session can no longer be moved.</p>;
+  const zone = s.profile.timezone;
+  const booked = s.sessions.filter(item=>item.mode==='timed'&&item.status!=='missed'&&item.date===session.date);
+  const windows = session.mode==='flexible' ? booked.reduce((slots,item)=>item.mode==='timed'
+    ? subtract(slots,Date.parse(item.start),Date.parse(item.end)) : slots,studyCapacity(s,session.date).slots) : [];
+  const firstFit = windows.find(slot=>slot.end-slot.start>=session.durationMinutes*60_000);
+  const start = session.mode === 'timed' ? dateInput(session.start,zone) : firstFit
+    ? dateInput(new Date(firstFit.start).toISOString(),zone) : '';
   return <form onSubmit={event => {
     event.preventDefault();
     const input = String(new FormData(event.currentTarget).get('destination'));
-    void save(() => services.previewScheduleChanges(moveInput(s, session, input)), 'Move ready to review.').then(review).catch(() => {});
+    void save(() => services.previewScheduleChanges({...moveInput(s,session,input), applyIfSimple: session.mode === 'flexible'}))
+      .then(result => result.status === 'applied' ? close() : review()).catch(() => {});
   }}>
     <div className="form-context"><strong>{s.courses.find(course => course.id === session.courseId)?.code} · {session.title}</strong>
       <p>{session.mode === 'timed' ? localTime(session.start, s.profile.timezone) : monthDay(session.date) + ' · Flexible'} · {session.durationMinutes} min</p></div>
-    <label>New start<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
-      defaultValue={destination || (session.mode === 'timed' ? dateInput(session.start, s.profile.timezone) : '')}/></label>
-    <button disabled={busy}>{busy ? 'Checking calendar…' : 'Review move'}</button>
+    <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
+      defaultValue={destination || start}/></label>
+    <button disabled={busy}>{busy ? 'Checking calendar…' : session.mode === 'flexible' ? 'Reserve time' : 'Review move'}</button>
   </form>;
 }
 

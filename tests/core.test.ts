@@ -8,11 +8,22 @@ import { createServices } from '../server/core/services';
 import { schemas } from '../server/core/validation';
 import { createLegacyDemo } from './legacy-demo';
 
+async function openTimedFixture(path: string) {
+  const store = await openStore(path);
+  const fixture = createSeed(null);
+  await store.mutate(state=>{
+    state.profile = fixture.profile;
+    state.sessions = fixture.sessions;
+    state.logs = fixture.logs;
+  });
+  return store;
+}
+
 test('check-in persists, approval protects history, and stale proposals cannot apply', async () => {
   const directory=await mkdtemp(join(tmpdir(),'motion-test-'));
   try {
     const path=join(directory,'db.json');
-    const store=await openStore(path); const services=createServices(store);
+    const store=await openTimedFixture(path); const services=createServices(store);
     const before=store.read();
     const missed=before.sessions.find(s=>s.date===before.today && s.status==='planned')!;
     const result=await services.submitCheckIn({date:before.today,confidence:{calculus:1},note:'Missed study',reports:[{sessionId:missed.id,actualMinutes:0,status:'missed',outcome:'skipped'}]});
@@ -116,7 +127,7 @@ test('calendar views separate untimed items and rebuild lanes for visible event 
 test('commitments validate timestamps, persist in the active semester and preserve schedules',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'motion-commitment-'));
  try{
-  const path=join(directory,'db.json');const store=await openStore(path);const services=createServices(store);const before=store.read();
+  const path=join(directory,'db.json');const store=await openTimedFixture(path);const services=createServices(store);const before=store.read();
   const input={title:'  Campus shift  ',start:'2026-10-22T14:00:00-04:00',end:'2026-10-22T16:00:00-04:00'};
   const saved=await services.addCommitment(input);assert.ok(saved.id);assert.equal(saved.title,'Campus shift');
   assert.ok((await services.getSchedule({start:'2026-10-22',end:'2026-10-22'})).commitments.some(c=>c.id===saved.id));
@@ -199,7 +210,7 @@ test('minor moves, major approval, nullable changes, idempotency and atomic vali
 test('semester range uses the shared allocator and regeneration adds no duplicates',async()=>{
   const directory=await mkdtemp(join(tmpdir(),'motion-engine-'));
   try {
-    const store=await openStore(join(directory,'db.json'));const services=createServices(store);
+    const store=await openTimedFixture(join(directory,'db.json'));const services=createServices(store);
     await store.mutate(s=>{ s.sessions=s.sessions.filter(item=>item.status!=='planned'); });
     const p=await services.generateSemesterPlan({start:'2026-10-22',end:'2026-10-24'});
     assert.ok(p.changes.length>0);

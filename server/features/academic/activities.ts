@@ -49,13 +49,13 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
   const activity={...input,id:old?.id||randomUUID()};validateActivity(state,activity);
   if(activity.kind==='assessment'&&activity.dueDate&&activity.weightPercent!==undefined&&activity.weightPercent!==null&&!activity.aggregate&&!activity.informational&&!activity.optionalAssessment){
    if(state.assessments.some(a=>a.courseId===activity.courseId&&a.title.toLowerCase()===activity.title.toLowerCase()))throw new ServiceError('CONFLICT','A matching dated assessment already exists. Edit it through assessment management.');
-   state.assessments.push({id:activity.id,courseId:activity.courseId,title:activity.title,dueDate:activity.dueDate,start:activity.start,end:activity.end,weightPercent:activity.weightPercent,gradePercent:null,groupId:activity.groupId,evidence:activity.evidence,submission:activity.submission});
+   state.assessments.push({id:activity.id,courseId:activity.courseId,title:activity.title,dueDate:activity.dueDate,start:activity.start,end:activity.end,weightPercent:activity.weightPercent,gradePercent:null,remainingCorrection:old?.remainingCorrection,workload:old?.workload,estimatedStudyMinutes:old?.estimatedStudyMinutes,groupId:activity.groupId,evidence:activity.evidence,submission:activity.submission});
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==activity.id);previewAfterEdit(state,'Missing assessment details resolved: prioritize its deadline');return activity;
   }
   const before = protectedMeetings(state);
   if(old)Object.assign(old,activity);else(state.academicActivities||=[]).push(activity);
   validateClassConflicts(state);previewAfterEdit(state,'Academic activity saved: reconcile protected classes and study time',
-    isClassKind(activity.kind)?{repairDates:changedBlockDates(state,before,protectedMeetings(state))}:{});return activity;
+    (isClassKind(activity.kind)||activity.optional)?{repairDates:changedBlockDates(state,before,protectedMeetings(state))}:{});return activity;
  });},
  editAcademicActivity:async raw=>{const input=editActivitySchema.parse(raw);return store.mutate(state=>{
   const activity=requireRecord(state.academicActivities?.find(a=>a.id===input.id),'Academic activity');

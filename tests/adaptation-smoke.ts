@@ -24,6 +24,7 @@ try {
       weightPercent:30,gradePercent:null,estimatedStudyMinutes:225}];
     s.sessions=[];s.logs=[];s.commitments=[];s.academicActivities=[];
     s.profile.classGapStudy={enabled:false};
+    delete s.profile.studyPlanning;
     s.goals[0].weeklyMinutes=90;
   });
   const apply=async(reason:string)=>{
@@ -113,8 +114,8 @@ try {
     await call('logStudySession',{sessionId:demoPrep.id,actualMinutes:20,status:'missed',outcome:'skipped'},400);
     const checkIn=await call('submitCheckIn',{date:context.today,confidence:{calculus:1},note:'Finished my calculus prep',
       reports:[{sessionId:demoPrep.id,actualMinutes:15,status:'completed',outcome:'finished'}]});
-    await call('applyScheduleChanges',{proposalId:checkIn.proposal.id,approved:false},400);
-    await call('applyScheduleChanges',{proposalId:checkIn.proposal.id,approved:true});
+    assert.equal(checkIn.proposal.status,'applied','day-only recovery can apply after the explicit check-in');
+    await call('applyScheduleChanges',{proposalId:checkIn.proposal.id,approved:false});
     const refreshed=await call('getStudentContext',{});
     assert.equal(refreshed.logs.at(-1).outcome,'finished');
     assert.ok(!refreshed.sessions.some((s:{assessmentId?:string;status:string})=>s.assessmentId==='midterm-calculus' && s.status==='planned'));
@@ -151,7 +152,7 @@ try {
     assert.ok(withSyllabus.documents.some((d:{id:string;filename:string})=>d.id===imported.documentId&&d.filename===upload.filename));
     console.log('PASS: HTTP DOCX upload and confirmation, availability save and refresh, and outdated client rejected.');
     console.log('PASS: HTTP time-off preview, major approval and atomic booking.');
-    console.log('PASS: isolated HTTP check-in → major approval rejection → approved application → refreshed context and briefing; invalid commitments rejected.');
+    console.log('PASS: isolated HTTP check-in → automatic flexible recovery → refreshed context and briefing; invalid commitments rejected.');
   } finally {const exited=once(child,'exit');child.kill();await exited;}
 
 } finally {await rm(directory,{recursive:true,force:true});}

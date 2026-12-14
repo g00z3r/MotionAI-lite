@@ -1,4 +1,4 @@
-import type { Availability, StudentContext, StudentProfile, StudyOutcome, StudyPurpose, StudyShortfall, StudyWorkload } from './types';
+import type { Assessment, AssessmentKind, Availability, StudyPlanning, StudentContext, StudentProfile, StudyOutcome, StudyPurpose, StudyShortfall, StudyWorkload } from './types';
 import { availabilityClock } from './availabilityTime';
 import { academicDeadlines, calendarDay } from './academicCalendar';
 
@@ -6,6 +6,23 @@ export const defaultCourseStudyMinutes = 90;
 export const defaultStudyWorkload: StudyWorkload = {
   weeklyMinutes: 720, dailyMinutes: 150, latestFinish: '21:00', restDays: [], protectedEvenings: [], minimumBreak: 5
 };
+
+export const defaultStudyPlanning: StudyPlanning = {
+  mode: 'flexible', optionalReview: false, preparationDays: { quiz: 3, test: 7, midterm: 14, final: 21 }
+};
+
+export const assessmentKindLabels: Record<AssessmentKind, string> = {
+  assignment: 'Assignment', quiz: 'Quiz', test: 'Test', midterm: 'Midterm', final: 'Final exam'
+};
+
+export function assessmentKind(item: Pick<Assessment, 'planningKind' | 'title' | 'start'>): AssessmentKind {
+  if (item.planningKind) return item.planningKind;
+  if (/\bfinal (exam|examination|test)\b/i.test(item.title)) return 'final';
+  if (/\bmid[ -]?term\b/i.test(item.title)) return 'midterm';
+  if (/\bquiz(?:zes)?\b/i.test(item.title)) return 'quiz';
+  if (/\b(exam|examination|test)\b/i.test(item.title) || item.start) return 'test';
+  return 'assignment';
+}
 
 export function sameStudyPreferences(profile: StudentProfile, availability: Availability[], saved: StudentProfile, windows: Availability[]) {
   const fingerprint = (p: StudentProfile, rows: Availability[]) => {
@@ -16,6 +33,8 @@ export function sameStudyPreferences(profile: StudentProfile, availability: Avai
       p.name.trim(), p.preferredSessionMinutes, p.studyPreference,
       gaps?.enabled ? [true, gaps.weekdays && sortDays(gaps.weekdays)] : [false],
       w.weeklyMinutes, w.dailyMinutes, w.latestFinish, w.minimumBreak, sortDays(w.restDays), sortDays(w.protectedEvenings),!!w.preferWeekends,
+      p.studyPlanning ? [p.studyPlanning.mode, p.studyPlanning.optionalReview, !!p.studyPlanning.requireBreaks,
+        ...Object.keys(defaultStudyPlanning.preparationDays).map(kind => p.studyPlanning!.preparationDays[kind as keyof StudyPlanning['preparationDays']])] : null,
       p.workSchedule ? [p.workSchedule.knownThrough,p.workSchedule.reminderOn] : null,
       rows.map(row=>[row.weekday,availabilityClock(row.startTime) ?? row.startTime,availabilityClock(row.endTime,true) ?? row.endTime]).sort()
     ]);
@@ -33,7 +52,7 @@ export function importantShortfalls(state: StudentContext, items: StudyShortfall
   return items.flatMap(item=>{
     const assessment = deadlines.get(item.assessmentId);
     if (!assessment || assessment.gradePercent!==null || assessment.dueDate<from || assessment.dueDate>through) return [];
-    const size = assessment.estimatedStudyMinutes ?? 35 + (assessment.weightPercent??0)*4;
+    const size = item.estimateMinutes ?? assessment.estimatedStudyMinutes ?? 100;
     return item.minutes>=Math.max(20,Math.min(45,Math.ceil(size*.2))) ? [{...item,assessment}] : [];
   }).sort((a,b)=>a.assessment.dueDate.localeCompare(b.assessment.dueDate)||b.minutes-a.minutes);
 }

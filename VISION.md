@@ -2,10 +2,19 @@
 
 MotionAI-lite helps students meet academic goals within the time they actually have. Today shows what is due and what to study. The calendar is the scheduling workspace, and each course brings its assessments, timetable, documents, contacts and study target together. Automation is deterministic and works offline.
 
+## Intelligent simplicity
+
+- Protect free time and leave quiet days quiet. Help students finish meaningful academic work without treating occupied hours or planning activity as success.
+- Make the difference between a commitment, a deadline and a recommendation apparent at a glance. Leave independent work flexible until the student asks for structure or chooses timed planning.
+- Give common actions sensible defaults and a short path. Put advanced controls where the student needs them, use consistent interactions and language, and make routine corrections easy to recover from.
+- Keep substantial changes visible and under the student's control. Preserve a calm, legible workspace when a student is caught up, on break or starting a term.
+- Keep the reasoning deterministic, local and grounded in the student's academic records. Share capacity, history and decisions across the workspace.
+
 ## Plan, act and adapt
 
 - Let assessments, difficulty and progress determine how much study a week needs. Keep the student's preferred workload and hard limits separate from demand, and leave excess availability free. Prefer whole days of recovery when the academic week allows it.
-- Spread retrieval and assessment preparation over several encounters where the timetable permits. Use suitable campus gaps and make the purpose of each study session clear.
+- Pace assessment preparation according to the type and date of the upcoming assessment. Use finite remaining effort for assignments. Suggest retrieval or spaced practice when it suits the work. Offer brief, optional course review when requested and allow it to lapse.
+- Recommend useful periods of focused work without inventing exact times or rigid break gaps. Respect real capacity, including commitments, workload limits and recovery. Offer times on request and preserve the student's reservations.
 - Keep a usable plan when a student takes time off, gets ahead, misses work or changes a goal. Reconcile routine changes automatically when they are small. Explain significant changes, capacity conflicts and work the planner cannot fit.
 - Let students report what they accomplished, where they struggled and how much time they spent. Reclaim time when students finish early. Keep unfinished work within remaining capacity and let optional review lapse. A timer supports reporting. Completion comes from a student's explicit report.
 - Let students add recurring and individual shifts through the calendar. Mark later study as provisional when shifts are still unknown, and keep established arrangements whenever a new shift only affects a few sessions.
@@ -19,4 +28,4 @@ Explicit inputs and reviewable results make automation predictable. Significant 
 
 Students can turn a syllabus into reviewed academic records, verify its evidence, correct uncertain facts and keep documents in a course library. The system should retain unknowns, conflicting evidence and unannounced deadlines for review. Recurring classes, optional opportunities, aggregate grading rules and teaching exceptions have different effects on capacity.
 
-An imported syllabus should give students a shorter path to a usable course. The original pages stay within reach, uncertainties are editable, and the confirmation shows what will become a deadline or reserve time. Complex grading rules belong in course information until the student can review their effect. [CONTRACTS.md](CONTRACTS.md) describes implemented behavior and [ROADMAP.md](ROADMAP.md) tracks delivery.
+Course setup should guide students through the information that applies to their syllabus. Show the relevant passage alongside the field being reviewed. Keep the original within reach, clearly communicate unknowns and discrepancies, and preserve an unfinished setup so students can return to it. Explain what will be saved and what will appear on their calendar. Complex grading rules belong in course information until the student can review their effect. [CONTRACTS.md](CONTRACTS.md) describes implemented behavior and [ROADMAP.md](ROADMAP.md) tracks delivery.

@@ -44,7 +44,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade}:{c
       e.preventDefault();
       const old=s.academicActivities?.find(row=>row.id===component.id);
       if(old?.dueDate&&old.dueDate!==component.dueDate&&!window.confirm('Change the saved component deadline?'))return;
-      try{await save(()=>services.saveAcademicActivity({activity:{...old,...component,...(old?.dueDate!==component.dueDate?{start:undefined,end:undefined}:{}),courseId,kind:'assessment',optional:true,confirmed:false}}));closeComponent();}catch{}
+      try{await save(()=>services.saveAcademicActivity({activity:{...old,...component,remainingCorrection:undefined,workload:undefined,estimatedStudyMinutes:undefined,...(old?.dueDate!==component.dueDate?{start:undefined,end:undefined}:{}),courseId,kind:'assessment',optional:true,confirmed:false}}));closeComponent();}catch{}
     }}>
       <h3>{component.id?'Edit component':'New component'} · {groups.find(group=>group.id===component.groupId)?.title}</h3>
       <div className="form-grid">

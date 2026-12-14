@@ -2,9 +2,9 @@ import { academicDeadlines } from '../../../shared/academicCalendar';
 import { isAllDayEvent, localParts } from '../../../shared/calendarTime';
 import type { ApplicationServices } from '../../../shared/services';
 import type { DailyBriefing, StudentContext } from '../../../shared/types';
-import { importantShortfalls } from '../../../shared/studyWorkload';
+import { forecastWorkload } from './workloadForecast';
 import { ServiceError } from '../../core/errors';
-import { addDays, allocate } from './engine';
+import { addDays } from './engine';
 import { previewAfterEdit } from './services';
 
 export function savePlanningAvailability(state: StudentContext, input: Parameters<ApplicationServices['updateAvailability']>[0], adapt = true) {
@@ -32,8 +32,7 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
   const from = addDays(date, -6), through = addDays(date, 6);
   const deadlines=academicDeadlines(state).filter(a=>a.gradePercent===null&&a.dueDate>=date&&a.dueDate<=through)
     .sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
-  const { studyShortfalls } = allocate(state,date,through);
-  const short = importantShortfalls(state,studyShortfalls,date,6).map(item=>item.assessment.title);
+  const short = forecastWorkload({...state,today:date}).items.filter(item=>item.missing && item.due<=through).map(item=>item.title);
   const milestones=(state.academicActivities||[]).flatMap(row=>{
     const rule=row.flexible?.milestone;
     if(!row.aggregate||row.optionalAssessment||!rule||rule.before<date||rule.before>addDays(date,7))return [];
@@ -54,9 +53,9 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
     .filter(item=>item.before?.assessmentId===finished?.id&&!item.after&&item.before!.date>=date).length ?? 0;
   const text = [
     plannedMinutes ? `Today's study includes ${today.slice(0,3).map(s=>s.title).join(', ')}.`
-      : state.courses.length ? 'There is no study on your calendar today.' : 'Start by adding a course.',
+      : state.courses.length ? 'You have no academic work planned today.' : 'Start by adding a course.',
     deadlines.length ? `Coming up soon are ${deadlines.slice(0,3).map(a=>`${a.title} on ${a.dueDate}`).join(', ')}.` : '',
-    finished ? `You finished the planned study for ${finished.title}.${released?` That freed ${released} study ${released===1?'session':'sessions'} on your calendar.`:''}` : '',
+    finished ? `You finished the planned study for ${finished.title}.${released?` That freed ${released} study ${released===1?'session':'sessions'} in your plan.`:''}` : '',
     short.length ? `More preparation may be needed for ${short.slice(0,3).join(', ')}. Consider checking what to prioritize with your instructor.` : '',
     struggling ? `You reported struggling with ${struggling.name} more than once this week. Consider taking specific questions to office hours.` : '',
     unreachable ? `Check your grade target for ${unreachable.name} against the remaining assessment weights.` : '',

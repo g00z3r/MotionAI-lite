@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import type { StudentContext, StudyOutcome, StudyReport as Report } from '../../../shared/types';
+import { academicDeadlines } from '../../../shared/academicCalendar';
 import { studyOutcomeLabels } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import { monthDay } from './workspaceDates';
 
 export function StudyReport({ s, checkIn, save, done, initialSession }: {
-  s: StudentContext; checkIn: boolean; save: Save; done: () => void; initialSession?: string;
+  s: StudentContext; checkIn: boolean; save: Save; done: (needsReview?: boolean) => void; initialSession?: string;
 }) {
   const [selected, setSelected] = useState(initialSession || '');
   const [outcomes, setOutcomes] = useState<Record<string, StudyOutcome | ''>>({});
@@ -26,6 +27,8 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
       if (!outcome) return [];
       const skipped = outcome === 'skipped';
       return [{ sessionId: session.id, status: skipped ? 'missed' : 'completed', outcome,
+        ...(form.get('pages:'+session.id) && {pagesRead:Number(form.get('pages:'+session.id))}),
+        ...(form.get('remaining:'+session.id) && {remainingMinutes:Number(form.get('remaining:'+session.id))}),
         actualMinutes: skipped ? 0 : Number(form.get(session.id)) }];
     });
     if (!checkIn && !reports.length) return;
@@ -35,10 +38,13 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
     }));
     setPending(true);
     try {
-      await save(() => checkIn
-        ? services.submitCheckIn({ date: s.today, reports, confidence, note: String(form.get('note') || '') })
-        : services.logStudySession(reports[0]), checkIn ? 'Check-in saved.' : 'Study reported.');
-      done();
+      if (checkIn) {
+        const result = await save(() => services.submitCheckIn({date:s.today,reports,confidence,note:String(form.get('note') || '')}), 'Check-in saved.');
+        done(result.proposal.status === 'pending');
+      } else {
+        await save(() => services.logStudySession(reports[0]), 'Study reported.');
+        done();
+      }
     } catch {} finally { setPending(false); }
   }}>
     {checkIn ? <p>{minutes} min reported today · {today.length} sessions to report</p> : !initialSession && sessions.length > 0 &&
@@ -51,6 +57,8 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
     {!(checkIn ? today : sessions).length && <p>No sessions to report {checkIn ? 'today.' : 'yet.'}</p>}
     {relevant.map(session => {
       const result = outcomes[session.id] || (!checkIn ? 'progress' : '');
+      const work=academicDeadlines(s).find(a=>a.id===session.assessmentId);
+      const reading=work?.workload?.activity==='reading' || (!work?.workload?.activity && session.purpose==='reading');
       return <fieldset key={session.id}>
         <legend>{courseCode(session.courseId)} · {session.title}</legend>
         <label>Result<select value={result} onChange={event =>
@@ -59,6 +67,8 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
           {Object.entries(studyOutcomeLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>
         {result && result !== 'skipped' && <label>Time studied (minutes)<input required name={session.id} type="number" min={0} max={10080} defaultValue={session.durationMinutes}/></label>}
+        {result && result!=='skipped' && reading && <label>Pages read (optional)<input type="number" min={1} max={10000} name={'pages:'+session.id}/></label>}
+        {work && (result==='progress'||result==='struggling') && <label>Minutes still needed (optional)<input type="number" min={1} max={10080} name={'remaining:'+session.id}/></label>}
         {result === 'finished' && session.assessmentId && <p>Use this when you’re done preparing or working on this assessment.</p>}
       </fieldset>;
     })}

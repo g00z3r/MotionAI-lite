@@ -43,7 +43,7 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
         await save(() => id && edit.kind !== 'assessment'
           ? services.editAcademicActivity({ id, date, scope, patch: { title, schedule, location, optional, confirmed,
             section, person, contactId, appointmentOnly, dueDate, weightPercent, aggregate, submission } })
-          : services.saveAcademicActivity({ activity: { ...edit, id: id || undefined, courseId: forCourse } as Omit<AcademicActivity, 'id'> }));
+          : services.saveAcademicActivity({ activity: { ...edit, remainingCorrection:undefined,workload:undefined, estimatedStudyMinutes:undefined, id: id || undefined, courseId: forCourse } as Omit<AcademicActivity, 'id'> }));
         finish();
       } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not save course item.'); }
     }}>

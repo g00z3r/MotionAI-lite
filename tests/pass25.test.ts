@@ -33,6 +33,8 @@ async function workspace(run:(store:Awaited<ReturnType<typeof openStore>>,api:Re
     const api=createServices(store);
     const term=await api.createSemester({label:'Fall 2026',start:'2026-09-08',end:'2026-12-22'});
     await api.selectSemester({id:term.id});
+    // These cases exercise the original timed plan and class-gap rules.
+    await store.mutate(state=>{delete state.profile.studyPlanning;});
     await run(store,api,path);
   }finally{await rm(dir,{recursive:true,force:true});}
 }

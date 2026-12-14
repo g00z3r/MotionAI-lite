@@ -1,7 +1,7 @@
 import { academicDeadlines, academicOccurrences, activityLabels, eventLabels } from '../../../shared/academicCalendar';
 import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import type { StudentContext } from '../../../shared/types';
-import { provisionalStudy } from '../../../shared/studyWorkload';
+import { assessmentKind, provisionalStudy } from '../../../shared/studyWorkload';
 export interface TimedBlock { id:string;title:string;courseId:string;start:number;end:number;kind:string;event?:boolean;lane:number;lanes:number }
 export function zonedParts(timestamp:string,timezone:string){
  const {date,minutes}=localParts(Date.parse(timestamp),timezone);
@@ -31,15 +31,31 @@ export interface CalendarEntry {
   allDay?: boolean;
   duration?: number;
   result?: 'completed' | 'missed';
+  studyKind?: 'assignment' | 'preparation' | 'review';
+  courseColor?: string;
 }
 
 export function calendarEntries(s: StudentContext, date: string, types: ReadonlySet<CalendarType>): CalendarEntry[] {
   const sessions = new Map(s.sessions.filter(item => item.date === date).map(item => [item.id, item]));
-  const tentative = new Set(academicDeadlines(s).filter(row=>row.dueDate===date&&row.deadlineStatus==='tentative').map(row=>row.id));
+  const deadlines = academicDeadlines(s);
+  const byId = new Map(deadlines.map(deadline => [deadline.id, deadline]));
+  const colors = new Map(s.courses.map(course => [course.id, course.color]));
+  const studyKind = (session: StudentContext['sessions'][number]): CalendarEntry['studyKind'] => {
+    if (!session.assessmentId) return 'review';
+    const item = byId.get(session.assessmentId);
+    return item ? assessmentKind(item) === 'assignment' ? 'assignment' : 'preparation'
+      : session.purpose === 'exam-preparation' ? 'preparation' : 'assignment';
+  };
+  const studyLabel = (session: StudentContext['sessions'][number]) => {
+    const kind = studyKind(session);
+    const label = kind === 'review' ? 'Optional review' : kind === 'preparation' ? 'Assessment prep' : 'Assignment work';
+    return session.status === 'planned' && date >= s.today && provisionalStudy(s.profile,date) ? label + ' · Tentative' : label;
+  };
+  const tentative = new Set(deadlines.filter(row=>row.dueDate===date&&row.deadlineStatus==='tentative').map(row=>row.id));
   const untimed: CalendarEntry[] = [];
-  for (const deadline of academicDeadlines(s)) {
+  for (const deadline of deadlines) {
     if (deadline.dueDate === date && !deadline.start) {
-      untimed.push({ id: deadline.id, date, title: deadline.title, courseId: deadline.courseId, type: 'deadline', label: tentative.has(deadline.id)?'Tentative deadline':'Due' });
+      untimed.push({ id: deadline.id, date, title: deadline.title, courseId: deadline.courseId, type: 'deadline', label: tentative.has(deadline.id)?'Tentative deadline':'Due', courseColor: colors.get(deadline.courseId) });
     }
   }
   for (const item of s.commitments) {
@@ -50,14 +66,15 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
   }
   for (const item of sessions.values()) {
     if (item.mode === 'flexible') untimed.push({ id: item.id, date, title: item.title, type: 'study',
-      label: item.status==='planned'&&date>=s.today&&provisionalStudy(s.profile,date)?'Tentative study':'Flexible study', courseId: item.courseId, duration: item.durationMinutes,
+      label: studyLabel(item), studyKind: studyKind(item), courseColor: colors.get(item.courseId), courseId: item.courseId, duration: item.durationMinutes,
       result: item.status === 'planned' ? undefined : item.status });
   }
   const timed = timedBlocks(s, date, types.has('opportunity'), block => types.has(blockType(block)));
   return [...untimed.filter(item => types.has(item.type)), ...timed.map(block => {
     const session = sessions.get(block.id);
     return { id: block.id, date, title: block.title, courseId: block.courseId, block, type: blockType(block),
-      label: tentative.has(block.id)?'Tentative assessment':session?.status==='planned'&&date>=s.today&&provisionalStudy(s.profile,date)?'Tentative study':block.kind,
+      label: tentative.has(block.id)?'Tentative assessment':session ? studyLabel(session) : block.kind,
+      studyKind: session && studyKind(session), courseColor: colors.get(block.courseId),
       result: session?.status === 'planned' ? undefined : session?.status };
   })];
 }

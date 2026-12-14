@@ -7,6 +7,8 @@ export interface ApplicationServices {
   saveAcademicActivity(input:{activity:Omit<import('./types').AcademicActivity,'id'> & {id?:string}}):Promise<import('./types').AcademicActivity>;
   editAcademicActivity(input:{id:string;scope:'one'|'future'|'all';date:string;patch:import('./types').ActivityPatch}):Promise<import('./types').AcademicActivity>;
   attendAcademicOpportunity(input:{activityId:string;date:string}):Promise<import('./types').Commitment>;
+  getWorkloadOutlook(input:Record<string,never>):Promise<import('./types').WorkloadOutlook>;
+  saveWorkload(input:{remainingMinutes?:number|null;assessmentId:string;sourceRevision:number;workload:import('./types').WorkloadInputs;estimatedStudyMinutes:number|null}):Promise<void>;
   getStudentContext(input: Record<string, never>): Promise<StudentContext>;
   updateStudentProfile(input: { patch: Partial<Pick<StudentProfile, 'name' | 'preferredSessionMinutes' | 'studyPreference'>> }): Promise<StudentProfile>;
   importSyllabus(input: SyllabusImport): Promise<SyllabusResult>;
@@ -14,11 +16,11 @@ export interface ApplicationServices {
   getSchedule(input: { start: LocalDate; end: LocalDate }): Promise<Schedule>;
   logStudySession(input: StudyReport): Promise<StudyLog>;
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
-  saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'|'classGapStudy'|'studyWorkload'|'workSchedule'>;availability:Availability[]}):Promise<Availability[]>;
+  saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'|'classGapStudy'|'studyWorkload'|'studyPlanning'|'workSchedule'>;availability:Availability[]}):Promise<Availability[]>;
   updateAvailability(input: { availability: Availability[]; commitments?: import('./types').Commitment[] }): Promise<Availability[]>;
   recordGrade(input: { assessmentId: string; gradePercent: number }): Promise<Assessment>;
   updateAcademicGoal(input: { goalId: string; targetGrade?: number; weeklyMinutes?: number;studyWeekdays?:number[]|null }): Promise<AcademicGoal>;
-  previewScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent }): Promise<ScheduleChangeProposal>;
+  previewScheduleChanges(input: { reason: string; applyIfSimple?: boolean; intent?: import('./types').ScheduleIntent }): Promise<ScheduleChangeProposal>;
   simulateScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent; edits?:import('./types').SimulationEdit[] }): Promise<ScheduleChangeProposal>;
   previewCommitmentChange(input: import('./types').CommitmentChange): Promise<ScheduleChangeProposal>;
   discardScheduleProposal(input: { proposalId: string }): Promise<void>;
@@ -36,7 +38,7 @@ export interface ApplicationServices {
   createSemester(input: {label:string;start:string;end:string}): Promise<import('./types').Semester>;
   selectSemester(input: {id:string}): Promise<StudentContext>;
   saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number;currentGrade?:number;details?:import('./types').CourseDetails}): Promise<import('./types').Course>;
-  saveAssessment(input: {id?:string;courseId:string;title:string;dueDate:string;start?:string;end?:string;weightPercent:number;estimatedStudyMinutes?:number|null;deadlineStatus?:Assessment['deadlineStatus']}): Promise<Assessment>;
+  saveAssessment(input: {id?:string;courseId:string;title:string;dueDate:string;start?:string;end?:string;weightPercent:number;estimatedStudyMinutes?:number|null;planningKind?:Assessment['planningKind']|null;preparationDays?:number|null;deadlineStatus?:Assessment['deadlineStatus']}): Promise<Assessment>;
   saveDocument(input: {id?:string;courseId:string;title:string;filename?:string;base64?:string}): Promise<import('./types').CourseDocument>;
   removeDocument(input: {id:string}): Promise<{removed:boolean}>;
 }

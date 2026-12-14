@@ -9,6 +9,7 @@ import { EntryRow } from './Planner';
 import { longDate, monthDay, shortDate } from './workspaceDates';
 import { GradeButton, type Workflow } from './CommandCentre';
 import { Profile, SemesterDetails, type EditorProps } from './Editors';
+import { WorkloadSummary } from './Workload';
 import { TeachingExceptions } from './TeachingExceptions';
 
 const primaryTypes = new Set<CalendarType>(['study', 'class', 'work', 'personal']);
@@ -18,14 +19,20 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
 }) {
   const [all, setAll] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [moreRecommendations, setMoreRecommendations] = useState(false);
   const today = calendarEntries(s, s.today, primaryTypes);
+  const recommendations = today.filter(item => item.type === 'study' && !item.block && !item.result)
+    .sort((a,b) => Number(a.studyKind === 'review') - Number(b.studyKind === 'review'));
+  const appointments = today.filter(item => item.type !== 'study' || !!item.block);
+  const previouslyPostponed = s.sessions.some(item => item.mode === 'flexible' && item.date >= s.today &&
+    item.status === 'planned' && !!item.assessmentId && (item.postponements ?? 0) >= 2);
   const deadlines = academicDeadlines(s).filter(item => item.dueDate >= s.today && item.gradePercent === null)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (a.start || '').localeCompare(b.start || ''));
   const pending = s.proposals.at(-1)?.status === 'pending';
   const lastApplied = s.proposals.filter(item => item.status === 'applied' && (item.changes.length || item.commitmentChange)).at(-1);
   const plan = s.sessions.filter(item => item.date === s.today && item.status === 'planned').reduce((minutes, item) => minutes + item.durationMinutes, 0);
   const logged = s.logs.filter(item => item.date === s.today).reduce((minutes, item) => minutes + item.actualMinutes, 0);
-  const unreported = s.sessions.filter(item => item.date < s.today && item.status === 'planned').length;
+  const unreported = s.sessions.filter(item => item.date < s.today && item.status === 'planned' && (item.mode === 'timed' || item.assessmentId)).length;
   const briefing = useQuery({
     queryKey: ['briefing', s.semester.id, s.revision, s.today],
     queryFn: () => services.getDailyBriefing({ date: s.today }), enabled: briefingOpen
@@ -48,17 +55,28 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
       <button className="secondary" onClick={() => openWorkflow({ view: 'plan' })}>Preview updated plan</button>
     </div>}
     {!s.courses.length && <div className="schedule-notice"><p>Add a course to see deadlines and plan study.</p><button onClick={addCourse}>Add a course</button></div>}
-    {s.courses.length > 0 && !s.sessions.length && !pending && <div className="schedule-notice">
+    {s.courses.length > 0 && !s.sessions.length && !pending && !s.profile.studyPlanning && <div className="schedule-notice">
       <div><strong>Set up your study plan</strong><p>Add your classes and the hours you can study.</p></div>
       <div className="form-actions"><button className="secondary" onClick={editAvailability}>Edit availability</button>
         <button onClick={() => openWorkflow({ view: 'plan' })}>Create study plan</button></div>
     </div>}
+    {s.courses.length>0 && <WorkloadSummary s={s} edit={id=>openWorkflow({view:'workload',id})}/>}
     <div className="today-columns">
       <section className="workspace-section">
-        <div className="section-heading"><h2>On your schedule</h2><button className="text-button" onClick={goCalendar}>Open calendar →</button></div>
-        <p className="day-summary">{plan} min of study left · {logged} min reported today</p>
-        {today.length ? today.map(entry => <EntryRow key={entry.type + entry.id} entry={entry} code={code(entry.courseId)}
-          open={() => selectEntry(entry)}/>) : <p>No sessions or events today.</p>}
+        <div className="section-heading"><h2>On your calendar</h2><button className="text-button" onClick={goCalendar}>Open calendar →</button></div>
+        {appointments.length ? appointments.map(entry => <EntryRow key={entry.type + entry.id} entry={entry}
+          code={code(entry.courseId)} open={() => selectEntry(entry)}/>) : <p>Your calendar is open today.</p>}
+        {!!recommendations.length && <div className="today-recommendations">
+          <div className="section-heading"><h2>Suggested for today</h2><span className="quiet">{recommendations.reduce((sum,entry)=>sum+(entry.duration ?? 0),0)} min</span></div>
+          {(moreRecommendations ? recommendations : recommendations.slice(0,3)).map(entry => <EntryRow key={entry.id} entry={entry}
+            code={code(entry.courseId)} open={() => selectEntry(entry)}/>)}
+          {recommendations.length > 3 && <button className="text-button" aria-expanded={moreRecommendations}
+            onClick={()=>setMoreRecommendations(!moreRecommendations)}>{moreRecommendations ? 'Show fewer suggestions' : 'Show all suggestions'}</button>}
+        </div>}
+        {previouslyPostponed && <p className="schedule-hint">Some work has moved more than once. Reserving one session may help.
+          <button className="text-button" onClick={editAvailability}>Planning preferences</button>
+        </p>}
+        {logged > 0 && <p className="day-summary">{logged} min reported today{plan > 0 && ' · ' + plan + ' min planned'}</p>}
         {unreported > 0 && <button className="text-button under-list" onClick={() => openWorkflow({ view: 'log' })}>Report past study ({unreported})</button>}
         <details className="workspace-disclosure" onToggle={event => setBriefingOpen(event.currentTarget.open)}>
           <summary>Daily briefing</summary>
@@ -77,7 +95,7 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
           <time dateTime={item.dueDate}>{item.dueDate === s.today ? 'Today' : monthDay(item.dueDate)}</time>
         </button>)}
         {deadlines.length > 5 && <button className="text-button under-list" onClick={() => setAll(!all)}>{all ? 'Show fewer deadlines' : 'Show all deadlines'}</button>}
-        {lastApplied && <div className="workspace-disclosure"><button className="text-button" onClick={() =>
+        {lastApplied && lastApplied.changes.some(change=> change.before?.mode === 'timed' || change.after?.mode === 'timed') && <div className="workspace-disclosure"><button className="text-button" onClick={() =>
           openWorkflow({ view: 'review', id: lastApplied.id })}>View last calendar update</button></div>}
       </section>
     </div>
@@ -89,6 +107,10 @@ export function Progress({ s, grade, report, openCourse }: {
 }) {
   const monday = calendarDay(s.today, 1 - calendarWeekday(s.today));
   const weeklyLogs = s.logs.filter(log => log.date >= monday && log.date <= s.today);
+  const reportedMinutes = weeklyLogs.reduce((minutes,log)=>minutes+log.actualMinutes,0);
+  const finished = weeklyLogs.filter(log=>log.outcome==='finished');
+  const bySession = new Map(s.sessions.map(session=>[session.id,session]));
+  const [allGrades,setAllGrades] = useState(false);
   const pastAssessments = s.assessments.filter(item => item.dueDate <= s.today && item.gradePercent === null)
     .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
   const grades = (courseId: string): Assessment[] => s.assessments.filter(a => a.courseId === courseId && a.gradePercent !== null)
@@ -100,23 +122,33 @@ export function Progress({ s, grade, report, openCourse }: {
     </div></div>
     <div className="today-columns">
       <section className="workspace-section"><h2>Study this week</h2>
-        <p className="day-summary">{weeklyLogs.reduce((minutes, log) => minutes + log.actualMinutes, 0)} min reported since {shortDate(monday)} · {(s.profile.studyWorkload ?? defaultStudyWorkload).weeklyMinutes} min weekly budget</p>
-        {weeklyLogs.some(log=>log.outcome==='finished') && <p>{weeklyLogs.filter(log=>log.outcome==='finished').length} study reports marked finished this week</p>}
+        <p className="day-summary">{reportedMinutes > 0 ? reportedMinutes + ' min reported since ' + shortDate(monday)
+          : 'No study reports this week.'}</p>
+        {finished.length > 0 && <ul className="progress-finished">{finished.map(log=>{
+          const session=bySession.get(log.sessionId);
+          return session && <li key={log.id}>{session.title}</li>;
+        })}</ul>}
+        {s.courses.length > 0 && <details className="workspace-disclosure">
+          <summary>Study by course and weekly limits</summary>
+          <p className="day-summary">{(s.profile.studyWorkload ?? defaultStudyWorkload).weeklyMinutes} min weekly limit</p>
         {s.courses.map(course => {
           const goal = s.goals.find(item => item.courseId === course.id);
-          const minutes = weeklyLogs.filter(log => s.sessions.some(item => item.id === log.sessionId && item.courseId === course.id)).reduce((total, log) => total + log.actualMinutes, 0);
+          const minutes = weeklyLogs.filter(log => bySession.get(log.sessionId)?.courseId === course.id).reduce((total, log) => total + log.actualMinutes, 0);
           return <div className="session progress-row" key={course.id}><div><strong>{course.code}</strong>
-            <p>{minutes} min reported{goal && ' · ' + goal.weeklyMinutes + ' min weekly target'}</p>
+            <p>{minutes} min reported{goal && ' · ' + goal.weeklyMinutes + ' min optional review preference'}</p>
             {goal && goal.weeklyMinutes > 0 && <progress aria-label={course.code + ' weekly study target'} max={goal.weeklyMinutes} value={Math.min(minutes, goal.weeklyMinutes)}/>}
           </div><button className="text-button" onClick={() => openCourse(course.id)}>Study target</button></div>;
         })}
+        </details>}
         {!s.courses.length && <p>Add a course to track study.</p>}
       </section>
       <section className="workspace-section"><h2>Grades</h2>
-        {pastAssessments.map(a => <div className="session" key={a.id}><div><strong>{a.title}</strong>
+        {(allGrades?pastAssessments:pastAssessments.slice(0,3)).map(a => <div className="session" key={a.id}><div><strong>{a.title}</strong>
           <p>{s.courses.find(course => course.id === a.courseId)?.code} · {monthDay(a.dueDate)}</p></div>
           <GradeButton assessment={a} open={grade}/>
         </div>)}
+        {pastAssessments.length>3&&<button className="text-button" aria-expanded={allGrades}
+          onClick={()=>setAllGrades(!allGrades)}>{allGrades?'Show fewer grade entries':'Show all grade entries'}</button>}
         {s.courses.map(course => {
           const assessed = grades(course.id);
           const weighted = !course.details?.gradingMode || course.details.gradingMode === 'weighted';

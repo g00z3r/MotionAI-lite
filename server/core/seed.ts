@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { AcademicActivity, Commitment, StudentContext, StudyOutcome } from '../../shared/types';
+import type { AcademicActivity, Commitment, StudentContext, StudyOutcome, StudyPlanning } from '../../shared/types';
 import { instant } from '../../shared/calendarTime';
 import { calendarDay } from '../../shared/academicCalendar';
-import { defaultStudyWorkload } from '../../shared/studyWorkload';
+import { defaultStudyPlanning, defaultStudyWorkload } from '../../shared/studyWorkload';
 import { allocate } from '../features/academic/engine';
 
 const zone = 'America/Toronto';
@@ -10,7 +10,7 @@ const today = '2026-10-19';
 const semester = { id: 'fall-2026', label: 'Fall 2026', start: '2026-09-08', end: '2026-12-18' };
 const time = (date: string, hour: number) => new Date(instant(date,hour*60,zone)).toISOString();
 
-export function createSeed(): StudentContext {
+export function createSeed(planning: StudyPlanning | null = defaultStudyPlanning): StudentContext {
   const courses = [
     { id: 'calculus', code: 'MATH 201', name: 'Calculus II', color: '#7a6cf0', difficulty: 4, confidence: 2, currentGrade: 72, targetGrade: 85 },
     { id: 'cs', code: 'CS 210', name: 'Data Structures', color: '#3e9986', difficulty: 4, confidence: 4, currentGrade: 86, targetGrade: 90 },
@@ -43,12 +43,12 @@ export function createSeed(): StudentContext {
     semester, documents:[], revision:0, today:'2026-10-12',
     profile:{id:'demo-student',name:'Alex Morgan',timezone:zone,semesterStart:semester.start,semesterEnd:semester.end,
       preferredSessionMinutes:90,studyPreference:'afternoon',classGapStudy:{enabled:true,weekdays:[1,2,3,4,5]},
-      studyWorkload:{...defaultStudyWorkload,restDays:[7],protectedEvenings:[5],latestFinish:'20:00'}},
+      ...(planning && {studyPlanning:structuredClone(planning)}), studyWorkload:{...defaultStudyWorkload,restDays:[7],protectedEvenings:[5],latestFinish:'20:00'}},
     courses,
     assessments: [
       ...courses.map(c=>({id:'quiz-'+c.id,courseId:c.id,title:'Quiz 1',dueDate:'2026-10-12',weightPercent:15,gradePercent:c.currentGrade})),
       {id:'midterm-calculus',courseId:'calculus',title:'Calculus midterm',dueDate:'2026-10-23',start:time('2026-10-23',10),end:time('2026-10-23',12),weightPercent:30,gradePercent:null,estimatedStudyMinutes:200},
-      {id:'trees-assignment',courseId:'cs',title:'Search trees assignment',dueDate:'2026-10-22',weightPercent:15,gradePercent:null,estimatedStudyMinutes:90},
+      {id:'trees-assignment',courseId:'cs',title:'Search trees assignment',dueDate:'2026-10-22',weightPercent:15,gradePercent:null,estimatedStudyMinutes:175},
       {id:'psych-essay',courseId:'psych',title:'Memory reflection paper',dueDate:'2026-10-28',weightPercent:20,gradePercent:null,estimatedStudyMinutes:135},
       {id:'physics-report',courseId:'physics',title:'Motion lab report',dueDate:'2026-10-26',weightPercent:15,gradePercent:null,estimatedStudyMinutes:100},
       ...courses.map((c,i)=>({id:'final-'+c.id,courseId:c.id,title:'Final exam',dueDate:'2026-12-'+(10+i),weightPercent:50,gradePercent:null}))
@@ -70,7 +70,7 @@ export function createSeed(): StudentContext {
   const history: {session:typeof sample[number]|undefined; outcome:StudyOutcome}[] = [
     {session:sample.find(s=>s.assessmentId==='trees-assignment'),outcome:'finished'},
     {session:sample.find(s=>s.assessmentId==='midterm-calculus'),outcome:'skipped'},
-    {session:sample.find(s=>s.courseId==='physics' && !s.assessmentId),outcome:'struggling'}
+    {session:sample.find(s=>s.assessmentId==='physics-report' || (!planning && s.courseId==='physics' && !s.assessmentId)),outcome:'struggling'}
   ];
   for (const {session,outcome} of history) {
     if (!session) continue;

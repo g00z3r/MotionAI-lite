@@ -1,3 +1,4 @@
+import { assessmentKind, assessmentKindLabels } from '../../../shared/studyWorkload';
 import { useEffect, useState } from 'react';
 import type { Assessment, Course } from '../../../shared/types';
 import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
@@ -125,9 +126,9 @@ function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
 }
 
 function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; selectedId?: string }) {
-  const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'>> & {estimatedStudyMinutes?:number|null}>();
+  const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'|'planningKind'|'preparationDays'>> & {estimatedStudyMinutes?:number|null;planningKind?:Assessment['planningKind']|null;preparationDays?:number|null}>();
   const draftPrior=draft?.id?s.assessments.find(a=>a.id===draft.id):{title:'',dueDate:s.today,weightPercent:10};
-  const values=(item:typeof draft)=>item&&JSON.stringify([item.title?.trim(),item.dueDate,item.weightPercent,item.estimatedStudyMinutes??null,item.deadlineStatus==='tentative']);
+  const values=(item:typeof draft)=>item&&JSON.stringify([item.title?.trim(),item.dueDate,item.weightPercent,item.estimatedStudyMinutes??null,item.planningKind??null,item.preparationDays??null,item.deadlineStatus==='tentative']);
   const changed=!!draft&&values(draft)!==values(draftPrior);
   useEffect(()=>{dirty(changed,'assessment-draft');},[changed]);
   const groups = assessmentGroups(s, course.id);
@@ -155,9 +156,21 @@ function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps 
         <label><input type="checkbox" checked={draft.deadlineStatus==='tentative'} onChange={event=>setDraft({...draft,deadlineStatus:event.target.checked?'tentative':'stated'})}/>Tentative deadline</label>
         <label>Weight (%)<input required type="number" min={0} max={100} step="any" value={draft.weightPercent}
           onChange={event => setDraft({...draft, weightPercent: Number(event.target.value)})}/></label>
-        <label>Estimated study time (minutes)<input type="number" min={0} max={10080} value={draft.estimatedStudyMinutes ?? ''}
+        <label>Estimated effort (minutes)<input type="number" min={0} max={10080} value={draft.estimatedStudyMinutes ?? ''}
           placeholder="Automatic estimate" onChange={event => setDraft({...draft,estimatedStudyMinutes:event.target.value === '' ? null : Number(event.target.value)})}/></label>
       </div>
+      <details className="workspace-disclosure" open={draft.planningKind != null || draft.preparationDays != null || undefined}>
+        <summary>Planning for this assessment</summary>
+        <label>Assessment type<select value={draft.planningKind ?? ''} onChange={event=>setDraft({...draft,
+          planningKind:(event.currentTarget.value || null) as typeof draft.planningKind})}>
+          <option value="">Automatic</option>
+          {Object.entries(assessmentKindLabels).map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}
+        </select></label>
+        {assessmentKind({...draft,title:draft.title ?? '',planningKind:draft.planningKind ?? undefined}) !== 'assignment' &&
+          <label>Preparation lead time (days)<input type="number" min={1} max={42} placeholder="Use my planning preference"
+            value={draft.preparationDays ?? ''} onChange={event=>setDraft({...draft,
+              preparationDays:event.currentTarget.value === '' ? null : event.currentTarget.valueAsNumber})}/></label>}
+      </details>
       <div className="form-actions"><button>Save assessment</button><button type="button" className="secondary"
         onClick={() => { dirty(false, 'assessment-draft'); setDraft(undefined); }}>Cancel</button></div>
     </form>}

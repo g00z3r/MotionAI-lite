@@ -8,6 +8,7 @@ import { academicOccurrences, activityLabels, isClassKind, seriesAt } from '../.
 import { instant, localParts } from '../../../shared/calendarTime';
 import { SyllabusSourcePage } from './SyllabusSourcePage';
 import { DocxSourcePreview } from './DocxSourcePreview';
+import type { SetupProgress, SetupStep as ReviewSection } from './syllabusDraftStorage';
 import { classWeekdays, RecurrenceFields } from './RecurrenceFields';
 
 export function Evidence({evidence,onOpen}:{evidence?:SourceEvidence[];onOpen?:(e:SourceEvidence)=>void}){
@@ -26,27 +27,38 @@ export function ActivityFields({value,onChange,lockKind=false,semester}:{value:D
  {schedule&&<><RecurrenceFields schedule={schedule} onChange={schedule=>onChange({...value,schedule})}/>{!value.optional&&<label><input type="checkbox" checked={value.confirmed} onChange={e=>onChange({...value,confirmed:e.target.checked})}/>Add this class to my calendar</label>}</>}
  </>;
 }
-const reviewSections=['Course','Assessments','Schedule','Notes','Confirm'] as const;
-const guidedSections=['Course','Assessments','Check details','Schedule','Confirm'] as const;
-type ReviewSection=typeof reviewSections[number]|typeof guidedSections[number];
+const stepNames: Record<ReviewSection, string> = {
+ Course:'Course', Schedule:'Class schedule', Assessments:'Assessments', 'Check details':'Check details',
+ Contacts:'Contacts', Notes:'Source notes', Confirm:'Review'
+};
+const evidenceKey = (entry:SourceEvidence) => [entry.page,entry.locator,entry.text].join('|');
+function uniqueEvidence(entries:SourceEvidence[]) {
+ return [...new Map(entries.map(entry=>[evidenceKey(entry),entry])).values()];
+}
+const qualityLabel = (row:DraftAssessment) => row.quality?.status === 'conflicting' || row.deadlineStatus === 'conflicting'
+ ? 'Conflicting source details' : row.deadlineStatus === 'tentative' ? 'Tentative date'
+ : row.quality?.status === 'uncertain' ? 'Needs a check'
+ : !row.dueDate && !row.aggregate && !row.flexible ? 'Date missing'
+ : row.weightPercent === null ? 'Weight missing' : row.quality?.status === 'confident' ? 'Found in syllabus' : '';
 const hasTimes=(row:DraftActivity)=>!!(row.schedule?.weekdays.length&&row.schedule.startDate&&row.schedule.endDate&&row.schedule.startTime&&row.schedule.endTime);
 const scheduleLabel=(row:DraftActivity)=>hasTimes(row)&&row.schedule?`${row.schedule.weekdays.map(day=>classWeekdays[day-1]).join(', ')} ${row.schedule.startTime}–${row.schedule.endTime}`:'Class or activity times missing';
 const assessmentLabel=(row:DraftAssessment)=>[(row.aggregate?null:row.dueDate??({unannounced:'Date unannounced',ambiguous:'Date needs review',conflicting:'Conflicting dates'}[row.deadlineStatus as 'unannounced'|'ambiguous'|'conflicting']??'Date unknown')),row.deadlineStatus==='tentative'?'Tentative':null,row.weightPercent===null?'Weight unknown':`${row.weightPercent}%`,row.aggregate?'Group':row.informational?'Informational':null].filter(Boolean).join(' · ');
 const selectedText=(field:HTMLTextAreaElement|null)=>field?.value.slice(field.selectionStart,field.selectionEnd).trim()||'';
 
-export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>{}}:{
- s:StudentContext;preview:SyllabusResult;source:{file:File;base64:string};save:import('./CommandCentre').Save;onSaved:(courseId:string,navigated:boolean)=>void;refresh?:()=>Promise<void>;dirty?:(v:boolean)=>boolean|void
+export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgress,onProgress,dirty=()=>{}}:{
+ s:StudentContext;preview:SyllabusResult;source:{file:File;base64:string};save:import('./CommandCentre').Save;onSaved:(courseId:string,navigated:boolean)=>void;refresh?:()=>Promise<void>;savedProgress?:SetupProgress;onProgress?:(progress:SetupProgress)=>void;dirty?:(v:boolean)=>boolean|void
 }){
  const isPdf=/\.pdf$/i.test(source.file.name);
  const docxPreview=preview.docxPreview;
  const originalView=isPdf?'pdf':docxPreview?'docx':'text';
- const [draft,setDraft]=useState(()=>structuredClone(preview.draft!));
- const [section,setSection]=useState<ReviewSection>('Course');
- const [advanced,setAdvanced]=useState(false),[checked,setChecked]=useState<number[]>([]);
- const [acceptedBounds,setAcceptedBounds]=useState<{start:string;end:string}>();
+ const [draft,setDraft]=useState(()=>structuredClone(savedProgress?.draft ?? preview.draft!));
+ const [section,setSection]=useState<ReviewSection>(savedProgress?.section ?? 'Course');
+ const [advanced,setAdvanced]=useState(savedProgress?.advanced ?? false),[checked,setChecked]=useState<number[]>(savedProgress?.checked ?? []);
+ const [acceptedBounds,setAcceptedBounds]=useState<{start:string;end:string}|undefined>(savedProgress?.acceptedBounds);
  const [openedActivity,setOpenedActivity]=useState<number>();
- const [courseId,setCourseId]=useState(s.courses.find(c=>academicTitleKey(c.code)===academicTitleKey(preview.draft?.courseCode||''))?.id||'');
- const [revision,setRevision]=useState(preview.sourceRevision??s.revision);
+ const [openedAssessment,setOpenedAssessment]=useState<number>();
+ const [courseId,setCourseId]=useState(savedProgress?.courseId ?? s.courses.find(c=>academicTitleKey(c.code)===academicTitleKey(preview.draft?.courseCode||''))?.id ?? '');
+ const [revision,setRevision]=useState(savedProgress?.revision ?? preview.sourceRevision ?? s.revision);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const [sourceUrl,setSourceUrl]=useState(''),[sourcePage,setSourcePage]=useState(1);
  const [passage,setPassage]=useState<SourceEvidence>(),[sourceView,setSourceView]=useState<'pdf'|'docx'|'text'>(originalView);
@@ -54,8 +66,14 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
  const sourceText=useRef<HTMLTextAreaElement>(null);
  const sourcePanel=useRef<HTMLElement>(null);
  const reviewSteps=useRef<HTMLElement>(null);
+ const heading=useRef<HTMLHeadingElement>(null);
+ const focusNext=useRef(false);
+ const [fieldEvidence,setFieldEvidence]=useState<SourceEvidence[]>();
+ useEffect(()=>{
+   onProgress?.({draft,section,advanced,checked,courseId,revision,acceptedBounds});
+ },[draft,section,advanced,checked,courseId,revision,acceptedBounds]);
  useEffect(()=>{const url=URL.createObjectURL(source.file);setSourceUrl(url);return()=>URL.revokeObjectURL(url);},[source.file]);
- const update=(value:SyllabusDraft)=>{setDraft(value);dirty(true);};
+ const update=(value:SyllabusDraft)=>setDraft(value);
  const setAssessment=(index:number,patch:Partial<DraftAssessment>)=>{
    const previous=draft.assessments[index];
    update({...draft,assessments:draft.assessments.map((row,i)=>i===index?{...row,...patch}:previous.aggregate&&patch.title!==undefined&&row.parentTitle===previous.title?{...row,parentTitle:patch.title||undefined}:row)});
@@ -65,8 +83,15 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
    setAssessment(index,{...patch,replace:false,quality:row.dateOptions?.length||row.weightOptions?.length?row.quality:{status:'uncertain',reasons:[]}});
  };
  const setActivity=(index:number,patch:Partial<DraftActivity>)=>update({...draft,activities:draft.activities?.map((row,i)=>i===index?{...row,...patch}:row)});
+ const displayEvidence=(entry?:SourceEvidence)=>{
+   setSourcePage(entry?.page ?? 1);setPassage(entry);setSourceView(originalView);
+ };
+ const focusEvidence=(items?:SourceEvidence[])=>{
+   setFieldEvidence(items ?? []);
+   displayEvidence(items?.[0]);
+ };
  const chooseEvidence=(entry:SourceEvidence)=>{
-   setSourcePage(entry.page);setPassage(entry);setSourceView(originalView);
+   displayEvidence(entry);
    const panel=sourcePanel.current;
    const selection=window.getSelection();
    if(selection?.anchorNode&&panel?.contains(selection.anchorNode))selection.removeAllRanges();
@@ -164,42 +189,76 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
  const checkIndex=checks[0], check=draft.assessments[checkIndex];
  const contacts=editableContacts(draft.details);
  const unresolvedContacts=contacts.filter(person=>person.email&&!person.name);
- const checkEvidence=check?.evidence?.at(-1);
+ const checkEvidence=check?.evidence?.[0];
+ const classEvidence=uniqueEvidence(classes.flatMap(row=>row.evidence ?? []));
+ const assessmentEvidence=uniqueEvidence(included.flatMap(row=>row.evidence ?? []));
+ const identityEvidence=draft.details?.evidence ?? [];
+ const contactEvidence=uniqueEvidence(contacts.flatMap(person=>person.evidence ?? []));
+ const stageEvidence: Record<ReviewSection,SourceEvidence[]> = {
+   Course:identityEvidence, Schedule:classEvidence, Assessments:assessmentEvidence, 'Check details':check?.evidence ?? [],
+   Contacts:contactEvidence, Notes:uniqueEvidence((draft.knowledge ?? []).flatMap(fact=>fact.evidence)), Confirm:[]
+ };
+ const matchingIdentity=(value:string|null)=>identityEvidence.filter(entry=>value &&
+   academicTitleKey(entry.text).includes(academicTitleKey(value)));
+ const steps:ReviewSection[]=['Course',
+   ...(classes.length || section === 'Schedule' ? ['Schedule' as const] : []),
+   ...(included.length || section === 'Assessments' ? ['Assessments' as const] : []),
+   ...(checks.length || checked.length || section === 'Check details' ? ['Check details' as const] : []),
+   ...(contacts.length || section === 'Contacts' ? ['Contacts' as const] : []),
+   ...(section === 'Notes' ? ['Notes' as const] : []), 'Confirm'];
+ const stepIndex=steps.indexOf(section);
+ const stepTo=(step:ReviewSection, showAdvanced=false)=>{
+   focusNext.current=true;setNotice('');setFieldEvidence(undefined);setAdvanced(showAdvanced);setSection(step);
+   if(section===step)heading.current?.focus();
+ };
+ const next=()=>stepTo(steps[stepIndex+1] ?? 'Confirm');
+ const sourceOptions=fieldEvidence?.length ? fieldEvidence : stageEvidence[section];
  useEffect(()=>{
-   if(!advanced&&section==='Check details'&&checkEvidence){setSourcePage(checkEvidence.page);setPassage(checkEvidence);setSourceView(originalView);}
- },[advanced,section,checkIndex]);
- const confirmTimes=()=>update({...draft,activities:draft.activities?.map(row=>row.include!==false&&hasTimes(row)&&isClassKind(row.kind)&&!row.optional?{...row,confirmed:true}:row)});
- const showAdvanced=(tab:ReviewSection)=>{setAdvanced(true);setSection(tab);setNotice('');};
+   setFieldEvidence(undefined);
+   displayEvidence(stageEvidence[section][0]);
+   if(focusNext.current){focusNext.current=false;heading.current?.focus();}
+ },[section,section === 'Check details' ? checkIndex : undefined]);
+ const eligibleClasses=classes.filter(hasTimes);
+ const confirmTimes=(confirmed:boolean)=>update({...draft,activities:draft.activities?.map(row=>
+   row.include!==false&&hasTimes(row)&&isClassKind(row.kind)&&!row.optional?{...row,confirmed}:row)});
+ const showAdvanced=(tab:ReviewSection)=>stepTo(tab,true);
  const markChecked=()=>{setChecked([...checked,checkIndex]);setPassage(undefined);};
  const boundsControl=offeredBounds&&<div className="syllabus-issue">
    <p>The confirmed classes need semester dates from {offeredBounds.start} through {offeredBounds.end}. Your current semester runs {s.semester.start} through {s.semester.end}.</p>
    <label><input type="checkbox" checked={!!extension} onChange={event=>setAcceptedBounds(event.target.checked?offeredBounds:undefined)}/>Extend these semester dates when I import</label>
  </div>;
  return <div className="syllabus-workspace">
-  <div className="section-heading syllabus-review-heading"><div><h2>Review syllabus</h2><p>{source.file.name} · {s.semester.label}</p></div></div>
+  <div className="section-heading syllabus-review-heading"><div><h2>Set up your course</h2><p>{source.file.name} · {s.semester.label}</p></div></div>
   <nav ref={reviewSteps} className="syllabus-steps" aria-label="Syllabus review sections">
-   {(advanced?reviewSections:guidedSections.filter(tab=>tab!=='Check details'||!!checks.length||!!unresolvedContacts.length||section==='Check details')).map(tab=><button key={tab} type="button" className={tab===section?'':'secondary'} aria-current={tab===section?'step':undefined} onClick={()=>{setSection(tab);setNotice('');}}>{tab==='Confirm'?'Ready to import':tab}</button>)}
-   <button type="button" className="text-button" onClick={()=>{setAdvanced(!advanced);if(section==='Check details'||section==='Notes')setSection('Assessments');}}>{advanced?'Back to guided review':'Advanced editing'}</button>
+   {steps.map((tab,index)=><button key={tab} type="button" className="setup-step" data-completed={index<stepIndex}
+     aria-current={tab===section?'step':undefined} onClick={()=>stepTo(tab)}>{stepNames[tab]}</button>)}
    <button type="button" className="secondary syllabus-source-jump" onClick={()=>sourcePanel.current?.scrollIntoView({block:'start'})}>View source</button>
   </nav>
   <div className="syllabus-columns">
-   <form id="syllabus-draft" className="edit-form syllabus-review" onSubmit={event=>{event.preventDefault();if(section==='Confirm')void submit();else setSection('Confirm');}}>
+   <form id="syllabus-draft" className="edit-form syllabus-review" onSubmit={event=>{event.preventDefault();if(section==='Confirm')void submit();else next();}}>
+    <div className="setup-stage-heading">
+      <h3 ref={heading} tabIndex={-1}>{stepNames[section]}</h3>
+      {advanced && section!=='Notes' && <button type="button" className="text-button" onClick={()=>stepTo(section)}>Quick review</button>}
+    </div>
     {!advanced&&section==='Course'&&<>
      <h3>{draft.courseCode||'Course code needed'} {draft.courseName}</h3>
      {courseId&&<p>Update the existing course in {s.semester.label}.</p>}
      {!courseId&&<div className="form-grid">
-      <label>Course name<input maxLength={100} value={draft.courseName||''} onChange={event=>update({...draft,courseName:event.target.value})}/></label>
-      <label>Course code<input maxLength={30} value={draft.courseCode||''} onChange={event=>update({...draft,courseCode:event.target.value})}/></label>
+      <label>Course name<input onFocus={()=>focusEvidence(matchingIdentity(preview.draft?.courseName ?? null))} maxLength={100} value={draft.courseName||''} onChange={event=>update({...draft,courseName:event.target.value})}/></label>
+      <label>Course code<input onFocus={()=>focusEvidence(matchingIdentity(preview.draft?.courseCode ?? null))} maxLength={30} value={draft.courseCode||''} onChange={event=>update({...draft,courseCode:event.target.value})}/></label>
      </div>}
-     {contacts.filter(person=>person.role==='instructor'&&person.name).map(person=><p key={person.id}>Instructor · {person.name}{person.email&&` · ${person.email}`}</p>)}
      {draft.warnings.map(message=><p className="syllabus-issue" key={message}>{message}</p>)}
      {draft.details?.gradingMode==='informational'&&<p>The syllabus gives grading rules that require a manual calculation. You can read the rules with the saved syllabus.</p>}
-     <button type="button" onClick={()=>setSection('Assessments')}>Continue to assessments</button>
+     <div className="form-actions"><button type="button" onClick={next}>Continue</button>
+       <button type="button" className="text-button" onClick={()=>showAdvanced('Course')}>More course details</button></div>
     </>}
     {!advanced&&section==='Assessments'&&<>
-     <h3>Assessments</h3>
-     {included.length?<ul>{included.map((row,i)=><li key={i}><strong>{row.title}</strong> · {assessmentLabel(row)}</li>)}</ul>:<p>No assessments were extracted. You can add them when you have the details.</p>}
-     <div className="form-actions"><button type="button" onClick={()=>setSection(checks.length||unresolvedContacts.length?'Check details':'Schedule')}>{checks.length||unresolvedContacts.length?'Check syllabus details':'Continue to class schedule'}</button>
+     {included.length ? <ul className="setup-summary-list">{draft.assessments.map((row,i)=>row.include===false?null:<li key={i}>
+       <button type="button" className="text-button setup-source-row" onFocus={()=>focusEvidence(row.evidence)}
+         onClick={()=>{showAdvanced('Assessments');setOpenedAssessment(i);focusEvidence(row.evidence);}}>
+         <strong>{row.title}</strong><small>{[assessmentLabel(row), qualityLabel(row)].filter(Boolean).join(' · ')}</small>
+       </button></li>)}</ul> : <p>No assessments were found. Add details now or when they are available.</p>}
+     <div className="form-actions"><button type="button" onClick={next}>Continue</button>
       <button type="button" className="text-button" onClick={()=>showAdvanced('Assessments')}>Edit assessments</button></div>
     </>}
     {!advanced&&section==='Check details'&&<>
@@ -213,42 +272,46 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
       </>}
       {check.dateOptions?.map(date=><button key={date} type="button" className="secondary" onClick={()=>resolveCandidate(checkIndex,{dateOptions:undefined,dueDate:date,deadlineStatus:'stated',start:undefined,end:undefined})}>Use {date}</button>)}
       {check.weightOptions?.map(weight=><button key={weight} type="button" className="secondary" onClick={()=>resolveCandidate(checkIndex,{weightOptions:undefined,weightPercent:weight})}>Use {weight}%</button>)}
-      {!check.aggregate&&check.deadlineStatus!=='tentative'&&<label>Deadline<input type="date" value={check.dueDate||''} onChange={event=>resolveCandidate(checkIndex,{dueDate:event.target.value||null,deadlineStatus:event.target.value?'stated':'unknown',dateOptions:undefined,start:undefined,end:undefined})}/></label>}
+      {!check.aggregate&&check.deadlineStatus!=='tentative'&&<label>Deadline<input onFocus={()=>focusEvidence(check.evidence)} type="date" value={check.dueDate||''} onChange={event=>resolveCandidate(checkIndex,{dueDate:event.target.value||null,deadlineStatus:event.target.value?'stated':'unknown',dateOptions:undefined,start:undefined,end:undefined})}/></label>}
       <div className="form-actions">
        {(check.dueDate||check.aggregate)&&check.quality?.status!=='conflicting'&&<button type="button" onClick={markChecked}>{check.deadlineStatus==='tentative'?'Keep tentative date':'Keep these details'}</button>}
        <button type="button" className="secondary" onClick={()=>{resolveCandidate(checkIndex,{...(check.dateOptions?.length||check.deadlineStatus==='tentative'||!check.dueDate?{dueDate:null,deadlineStatus:'unannounced',start:undefined,end:undefined,dateOptions:undefined}:{}),...(check.weightOptions?.length?{weightPercent:null,weightOptions:undefined}:{})});markChecked();}}>Leave unclear details unknown</button>
       </div>
      </>:<>
-      <h3>{unresolvedContacts.length?'Course contacts':'Details reviewed'}</h3>
-      {!!unresolvedContacts.length&&<><p>The syllabus lists {unresolvedContacts.map(person=>person.email).join(', ')} without a clear name. You can keep the addresses as listed or match them to a person.</p>
-       <button type="button" className="text-button" onClick={()=>showAdvanced('Course')}>Edit contacts</button></>}
-      <button type="button" onClick={()=>setSection('Schedule')}>Continue to class schedule</button>
+      <p>Details reviewed.</p>
+      <button type="button" onClick={next}>Continue</button>
      </>}
     </>}
     {!advanced&&section==='Schedule'&&<>
-     <h3>Class schedule</h3>
-     {classes.length?<ul>{classes.map((row,i)=><li key={i}>{row.title} · {scheduleLabel(row)}{row.confirmed?' · Ready for calendar':''}</li>)}</ul>:<p>No class times are ready to add. You can enter them here or later in Courses.</p>}
-     {classes.some(row=>row.schedule&&!row.confirmed)&&<button type="button" className="secondary" onClick={confirmTimes}>Add these class times to my calendar</button>}
-     {classes.some(row=>row.schedule&&!row.confirmed)&&<button type="button" className="text-button" onClick={()=>{
-       update({...draft,activities:draft.activities?.map(row=>isClassKind(row.kind)&&row.include!==false&&!row.confirmed&&!row.optional?{...row,schedule:undefined}:row)});
-       setSection('Confirm');
-     }}>Add unconfirmed class times later</button>}
+     {classes.length ? <ul className="setup-summary-list">{reviewDraft.activities?.map((row,i)=>!classes.includes(row)?null:<li key={i}>
+       <button type="button" className="text-button setup-source-row" onFocus={()=>focusEvidence(row.evidence)}
+         onClick={()=>{showAdvanced('Schedule');setOpenedActivity(i);focusEvidence(row.evidence);}}>
+         <strong>{row.title}</strong><small>{scheduleLabel(row)}{row.confirmed?' · Ready for calendar':''}</small>
+       </button></li>)}</ul> : <p>Add class times here or later in Courses.</p>}
+     {eligibleClasses.length>0&&<label><input type="checkbox" checked={eligibleClasses.every(row=>row.confirmed)}
+       onChange={event=>confirmTimes(event.currentTarget.checked)}/>
+       Add the listed class times to my calendar</label>}
      {boundsControl}
-     <div className="form-actions"><button type="button" onClick={()=>setSection('Confirm')}>Review import</button>
+     <div className="form-actions"><button type="button" onClick={next}>Continue</button>
        <button type="button" className="text-button" onClick={()=>showAdvanced('Schedule')}>Edit times or choose sections</button></div>
     </>}
     {advanced&&section==='Course'&&<>
      {draft.warnings.map(message=><p className="syllabus-issue" key={message}>{message}</p>)}
      <label>Import into<select value={courseId} onChange={event=>{const course=s.courses.find(c=>c.id===event.target.value);setCourseId(event.target.value);if(course)update({...draft,courseName:course.name,courseCode:course.code});}}><option value="">New course</option>{s.courses.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
      <div className="form-grid">
-      <label className="syllabus-wide-field">Course name<input readOnly={!!courseId} maxLength={100} value={draft.courseName||''} onChange={event=>update({...draft,courseName:event.target.value})}/></label>
-      <label>Course code<input readOnly={!!courseId} maxLength={30} value={draft.courseCode||''} onChange={event=>update({...draft,courseCode:event.target.value})}/></label>
+      <label className="syllabus-wide-field">Course name<input onFocus={()=>focusEvidence(matchingIdentity(preview.draft?.courseName ?? null))} readOnly={!!courseId} maxLength={100} value={draft.courseName||''} onChange={event=>update({...draft,courseName:event.target.value})}/></label>
+      <label>Course code<input onFocus={()=>focusEvidence(matchingIdentity(preview.draft?.courseCode ?? null))} readOnly={!!courseId} maxLength={30} value={draft.courseCode||''} onChange={event=>update({...draft,courseCode:event.target.value})}/></label>
       {(['term','section','delivery','location'] as const).map(field=><label key={field}>{{term:'Document term',section:'Course section',delivery:'Delivery',location:'Location'}[field]}<input value={draft.details?.[field]||''} maxLength={field==='section'?80:field==='term'?150:field==='delivery'?100:200} onChange={event=>update({...draft,details:{...draft.details,[field]:event.target.value}})}/></label>)}
       <label>Course grading<select value={draft.details?.gradingMode||''} onChange={event=>update({...draft,details:{...draft.details,gradingMode:(event.target.value||undefined) as NonNullable<SyllabusDraft['details']>['gradingMode']}})}><option value="">Unspecified</option><option value="weighted">Weighted percentage</option><option value="passFail">Pass/fail</option><option value="informational">Alternative or complex grading</option></select></label>
      </div>
-     <CourseContacts people={editableContacts(draft.details)} onSource={chooseEvidence} onChange={people=>update({...draft,details:{...draft.details,people}})}/>
      <Evidence evidence={draft.details?.evidence} onOpen={chooseEvidence}/>
-     <button type="button" onClick={()=>setSection('Assessments')}>Review assessments</button>
+     <button type="button" onClick={next}>Continue</button>
+    </>}
+    {section==='Contacts'&&<>
+     {!!unresolvedContacts.length&&<p>Some email addresses have no name in the source. You can keep them as listed.</p>}
+     <CourseContacts people={contacts} onFocusSource={focusEvidence} onSource={chooseEvidence}
+       onChange={people=>update({...draft,details:{...draft.details,people}})}/>
+     <button type="button" onClick={next}>Continue</button>
     </>}
     {advanced&&section==='Assessments'&&<>
      <div className="syllabus-actions"><button type="button" className="secondary" onClick={()=>addAssessment()}>Add assessment</button><button type="button" className="secondary" onClick={()=>{update({...draft,assessments:[...draft.assessments,{title:'New assessment group',dueDate:null,weightPercent:null,aggregate:true}]});setOnlyReview(false);}}>Add group</button>
@@ -263,7 +326,16 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
       const diff=differences[i],review=!a.title||!a.aggregate&&!a.flexible&&!a.dueDate||a.weightPercent===null||a.quality?.status==='conflicting'||diff.status==='conflict'||diff.status==='ambiguous';
       if(onlyReview&&(!review||a.include===false))return null;
       const existing=s.assessments.filter(old=>old.courseId===courseId&&academicTitleKey(old.title)===academicTitleKey(a.title));
-      return <details key={i} className={'syllabus-row'+(a.parentTitle?' assessment-component':'')}>
+      return <details key={i} open={openedAssessment===i||undefined} className={'syllabus-row'+(a.parentTitle?' assessment-component':'')}
+        onFocus={event=>{
+          if (!(event.target instanceof HTMLElement)) return;
+          const field=event.target.closest('label')?.textContent?.trim() ?? '';
+          const evidence=a.evidence ?? [];
+          const relevant=field.startsWith('Weight') ? evidence.filter(entry=>entry.method==='table'||entry.text.includes('%'))
+            : field.startsWith('Deadline') ? evidence.filter(entry=>entry.text.match(/\d+[/-]\d+|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i))
+            : evidence;
+          focusEvidence(relevant.length ? relevant : evidence);
+        }}>
        <summary><strong>{a.title||'New assessment'}</strong><span>{a.include===false?'Excluded':assessmentLabel(a)}</span></summary>
        <label><input type="checkbox" checked={a.include!==false} onChange={event=>setAssessment(i,{include:event.target.checked})}/>Include assessment</label>
        {a.include!==false&&<>
@@ -307,9 +379,10 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
          schedule:{startDate:s.semester.start,endDate:s.semester.end,weekdays:[],startTime:'',endTime:''}}]});
        setOpenedActivity(rows.length);
      }}>Add class</button>
-      {classes.some(row=>row.schedule&&!row.confirmed)&&<button type="button" className="secondary" onClick={confirmTimes}>Confirm included class times</button>}
+      {classes.some(row=>row.schedule&&!row.confirmed)&&<button type="button" className="secondary" onClick={()=>confirmTimes(true)}>Confirm included class times</button>}
       {boundsControl}
-     {(draft.activities||[]).map((a,i)=><details key={i} open={openedActivity===i||undefined} className="syllabus-row">
+     {(draft.activities||[]).map((a,i)=><details key={i} open={openedActivity===i||undefined} className="syllabus-row"
+       onFocus={()=>focusEvidence(a.evidence)}>
       <summary><strong>{a.title}</strong><span>{a.include===false?'Section available':scheduleLabel(a)}</span></summary>
       <label><input type="checkbox" checked={a.include!==false} onChange={event=>setActivity(i,{include:event.target.checked,confirmed:false})}/>Include this activity or section</label>
       {a.include!==false&&<ActivityFields value={a} semester={s.semester} onChange={row=>setActivity(i,row)}/>}
@@ -332,7 +405,7 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
       <button type="button" className="secondary" onClick={()=>update({...draft,exceptions:draft.exceptions?.filter((_,n)=>i!==n)})}>Remove exception</button>
      </details>)}
      <button type="button" className="secondary" onClick={()=>update({...draft,exceptions:[...(draft.exceptions||[]),{title:'Teaching break',startDate:'',endDate:''}]})}>Add teaching exception</button>
-     <button type="button" onClick={()=>setSection('Notes')}>Review source notes</button>
+     <button type="button" onClick={next}>Continue</button>
     </>}
     {advanced&&section==='Notes'&&<>
      <p>Grading conditions and other source notes will be saved with the document.</p>
@@ -341,9 +414,15 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
       <label>Note<textarea rows={3} maxLength={6000} value={fact.text} onChange={event=>update({...draft,knowledge:draft.knowledge?.map((f,n)=>i===n?{...f,text:event.target.value}:f)})}/></label>
       <Evidence evidence={fact.evidence} onOpen={chooseEvidence}/>
      </details>)}
-     <button type="button" onClick={()=>setSection('Confirm')}>Preview import</button>
+     <button type="button" onClick={()=>stepTo('Confirm')}>Continue to review</button>
     </>}
     {section==='Confirm'&&<>
+     <div className="form-actions setup-more">
+      {!classes.length&&<button type="button" className="text-button" onClick={()=>showAdvanced('Schedule')}>Add class times</button>}
+      {!included.length&&<button type="button" className="text-button" onClick={()=>showAdvanced('Assessments')}>Add an assessment</button>}
+      {!contacts.length&&<button type="button" className="text-button" onClick={()=>stepTo('Contacts')}>Add a contact</button>}
+      {!!draft.knowledge?.length&&<button type="button" className="text-button" onClick={()=>showAdvanced('Notes')}>Source notes and grading rules</button>}
+     </div>
      {missingClassTimes&&<p className="syllabus-issue">Only confirmed class times will appear in Calendar. <button type="button" className="text-button" onClick={()=>setSection('Schedule')}>Review class times</button></p>}
      {boundsControl}
       <h3>{draft.courseCode||'Course code required'} {draft.courseName}</h3>
@@ -360,9 +439,21 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,dirty=()=>
      {revision!==s.revision&&<p role="status">Your records changed. Review the differences before saving again. <button type="button" className="secondary" onClick={()=>setRevision(s.revision)}>Refresh review</button></p>}
      <button type="submit" data-confirm-import disabled={busy||revision!==s.revision||!draft.courseCode?.trim()||!draft.courseName?.trim()||issues.some(i=>i.blocking)}>{busy?'Saving…':'Confirm syllabus import'}</button>
     </>}
+    {stepIndex>0&&<button type="button" className="text-button setup-back" onClick={()=>stepTo(steps[stepIndex-1])}>← Back</button>}
     {notice&&<p role="alert">{notice}</p>}
    </form>
    <aside ref={sourcePanel} className="syllabus-source" aria-label="Source document">
+    <div className="setup-evidence-heading">
+     <h3>Syllabus source</h3>
+     {sourceOptions.length > 1 && <label>Relevant passage<select value={passage && sourceOptions.some(entry=>evidenceKey(entry)===evidenceKey(passage)) ? evidenceKey(passage) : ''}
+       onChange={e=>displayEvidence(sourceOptions.find(entry=>evidenceKey(entry)===e.currentTarget.value))}>
+       <option value="">Choose a passage</option>
+       {sourceOptions.map((entry,index)=><option key={evidenceKey(entry)} value={evidenceKey(entry)}>
+         {entry.locator || 'Page '+entry.page} · {entry.text.replace(/\s+/g,' ').slice(0,70) || 'Passage '+(index+1)}
+       </option>)}
+     </select></label>}
+     {fieldEvidence?.length===0 && <p className="quiet">No source passage was linked to this field.</p>}
+    </div>
     <div className="syllabus-actions">{originalView!=='text'&&<button type="button" aria-pressed={sourceView===originalView} className={sourceView===originalView?'':'secondary'} onClick={()=>setSourceView(originalView)}>{isPdf?'Original PDF':'Formatted document'}</button>}
      {originalView!=='text'&&<button type="button" aria-pressed={sourceView==='text'} className={sourceView==='text'?'':'secondary'} disabled={!preview.text} onClick={()=>setSourceView('text')}>Extracted text</button>}
      {sourceUrl&&<a href={sourceUrl+(isPdf?`#page=${sourcePage}`:'')} target="_blank" rel="noreferrer">{isPdf?'Open PDF':'Open original file'}</a>}

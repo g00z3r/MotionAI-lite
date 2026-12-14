@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { StudentContext, Semester } from '../../shared/types';
 import { createSeed, isLegacyDemo, isPristineDemo } from './seed';
-import { defaultStudyWorkload } from '../../shared/studyWorkload';
+import { defaultStudyPlanning, defaultStudyWorkload } from '../../shared/studyWorkload';
 import { ServiceError } from './errors';
 interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext> }
 export interface Store {
@@ -72,7 +72,7 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
       create: input => transaction(draft => {
         check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
-        const profile = { ...current.profile, semesterStart:input.start, semesterEnd:input.end };
+        const profile = { ...current.profile, studyPlanning: current.profile.studyPlanning ?? structuredClone(defaultStudyPlanning), semesterStart:input.start, semesterEnd:input.end };
         if (profile.workSchedule) profile.workSchedule={};
         if (isPristineDemo(current)) {
           profile.studyWorkload=structuredClone(defaultStudyWorkload);

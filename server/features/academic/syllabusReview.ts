@@ -100,7 +100,7 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
    if(change&&!row.replace)throw new ServiceError('CONFLICT',`${row.title}: existing ${old.dueDate}, ${old.weightPercent}%; proposed ${row.dueDate}, ${row.weightPercent}%. Explicitly approve this replacement.`);
    if(change&&(old.dueDate<state.today||old.gradePercent!==null||state.sessions.some(s=>s.assessmentId===old.id&&(s.status!=='planned'||s.date<state.today))))throw new ServiceError('HISTORY_PROTECTED',`${row.title} has historical work. Preserve it and make a targeted reviewed edit instead.`);
    if(old){Object.assign(old,{title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,groupId:groupId??old.groupId,evidence:row.evidence??old.evidence,submission:row.submission??old.submission,...(status?{deadlineStatus:status}:{})});if(row.start&&row.end)Object.assign(old,{start:row.start,end:row.end});else if(old.start&&old.dueDate!==localParts(Date.parse(old.start),state.profile.timezone).date){delete old.start;delete old.end;}}
-   else{const a:Assessment={id:priorFact?.id||randomUUID(),courseId:course.id,title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,gradePercent:null,groupId,evidence:row.evidence,submission:row.submission,...(status?{deadlineStatus:status}:{}),...(row.start&&row.end?{start:row.start,end:row.end}:{})};state.assessments.push(a);assessmentCount++;}
+   else{const a:Assessment={id:priorFact?.id||randomUUID(),courseId:course.id,remainingCorrection:priorFact?.remainingCorrection,workload:priorFact?.workload,estimatedStudyMinutes:priorFact?.estimatedStudyMinutes,title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,gradePercent:null,groupId,evidence:row.evidence,submission:row.submission,...(status?{deadlineStatus:status}:{}),...(row.start&&row.end?{start:row.start,end:row.end}:{})};state.assessments.push(a);assessmentCount++;}
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==priorFact?.id);
   }else{
    const fact:AcademicActivity={id:row.aggregate?groupIds.get(key(row.title))!:randomUUID(),courseId:course.id,kind:'assessment',title:row.title,optional:true,optionalAssessment:row.optional,confirmed:false,informational:row.informational,parentTitle:row.parentTitle,groupId,flexible:row.flexible,deadlineStatus:row.deadlineStatus??(row.dueDate?'stated':undefined),dueDate:row.dueDate,start:row.start,end:row.end,weightPercent:row.weightPercent,aggregate:row.aggregate,evidence:row.evidence,quality:row.quality,submission:row.submission};
@@ -135,7 +135,8 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  const document={id:randomUUID(),courseId:course.id,title:input.filename.replace(/\.(?:pdf|docx|txt)$/i,''),filename:input.filename,size,uploadedAt:new Date().toISOString(),blob,knowledge:draft.knowledge?.filter(f=>f.include!==false)};state.documents.push(document);
  (state.syllabusImports||=[]).push({key:input.importKey,courseId:course.id,documentId:document.id});
  previewAfterEdit(state,'Reviewed syllabus saved: fit study around confirmed classes',
-  {repairDates:changedBlockDates(state,protectedBefore,protectedBlocks(state))});
+  state.profile.studyPlanning?.mode === 'flexible' ? {} :
+    {repairDates:changedBlockDates(state,protectedBefore,protectedBlocks(state))});
  return {courseId:course.id,documentId:document.id,assessments:assessmentCount,activities:activityCount,reused:false};
 }
 export function syllabusServices(store:Store):Pick<ApplicationServices,'confirmSyllabus'>{return {

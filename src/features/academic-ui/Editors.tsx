@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { StudentContext, StudyWorkload, SyllabusResult } from '../../../shared/types';
-import { defaultStudyWorkload, sameStudyPreferences } from '../../../shared/studyWorkload';
+import type { StudentContext, StudyPlanning, StudyWorkload } from '../../../shared/types';
+import { assessmentKindLabels, defaultStudyPlanning, defaultStudyWorkload, sameStudyPreferences } from '../../../shared/studyWorkload';
 import { services, callService } from '../../api';
 import type { Save } from './CommandCentre';
+import { discardCourseSetup, loadCourseSetup, saveCourseSetup, type SavedCourseSetup, type SetupProgress } from './syllabusDraftStorage';
 import { SyllabusReview } from './SyllabusReview';
 import { AvailabilityEditor } from './AvailabilityEditor';
 import { availabilityClock } from '../../../shared/availabilityTime';
@@ -13,7 +14,7 @@ const workloadProfiles = [{label:'Limited · 6 hours',minutes:360},{label:'Light
  {label:'Balanced · 12 hours',minutes:720},{label:'Intensive · 20 hours',minutes:1200}];
 const dayNames = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 
-function WorkloadFields({workload,change}: {workload:StudyWorkload;change:(patch:Partial<StudyWorkload>)=>void}) {
+function WorkloadFields({workload,change,requireBreaks}: {workload:StudyWorkload;change:(patch:Partial<StudyWorkload>)=>void;requireBreaks:boolean}) {
  const [custom,setCustom]=useState(false);
  const selected=workloadProfiles.find(item=>item.minutes===workload.weeklyMinutes);
  return <>
@@ -37,8 +38,8 @@ function WorkloadFields({workload,change}: {workload:StudyWorkload;change:(patch
       onChange={e=>change({dailyMinutes:e.target.valueAsNumber})}/></label>
     <label>Finish studying by<input type="time" value={workload.latestFinish==='24:00' ? '' : workload.latestFinish}
       onChange={e=>change({latestFinish:e.target.value || '24:00'})}/></label>
-    <label>Shortest break (minutes)<input required type="number" min={5} max={30} value={workload.minimumBreak}
-      onChange={e=>change({minimumBreak:e.target.valueAsNumber})}/></label>
+    {requireBreaks && <label>Minimum break between timed sessions (minutes)<input required type="number" min={5} max={30} value={workload.minimumBreak}
+      onChange={e=>change({minimumBreak:e.target.valueAsNumber})}/></label>}
    </div>
    {(['restDays','protectedEvenings'] as const).map(key=><fieldset key={key}>
     <legend>{key==='restDays' ? 'Full days off' : 'Evenings off (from 5 pm)'}</legend>
@@ -56,6 +57,8 @@ export function Profile({s,save,dirty:markDirty}:EditorProps){
  const [profile,setProfile]=useState(s.profile);const [availability,setAvailability]=useState(s.availability);
  const previousSaved=useRef({profile:s.profile,availability:s.availability});
  const workload=profile.studyWorkload ?? defaultStudyWorkload;
+ const planning = profile.studyPlanning ?? defaultStudyPlanning;
+ const changePlanning = (patch: Partial<StudyPlanning>) => setProfile({...profile, studyPlanning:{...planning,...patch}});
  const changed=!sameStudyPreferences(profile,availability,s.profile,s.availability);
  useEffect(()=>{markDirty(changed,'availability-draft');},[changed]);
  useEffect(()=>{
@@ -72,9 +75,32 @@ export function Profile({s,save,dirty:markDirty}:EditorProps){
   return {...window,startTime,endTime};
  }).sort((a,b)=>a.weekday-b.weekday||a.startTime.localeCompare(b.startTime));
  if(normalized.some((row,i)=>i>0&&normalized[i-1].weekday===row.weekday&&normalized[i-1].endTime>row.startTime))throw new Error('Study availability windows overlap. Adjust them before saving.');
- await services.saveStudyPreferences({profile:{name:profile.name,preferredSessionMinutes:profile.preferredSessionMinutes,studyPreference:profile.studyPreference,classGapStudy:profile.classGapStudy,studyWorkload:workload,workSchedule:profile.workSchedule},availability:normalized});
+ await services.saveStudyPreferences({profile:{name:profile.name,preferredSessionMinutes:profile.preferredSessionMinutes,studyPreference:profile.studyPreference,classGapStudy:profile.classGapStudy,studyWorkload:workload,studyPlanning:profile.studyPlanning,workSchedule:profile.workSchedule},availability:normalized});
  });markDirty(false,'availability-draft');}catch{}}}>
-  <WorkloadFields workload={workload} change={patch=>setProfile({...profile,studyWorkload:{...workload,...patch}})}/>
+  <fieldset className="planning-preferences">
+   <legend>How to plan academic work</legend>
+   <label>Planning style<select value={profile.studyPlanning?.mode ?? 'previous'} onChange={e=>changePlanning({mode:e.target.value as StudyPlanning['mode']})}>
+    {!profile.studyPlanning && <option value="previous" disabled>Use my existing plan</option>}
+    <option value="flexible">Flexible by day</option>
+    <option value="timed">Place work on my calendar</option>
+    <option value="on-request">Plan only when I ask</option>
+   </select></label>
+   <p>{profile.studyPlanning?.mode === 'timed' ? 'Motion suggests available times around your commitments.'
+     : profile.studyPlanning?.mode === 'on-request' ? 'Open Study plan in Quick actions whenever you want recommendations.'
+     : 'Get a few suggestions for each day and reserve a time when you want one.'}</p>
+  </fieldset>
+  {profile.studyPlanning && <details className="workspace-disclosure"><summary>Preparation and optional review</summary>
+   <fieldset><legend>Start preparing this many days ahead</legend><div className="form-grid">
+    {(Object.entries(planning.preparationDays) as [keyof StudyPlanning['preparationDays'],number][]).map(([kind,days])=>
+     <label key={kind}>{assessmentKindLabels[kind]}<input type="number" required min={1} max={42} value={days}
+      onChange={e=>changePlanning({preparationDays:{...planning.preparationDays,[kind]:e.currentTarget.valueAsNumber}})}/></label>)}
+   </div></fieldset>
+   <label><input type="checkbox" checked={!!profile.studyPlanning?.optionalReview}
+    onChange={e=>changePlanning({optionalReview:e.currentTarget.checked})}/>Suggest a short optional review in quieter weeks</label>
+   <label><input type="checkbox" checked={!!profile.studyPlanning?.requireBreaks}
+    onChange={e=>changePlanning({requireBreaks:e.currentTarget.checked})}/>Require a gap between timed study sessions</label>
+  </details>}
+  <WorkloadFields requireBreaks={!profile.studyPlanning || !!planning.requireBreaks} workload={workload} change={patch=>setProfile({...profile,studyWorkload:{...workload,...patch}})}/>
   <details className="workspace-disclosure"><summary>Profile and study preferences</summary><div className="form-grid">
    <label>Name<input required value={profile.name} onChange={e=>setProfile({...profile,name:e.target.value})}/></label>
    <label>Preferred maximum session length (minutes)<input required type="number" min="5" max="240" value={profile.preferredSessionMinutes} onChange={e=>setProfile({...profile,preferredSessionMinutes:Number(e.target.value)})}/></label>
@@ -105,9 +131,35 @@ export function SetupUpload({s,save,dirty:markDirty,refresh,onImported}:EditorPr
  const dirty=(value:boolean)=>markDirty(value,'syllabus-draft');
  const request=useRef<AbortController|null>(null);
  useEffect(()=>()=>request.current?.abort(),[]);
- const [file,setFile]=useState<File|null>(null),[preview,setPreview]=useState<SyllabusResult|null>(null),[source,setSource]=useState('');
+ const [file,setFile]=useState<File|null>(null);
+ const [setup,setSetup]=useState<SavedCourseSetup>();
+ const [restored,setRestored]=useState<SavedCourseSetup>();
+ const [storageNotice,setStorageNotice]=useState('');
+ const draftWrites=useRef(Promise.resolve());
+ const semesterId=s.semester.id;
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[useSemesterYear,setUseSemesterYear]=useState(false),[manual,setManual]=useState(false);
- if(preview&&file)return <section className="card"><SyllabusReview s={s} preview={preview} source={{file,base64:source}} save={save} refresh={refresh} dirty={dirty} onSaved={(id,navigated)=>{setPreview(null);setFile(null);setNotice('Course imported.');if(!navigated)onImported(id);}}/><button type="button" className="secondary" onClick={()=>{setPreview(null);dirty(false);}}>Discard review</button></section>;
+ useEffect(()=>{
+   let active=true;
+   void loadCourseSetup(semesterId).then(saved=>{if(active)setRestored(saved);})
+     .catch(()=>{if(active)setStorageNotice('Draft storage is unavailable in this browser.');});
+   return ()=>{active=false;};
+ },[semesterId]);
+ const writeDraft=(work:()=>Promise<unknown>)=>{
+   draftWrites.current=draftWrites.current.then(async()=>{await work();})
+     .catch(()=>setStorageNotice('Could not save the setup draft on this device.'));
+ };
+ const removeDraft=()=>{
+   writeDraft(()=>discardCourseSetup(semesterId));
+   setSetup(undefined);setRestored(undefined);setFile(null);
+ };
+ if(setup)return <section className="card setup-assistant">
+   {storageNotice&&<p role="status">{storageNotice}</p>}
+   <SyllabusReview s={s} preview={setup.preview} source={setup.source} savedProgress={setup.progress}
+     onProgress={(progress:SetupProgress)=>writeDraft(()=>saveCourseSetup(semesterId,{...setup,progress}))}
+     save={save} refresh={refresh} dirty={dirty}
+     onSaved={(id,navigated)=>{removeDraft();setNotice('Course imported.');if(!navigated)onImported(id);}}/>
+   <button type="button" className="text-button" onClick={()=>{removeDraft();dirty(false);}}>Discard setup draft</button>
+ </section>;
  const read=async()=>{
    if(!file)return;
    const cancellation=new AbortController();
@@ -117,20 +169,26 @@ export function SetupUpload({s,save,dirty:markDirty,refresh,onImported}:EditorPr
      const base64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
      const result=await callService('importSyllabus',{filename:file.name,pdfBase64:base64,useSemesterYear,manual},cancellation.signal);
      if(cancellation.signal.aborted)return;
-     setSource(base64);setPreview(result);dirty(true);
+     const next={preview:result,source:{file,base64}};
+     setSetup(next);setRestored(undefined);
+     writeDraft(()=>saveCourseSetup(semesterId,next));
    }catch(error){setNotice(cancellation.signal.aborted?'Reading stopped.':error instanceof Error?error.message:'Could not read the syllabus.');}
    finally{request.current=null;setBusy(false);}
  };
  return <form className="card edit-form" onSubmit={event=>{event.preventDefault();void read();}}>
 
-  <p>Choose a PDF, DOCX or text file to review and import.</p>
-  <p className="muted">Import into {s.semester.label}</p>
+  {restored ? <div className="form-actions">
+    <button type="button" onClick={()=>setSetup(restored)}>Resume course setup</button>
+    <span className="quiet">{restored.source.file.name}</span>
+    <button type="button" className="text-button" onClick={removeDraft}>Discard draft</button>
+  </div> : <p>Choose a PDF, DOCX or text syllabus for {s.semester.label}.</p>}
+  {storageNotice&&<p role="status">{storageNotice}</p>}
   <input aria-label="Choose syllabus file" type="file" accept=".pdf,.docx,.txt" disabled={busy} onChange={event=>setFile(event.target.files?.[0]||null)}/>
   <details><summary>Import options</summary><label><input type="checkbox" checked={useSemesterYear} disabled={busy||manual} onChange={event=>setUseSemesterYear(event.target.checked)}/>Use the semester year for incomplete dates</label>
   <label><input type="checkbox" checked={manual} disabled={busy} onChange={event=>setManual(event.target.checked)}/>Enter details from the source manually (including scanned PDFs)</label></details>
   {busy&&<button type="button" className="secondary" onClick={()=>request.current?.abort()}>Stop reading</button>}
   {notice&&<p role="status">{notice}</p>}
-  <button disabled={busy||!file}>{busy?'Reading syllabus…':'Open syllabus review'}</button>
+  <button disabled={busy||!file}>{busy?'Reading syllabus…':'Set up course'}</button>
  </form>;
 }
 

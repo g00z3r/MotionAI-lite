@@ -10,10 +10,11 @@ export function editableContacts(details?: CourseDetails): CourseContact[] {
   ].slice(0,30);
 }
 
-export function CourseContacts({people,onChange,onSource}:{people:CourseContact[];onChange:(people:CourseContact[])=>void;onSource?:(source:SourceEvidence)=>void}) {
+export function CourseContacts({people,onChange,onSource,onFocusSource}:{people:CourseContact[];onChange:(people:CourseContact[])=>void;onSource?:(source:SourceEvidence)=>void;onFocusSource?:(sources?:SourceEvidence[])=>void}) {
   const update = (id:string, patch:Partial<CourseContact>) => onChange(people.map(person=>person.id===id?{...person,...patch}:person));
   return <fieldset className="course-contacts"><legend>Course contacts</legend>
-    {people.map(person=><details key={person.id} className="syllabus-row" open={!person.evidence?.length || undefined}>
+    {people.map(person=><details key={person.id} className="syllabus-row" open={!person.evidence?.length || undefined}
+      onFocus={()=>onFocusSource?.(person.evidence)}>
       <summary>{person.name||person.email||'Unnamed contact'}{person.role==='instructor'?' · Instructor':person.role==='ta'?' · Teaching assistant':''}</summary>
       <div className="form-grid">
         <label>Name<input maxLength={150} value={person.name||''} onChange={e=>update(person.id,{name:e.target.value||undefined})}/></label>

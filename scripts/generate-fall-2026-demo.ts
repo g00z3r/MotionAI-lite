@@ -1,3 +1,4 @@
+import { defaultStudyPlanning } from '../shared/studyWorkload';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -52,6 +53,7 @@ const state: StudentContext = {
   revision: 0, semester, today: semester.start,
   profile: { id: 'demo-student', name: 'Alex Morgan', timezone, semesterStart: semester.start, semesterEnd: semester.end,
     preferredSessionMinutes: 80, studyPreference: 'afternoon', classGapStudy: { enabled: true, weekdays: [1, 2, 3, 4, 5] },
+    studyPlanning: structuredClone(defaultStudyPlanning),
     studyWorkload: { weeklyMinutes: 720, dailyMinutes: 180, latestFinish: '19:30', restDays: [6, 7],
       protectedEvenings: [5], minimumBreak: 10 } },
   courses,

@@ -12,8 +12,11 @@ import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
 import { assessmentEffort } from './studyDemand';
 
-function minor(changes: ScheduleChange[], today: string): boolean {
+function minor(changes: ScheduleChange[], state: StudentContext): boolean {
   if (!changes.length) return true;
+  if (state.profile.studyPlanning && changes.every(({before,after}) =>
+    (!before || before.mode === 'flexible') && (!after || after.mode === 'flexible'))) return true;
+  const {today} = state;
   if (changes.length !== 1) return false;
   const {before:a, after:b}=changes[0];
   if (!a || !b || a.mode!=='timed' || b.mode!=='timed' || a.date<=today || a.date!==b.date) return false;
@@ -24,13 +27,9 @@ function minor(changes: ScheduleChange[], today: string): boolean {
 type Adjustment = Pick<ScheduleChangeProposal,'repairDates'|'releaseAssessments'>;
 
 function retainRemainingStudy(state:StudentContext, assessmentIds:string[]) {
-  const bySession = new Map(state.sessions.map(item=>[item.id,item]));
   const revised = new Map<string,StudySession|null>();
   for (const assessment of academicDeadlines(state).filter(a=>assessmentIds.includes(a.id))) {
-    const logs = state.logs.filter(log=>bySession.get(log.sessionId)?.assessmentId===assessment.id);
-    const decision = logs.filter(log=>log.outcome==='finished'||log.outcome==='struggling').at(-1);
-    const credited = logs.reduce((total,log)=>total+(log.outcome==='progress'?log.actualMinutes:0),0);
-    let remaining = assessment.gradePercent!==null||decision?.outcome==='finished'?0:Math.max(0,assessmentEffort(state,assessment).size-credited);
+    let remaining = assessment.gradePercent!==null ? 0 : assessmentEffort(state,assessment).remaining;
     const future = state.sessions.filter(s=>s.assessmentId===assessment.id&&s.status==='planned'&&s.date>=state.today)
       .sort((a,b)=>a.date.localeCompare(b.date)||(a.mode==='timed'?Date.parse(a.start):Infinity)-(b.mode==='timed'?Date.parse(b.start):Infinity));
     for (const session of future) {
@@ -59,15 +58,19 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
     next.delete(before.id);
   }
   for(const after of next.values()) changes.push({id:randomUUID(),sessionId:after.id,before:null,after:structuredClone(after),reason});
-  const severity = !result.studyLimitException && minor(changes,state.today) ? 'minor' : 'major';
+  const meaningfulShortfall = !!state.profile.studyPlanning && changes.length > 0 && result.unscheduledMinutes > 0;
+  const severity = !result.studyLimitException && !meaningfulShortfall && minor(changes,state) ? 'minor' : 'major';
   const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),...adjustment,changes,severity,status:'pending',unscheduledMinutes:result.unscheduledMinutes,studyShortfalls:result.studyShortfalls,
     ...(result.studyLimitException ? {studyLimitException:true} : {})};
   state.proposals.push(proposal);
   return proposal;
 }
 export function preview(state: StudentContext, reason: string, intent?: import('../../../shared/types').ScheduleIntent): ScheduleChangeProposal {
+  if (intent?.postpone && (intent.moves?.length || intent.excludeDates?.length || intent.excludeCourseDates?.length)) {
+    throw new ServiceError('INVALID_INPUT','Postpone one recommendation at a time.');
+  }
   if(intent?.excludeCourseDates?.some(item=>!state.courses.some(c=>c.id===item.courseId)))throw new ServiceError('NOT_FOUND','Course in schedule request not found.');
-  const repairDates=intent?.moves?.length&&!intent.excludeDates?.length&&!intent.excludeCourseDates?.length
+  const repairDates=intent?.postpone ? [intent.postpone.date] : intent?.moves?.length&&!intent.excludeDates?.length&&!intent.excludeCourseDates?.length
     ? [...new Set(intent.moves.map(move=>localParts(Date.parse(move.start),state.profile.timezone).date))] : undefined;
   return propose(state,reason,state.today,state.profile.semesterEnd,intent,repairDates?{repairDates}:{});
 }
@@ -122,8 +125,12 @@ function saveGoal(state:StudentContext,input:Parameters<ApplicationServices['upd
 }
 // Editing keeps its existing response; consumers discover the preview in context.
 // Empty onboarding workspaces still use explicit initial generation.
-export function previewAfterEdit(state: StudentContext, reason: string, adjustment: Adjustment = {}): void {
-  if(state.sessions.length||state.proposals.some(p=>p.status==='applied')) settleDraftMinor(state,propose(state,reason,state.today,state.semester.end,undefined,adjustment));
+export function previewAfterEdit(state: StudentContext, reason: string, adjustment: Adjustment = {}, requested = false): void {
+  const settings = state.profile.studyPlanning;
+  if (!requested && settings?.mode === 'on-request' && !adjustment.repairDates && !adjustment.releaseAssessments) return;
+  if(settings || state.sessions.length || state.proposals.some(p=>p.status==='applied')) {
+    settleDraftMinor(state,propose(state,reason,state.today,state.semester.end,undefined,adjustment));
+  }
 }
 function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposal): ScheduleChangeProposal {
   if(proposal.severity==='minor') {
@@ -136,6 +143,10 @@ function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposa
 }
 // Atomic helper for C: preview and apply only the existing minor/no-change policy.
 export function reportAdjustment(state: StudentContext, reports:StudyReport[], confidenceChanged=false): Adjustment {
+  if (state.profile.studyPlanning?.mode === 'on-request' && !reports.some(report => report.outcome === 'finished' || report.outcome === 'progress')) {
+    return {repairDates:[]};
+  }
+  if (reports.some(report=>report.remainingMinutes!==undefined) && state.profile.studyPlanning?.mode!=='on-request') return {};
   if (reports.some(report=>report.outcome!=='finished'&&report.outcome!=='progress') || (confidenceChanged&&!reports.length)) return {};
   const ids = new Set(reports.map(report=>state.sessions.find(s=>s.id===report.sessionId)?.assessmentId).filter((id):id is string=>!!id));
   return ids.size ? {releaseAssessments:[...ids]} : {repairDates:[]};
@@ -151,7 +162,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   if(proposal.status==='applied') return proposal;
   if(proposal.status!=='pending') throw new ServiceError('STALE_PROPOSAL','This proposal was discarded. Create a new preview.');
   if(proposal.sourceRevision!==state.revision) throw new ServiceError('STALE_PROPOSAL','State changed. Preview a fresh proposal.');
-  if((proposal.severity==='major' || !minor(proposal.changes,state.today)) && !approved) throw new ServiceError('APPROVAL_REQUIRED','Approve this major change first.');
+  if((proposal.severity==='major' || !minor(proposal.changes,state)) && !approved) throw new ServiceError('APPROVAL_REQUIRED','Approve this major change first.');
   if (proposal.commitmentChange) stageCommitment(state, proposal.commitmentChange);
   const sessions=new Map(state.sessions.map(s=>[s.id,structuredClone(s)]));
   const dates=new Set<string>(), changed=new Set<string>();
@@ -201,7 +212,18 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       return assessment;
     }),
     updateAcademicGoal: input => store.mutate(state => saveGoal(state,input)),
-    previewScheduleChanges: ({ reason, intent }) => store.mutate(state => preview(state, reason, intent)),
+    previewScheduleChanges: ({ reason, intent, applyIfSimple }) => store.mutate(state => {
+      const proposal = preview(state, reason, intent);
+      const {changes} = proposal;
+      const target = intent?.postpone?.sessionId ?? (intent?.moves?.length === 1 ? intent.moves[0].sessionId : undefined);
+      if (applyIfSimple && target && !proposal.studyLimitException && !proposal.unscheduledMinutes &&
+          changes.length === 1 && changes[0].sessionId === target && changes[0].after) {
+        proposal.sourceRevision = state.revision;
+        apply(state,proposal.id,true);
+        proposal.sourceRevision = state.revision+1;
+      }
+      return proposal;
+    }),
     async simulateScheduleChanges({ reason, intent,edits=[] }) {
       const draft=store.read();
       for(const edit of edits){if(edit.kind==='availability')savePlanningAvailability(draft,{availability:edit.availability},false);else if(edit.kind==='goalDays'){const goal=requireRecord(draft.goals.find(g=>g.id===edit.goalId),'Goal');saveGoal(draft,{goalId:goal.id,targetGrade:goal.targetGrade,weeklyMinutes:goal.weeklyMinutes,studyWeekdays:edit.days},false);}else changeCommitment(draft,edit,false);}

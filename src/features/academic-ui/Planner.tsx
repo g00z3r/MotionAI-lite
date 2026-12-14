@@ -1,5 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
+import { localParts } from '../../../shared/calendarTime';
 import type { EventCategory, StudentContext } from '../../../shared/types';
 import { calendarEntries, calendarTypes, type CalendarEntry, type CalendarType } from './calendarLayout';
 import { HourlyCalendar } from './HourlyCalendar';
@@ -25,8 +26,16 @@ export function entryTime(entry: CalendarEntry) {
   if (entry.duration) return entry.duration + ' min, flexible';
   return entry.allDay ? 'All day' : 'Due that day';
 }
+export function entryStyle(entry: CalendarEntry): CSSProperties {
+  return entry.courseColor ? {'--course-color':entry.courseColor} as CSSProperties : {};
+}
+
+export function entryClass(entry: CalendarEntry) {
+  return 'entry-' + entry.type + (entry.studyKind ? ' study-' + entry.studyKind : '');
+}
+
 export function EntryRow({ entry, code, open }: { entry: CalendarEntry; code?: string; open: () => void }) {
-  return <button className={'agenda-entry entry-' + entry.type} onClick={open}>
+  return <button className={'agenda-entry ' + entryClass(entry)} style={entryStyle(entry)} onClick={open}>
     <span className="agenda-time">{entryTime(entry)}</span>
     <span className="agenda-description">
       <strong>{entryTitle(entry, code)}</strong>
@@ -43,7 +52,8 @@ export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, se
 }) {
   const [view, setView] = useState<View>(() => matchMedia('(max-width: 680px)').matches ? 'Agenda' : 'Week');
   const [types, setTypes] = useState(() => new Set(defaultTypes));
-  const [availability, setAvailability] = useState(true);
+  const [availability, setAvailability] = useState(false);
+  const [timeline, setTimeline] = useState<'focus' | 'full'>('focus');
   const monday = calendarDay(date, 1 - calendarWeekday(date));
   const monthStart = date.slice(0, 7) + '-01';
   const monthGrid = calendarDay(monthStart, 1 - calendarWeekday(monthStart));
@@ -67,6 +77,7 @@ export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, se
   }
   const activeRange = view === 'Day' ? longDate(date) : view === 'Month'
     ? monthLabel.format(dayDate(date)) : monthDay(first) + ' – ' + monthDay(calendarDay(first, count - 1));
+  const livePlanningDate = s.today === localParts(Date.now(),s.profile.timezone).date;
   const canAdd = date >= s.today && date >= s.semester.start && date <= s.semester.end;
   const provisional = days.some(day=>provisionalStudy(s.profile,day.date)&&day.entries.some(e=>e.type==='study'&&!e.result&&e.date>=s.today));
   return <section className="calendar planner" aria-label="Calendar">
@@ -93,11 +104,14 @@ export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, se
     <div className="planner-toolbar">
       <div className="planner-navigation">
         <button className="secondary calendar-arrow" aria-label={'Previous ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(-1)}>←</button>
-        <button className="secondary" onClick={() => setDate(s.today)}>Today</button>
+        <button className="secondary" onClick={() => setDate(s.today)}
+         title={livePlanningDate ? undefined : longDate(s.today)}>{livePlanningDate ? 'Today' : 'Planning date'}</button>
         <button className="secondary calendar-arrow" aria-label={'Next ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(1)}>→</button>
         <input type="date" aria-label="Go to date" value={date} onChange={event => event.currentTarget.value && /^\d{4}-\d\d-\d\d$/.test(event.currentTarget.value) && setDate(event.currentTarget.value)}/>
       </div>
       <div className="planner-options">
+        {(view === 'Day' || view === 'Week') && <button className="secondary timeline-toggle" aria-pressed={timeline === 'full'}
+          onClick={() => setTimeline(timeline === 'focus' ? 'full' : 'focus')}>24-hour timeline</button>}
         <div className="view-switch" role="group" aria-label="Calendar view">
           {views.map(item => <button key={item} aria-pressed={item === view} onClick={() => setView(item)}>{item}</button>)}
         </div>
@@ -116,14 +130,14 @@ export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, se
         </details>
       </div>
     </div>
-    {view === 'Day' || view === 'Week' ? <HourlyCalendar s={s} days={days} availability={availability} visibility={[...types].sort().join(',')}
+    {view === 'Day' || view === 'Week' ? <HourlyCalendar s={s} days={days} availability={availability} timeline={timeline} visibility={[...types].sort().join(',')}
       addEvent={addEvent} selectEntry={selectEntry} moveStudy={moveStudy} openDay={view === 'Week' ? openDay : undefined}/>
       : view === 'Month' ? <div className="month-scroll" tabIndex={0} role="region" aria-label="Month grid">
         <div className="month-grid">
           {weekdays.map(day => <div className="month-weekday" key={day}>{day}</div>)}
           {days.map(({ date: day, entries }) => <section key={day} className={'month-cell ' + (day.slice(0, 7) !== date.slice(0, 7) ? 'outside-month' : '')}>
             <button className="month-date" aria-current={day === s.today ? 'date' : undefined} aria-label={'Open ' + longDate(day)} onClick={() => openDay(day)}>{Number(day.slice(-2))}</button>
-            {entries.slice(0, 3).map(entry => <button className={'month-event entry-' + entry.type} key={entry.type + entry.id}
+            {entries.slice(0, 3).map(entry => <button className={'month-event ' + entryClass(entry)} style={entryStyle(entry)} key={entry.type + entry.id}
               aria-label={entry.label + ' · ' + entryTitle(entry, code(entry))} onClick={() => selectEntry(entry)}>{entry.label} · {entryTitle(entry, code(entry))}</button>)}
             {entries.length > 3 && <button className="text-button" onClick={() => openDay(day)}>+{entries.length - 3} more</button>}
           </section>)}
