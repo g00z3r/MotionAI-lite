@@ -16,7 +16,10 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
     .sort((a, b) => b.date.localeCompare(a.date));
   const today = sessions.filter(session => session.date === s.today);
   const active = sessions.find(session => session.id === selected);
-  const relevant = checkIn ? today : active ? [active] : [];
+  const deadlines=academicDeadlines(s);
+  const independent=!checkIn && !active ? deadlines.find(a=>'assessment:'+a.id===selected) : undefined;
+  const relevant = checkIn ? today : active ? [active] : independent ? [{id:selected,courseId:independent.courseId,
+    assessmentId:independent.id,title:independent.title,durationMinutes:undefined,purpose:undefined}] : [];
   const courseCode = (id: string) => s.courses.find(course => course.id === id)?.code;
   const minutes = s.logs.filter(log => log.date === s.today).reduce((sum, log) => sum + log.actualMinutes, 0);
   return <form className="workflow" onSubmit={async event => {
@@ -41,32 +44,38 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
       if (checkIn) {
         const result = await save(() => services.submitCheckIn({date:s.today,reports,confidence,note:String(form.get('note') || '')}), 'Check-in saved.');
         done(result.proposal.status === 'pending');
+      } else if (independent) {
+        const {actualMinutes,pagesRead,remainingMinutes,outcome}=reports[0];
+        if (!outcome || outcome==='skipped') return;
+        await save(()=>services.reportAssessmentWork({assessmentId:independent.id,sourceRevision:s.revision,actualMinutes,pagesRead,remainingMinutes,outcome}),'Independent study reported.');
+        done();
       } else {
         await save(() => services.logStudySession(reports[0]), 'Study reported.');
         done();
       }
     } catch {} finally { setPending(false); }
   }}>
-    {checkIn ? <p>{minutes} min reported today · {today.length} sessions to report</p> : !initialSession && sessions.length > 0 &&
-      <label>Session<select required value={selected} onChange={event => setSelected(event.target.value)}>
-        <option value="">Choose a session</option>
+    {checkIn ? <p>{minutes} min reported today · {today.length} sessions to report</p> : !initialSession && (sessions.length>0 || deadlines.length>0) &&
+      <label>Study to report<select required value={selected} onChange={event => setSelected(event.target.value)}>
+        <option value="">Choose study</option>
         {sessions.map(session => <option value={session.id} key={session.id}>
           {monthDay(session.date)} · {courseCode(session.courseId)} {session.title} · {session.durationMinutes} min
         </option>)}
+        <optgroup label="Work outside a planned session">{deadlines.filter(a=>a.gradePercent===null).map(a=><option key={a.id} value={'assessment:'+a.id}>{courseCode(a.courseId)} · {a.title}</option>)}</optgroup>
       </select></label>}
-    {!(checkIn ? today : sessions).length && <p>No sessions to report {checkIn ? 'today.' : 'yet.'}</p>}
+    {!(checkIn ? today : sessions).length && (checkIn || !deadlines.some(a=>a.gradePercent===null)) && <p>No sessions to report {checkIn ? 'today.' : 'yet.'}</p>}
     {relevant.map(session => {
       const result = outcomes[session.id] || (!checkIn ? 'progress' : '');
-      const work=academicDeadlines(s).find(a=>a.id===session.assessmentId);
-      const reading=work?.workload?.activity==='reading' || (!work?.workload?.activity && session.purpose==='reading');
+      const work=deadlines.find(a=>a.id===session.assessmentId);
+      const reading=work?.workload?.activity==='reading' || (!work?.workload?.activity && (session.purpose==='reading' || (independent && /\b(reading|chapter|read)\b/i.test(independent.title))));
       return <fieldset key={session.id}>
         <legend>{courseCode(session.courseId)} · {session.title}</legend>
         <label>Result<select value={result} onChange={event =>
           setOutcomes({ ...outcomes, [session.id]: event.target.value as StudyOutcome | '' })}>
           {checkIn && <option value="">Leave unreported</option>}
-          {Object.entries(studyOutcomeLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          {Object.entries(studyOutcomeLabels).filter(([key])=>!independent || key!=='skipped').map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>
-        {result && result !== 'skipped' && <label>Time studied (minutes)<input required name={session.id} type="number" min={0} max={10080} defaultValue={session.durationMinutes}/></label>}
+        {result && result !== 'skipped' && <label>Time studied (minutes)<input required name={session.id} type="number" min={independent?1:0} max={10080} defaultValue={session.durationMinutes}/></label>}
         {result && result!=='skipped' && reading && <label>Pages read (optional)<input type="number" min={1} max={10000} name={'pages:'+session.id}/></label>}
         {work && (result==='progress'||result==='struggling') && <label>Minutes still needed (optional)<input type="number" min={1} max={10080} name={'remaining:'+session.id}/></label>}
         {result === 'finished' && session.assessmentId && <p>Use this when you’re done preparing or working on this assessment.</p>}
@@ -80,6 +89,6 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
       </label>)}</div>
       <label>Note<textarea name="note" maxLength={2000}/></label>
     </details>}
-    <button disabled={pending || (!checkIn && !active)}>{pending ? 'Saving…' : checkIn ? 'Save check-in' : 'Save study report'}</button>
+    <button disabled={pending || (!checkIn && !active && !independent)}>{pending ? 'Saving…' : checkIn ? 'Save check-in' : 'Save study report'}</button>
   </form>;
 }

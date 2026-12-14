@@ -10,7 +10,7 @@ import { changeCommitment, stageCommitment } from './commitments';
 import { savePlanningAvailability } from './planning';
 import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
-import { assessmentEffort } from './studyDemand';
+import { workloadModel } from './workloadEstimate';
 
 function minor(changes: ScheduleChange[], state: StudentContext): boolean {
   if (!changes.length) return true;
@@ -28,8 +28,9 @@ type Adjustment = Pick<ScheduleChangeProposal,'repairDates'|'releaseAssessments'
 
 function retainRemainingStudy(state:StudentContext, assessmentIds:string[]) {
   const revised = new Map<string,StudySession|null>();
-  for (const assessment of academicDeadlines(state).filter(a=>assessmentIds.includes(a.id))) {
-    let remaining = assessment.gradePercent!==null ? 0 : assessmentEffort(state,assessment).remaining;
+  const model=workloadModel(state);
+  for (const assessment of model.deadlines.filter(a=>assessmentIds.includes(a.id))) {
+    let remaining = assessment.gradePercent!==null ? 0 : model.estimate(assessment).remaining;
     const future = state.sessions.filter(s=>s.assessmentId===assessment.id&&s.status==='planned'&&s.date>=state.today)
       .sort((a,b)=>a.date.localeCompare(b.date)||(a.mode==='timed'?Date.parse(a.start):Infinity)-(b.mode==='timed'?Date.parse(b.start):Infinity));
     for (const session of future) {
@@ -145,6 +146,23 @@ function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposa
 export function reportAdjustment(state: StudentContext, reports:StudyReport[], confidenceChanged=false): Adjustment {
   if (state.profile.studyPlanning?.mode === 'on-request' && !reports.some(report => report.outcome === 'finished' || report.outcome === 'progress')) {
     return {repairDates:[]};
+  }
+  // A report may change other work from the same source or category. Apply
+  // the usual proposal policy only when another estimate actually changes.
+  if (state.profile.studyPlanning?.mode!=='on-request' && reports.some(r=>r.pagesRead || r.outcome==='finished')) {
+    const submitted=new Set(reports.map(r=>r.sessionId));
+    const sessions=state.sessions.filter(s=>submitted.has(s.id));
+    const touched=new Set(sessions.map(s=>s.assessmentId));
+    const courses=new Set(sessions.map(s=>s.courseId));
+    const before=workloadModel({...state,logs:state.logs.filter(l=>!submitted.has(l.sessionId))});
+    const after=workloadModel(state);
+    const nextWeek=addDays(state.today,6);
+    const planned=new Set(state.sessions.filter(s=>s.status==='planned' && s.date>=state.today).map(s=>s.assessmentId));
+    if (after.deadlines.some(a=>{
+      if (a.gradePercent!==null || a.dueDate<state.today || !courses.has(a.courseId) || touched.has(a.id)) return false;
+      const estimate=after.estimate(a);
+      return (estimate.opens<=nextWeek || planned.has(a.id)) && Math.abs(before.estimate(a).remaining-estimate.remaining)>=15;
+    })) return {};
   }
   if (reports.some(report=>report.remainingMinutes!==undefined) && state.profile.studyPlanning?.mode!=='on-request') return {};
   if (reports.some(report=>report.outcome!=='finished'&&report.outcome!=='progress') || (confidenceChanged&&!reports.length)) return {};

@@ -20,7 +20,7 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
   const model = workloadModel(state);
   const rule = state.profile.studyWorkload ?? defaultStudyWorkload;
   const first = maxDate(state.today,state.semester.start);
-  const through = minDate(state.semester.end,calendarDay(first,365));
+  const through = state.semester.end;
   const reserved = reservationCheck(state);
   const fixed = state.sessions.filter(s=>s.status==='completed' || (s.status==='planned' && s.date>=first && reserved(s)));
   const actual = new Map(state.logs.map(l=>[l.sessionId,l.actualMinutes]));
@@ -38,23 +38,33 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
   const tasks = model.deadlines.filter(a=>a.gradePercent===null && a.dueDate>=first && a.dueDate<=through)
     .map(a=>{
       const e=model.estimate(a);
+      const days=state.goals.find(g=>g.courseId===a.courseId)?.studyWeekdays;
       const reservations=fixed.filter(s=>s.status==='planned' && s.assessmentId===a.id && s.courseId===a.courseId);
       const credit=reservations.reduce((n,s)=>{
         if (s.mode!=='timed' || (a.workload?.releaseDate && s.date<a.workload.releaseDate) || s.date>a.dueDate ||
             (a.start && Date.parse(s.end)>Date.parse(a.start))) return n;
-        const {available}=dayFor(s.date);
-        return available.slots.some(slot=>slot.start<=Date.parse(s.start) && slot.end>=Date.parse(s.end)) ? n+s.durationMinutes : n;
+        const weekday=calendarWeekday(s.date);
+        if (rule.restDays.includes(weekday) || (days && !days.includes(weekday))) return n;
+        const {available,cutoff}=dayFor(s.date);
+        return Date.parse(s.end)<=cutoff && available.slots.some(slot=>slot.start<=Date.parse(s.start) && slot.end>=Date.parse(s.end)) ? n+s.durationMinutes : n;
       },0);
       const reservationConflict=credit<reservations.reduce((n,s)=>n+s.durationMinutes,0);
-      return {a,e,credit,reservationConflict,days:state.goals.find(g=>g.courseId===a.courseId)?.studyWeekdays};
+      return {a,e,credit,reservationConflict,days};
     }).filter(t=>t.e.remaining>0).sort((x,y)=>x.a.dueDate.localeCompare(y.a.dueDate) ||
       (x.a.start?Date.parse(x.a.start):Infinity)-(y.a.start?Date.parse(y.a.start):Infinity) || (y.a.weightPercent??0)-(x.a.weightPercent??0) || x.a.id.localeCompare(y.a.id));
   const minimum = Math.min(15,state.profile.preferredSessionMinutes);
-  const days: {date:string;week:string;capacity:number;slices:{minutes:number;ids:string[]}[]}[] = [];
+  const days: {date:string;week:string;capacity:number;slices:{minutes:number;ids:string[];opening:number;end:number}[]}[] = [];
   for (let date=first;tasks.length && date<=tasks[tasks.length-1].a.dueDate;date=calendarDay(date,1)) {
+    const active=tasks.filter(t=>date>=t.e.opens && date<=t.a.dueDate);
+    if (!active.length) {
+      const next=tasks.filter(t=>t.e.opens>date && t.e.opens<=t.a.dueDate).map(t=>t.e.opens).sort()[0];
+      if (!next) break;
+      date=calendarDay(next,-1);
+      continue;
+    }
     const weekday=calendarWeekday(date);
     if (rule.restDays.includes(weekday)) continue;
-    const eligible=tasks.filter(t=>date>=t.e.opens && date<=t.a.dueDate && (!t.days || t.days.includes(weekday)));
+    const eligible=active.filter(t=>!t.days || t.days.includes(weekday));
     if (!eligible.length) continue;
     const {available,limit,cutoff}=dayFor(date);
     let free=available.slots;
@@ -65,7 +75,7 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
       if (s.mode==='timed') free=subtract(free,Date.parse(s.start)-timedBreak*minute,Date.parse(s.end)+timedBreak*minute);
       else untimed+=fixedMinutes(s);
     }
-    const slices:{minutes:number;ids:string[]}[]=[];
+    const slices:{minutes:number;ids:string[];opening:number;end:number}[]=[];
     const usableMinutes=(elapsed:number)=>{
       const length=state.profile.preferredSessionMinutes;
       const cycles=Math.floor(elapsed/(length+timedBreak));
@@ -78,7 +88,7 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
       const points=[...new Set(cutoffs.filter(n=>n-slot.start>=minimum*minute))].sort((a,b)=>a-b);
       let start=slot.start;
       for (const point of points) {
-        slices.push({minutes:usableMinutes(Math.floor((point-slot.start)/minute))-usableMinutes(Math.floor((start-slot.start)/minute)),ids:eligible.filter((_,i)=>cutoffs[i]>=point).map(t=>t.a.id)});
+        slices.push({opening:slot.start,end:point,minutes:usableMinutes(Math.floor((point-slot.start)/minute))-usableMinutes(Math.floor((start-slot.start)/minute)),ids:eligible.filter((_,i)=>cutoffs[i]>=point).map(t=>t.a.id)});
         start=point;
       }
     }
@@ -109,15 +119,39 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
         for (const id of slice.ids) {
           const job=jobs.get(id)!;
           if (preferredFinish && day.date>job.finish) continue;
-          assignments.push({id,date:day.date,edge:graph.connect(job.node,segment,slice.minutes)});
+          assignments.push({id,date:day.date,opening:slice.opening,end:slice.end,edge:graph.connect(job.node,segment,slice.minutes)});
         }
       }
     }
     graph.solve(source,sink);
-    const used=assignments.flatMap(({id,date,edge})=>edge.capacity>edge.left ? [{id,date,minutes:edge.capacity-edge.left}] : []);
+    const used=assignments.flatMap(({id,date,opening,end,edge})=>edge.capacity>edge.left ? [{id,date,opening,end,minutes:edge.capacity-edge.left}] : []);
     return {missing:new Map([...jobs].map(([id,j])=>[id,j.edge.left])),used};
   }
   const central=run('remaining');
+  // A volume forecast can fit even when separate tasks require an extra break.
+  // Check each prefix of the continuous opening used by the flow witness.
+  const packingReview=new Set<string>();
+  if (!estimatesOnly) {
+    const openings=new Map<number,typeof central.used>();
+    for (const part of central.used) {
+      const group=openings.get(part.opening)??[];
+      group.push(part);
+      openings.set(part.opening,group);
+    }
+    for (const [opening,portions] of openings) {
+      const totals=new Map<string,number>();
+      for (const [i,p] of portions.entries()) {
+        totals.set(p.id,(totals.get(p.id)??0)+p.minutes);
+        const end=p.end;
+        if (portions[i+1]?.end===end) continue;
+        const values=[...totals.values()];
+        const sittings=values.reduce((n,length)=>n+Math.ceil(length/state.profile.preferredSessionMinutes),0);
+        const breaks=state.profile.studyPlanning?.mode==='timed' && state.profile.studyPlanning.requireBreaks ? rule.minimumBreak*(sittings-1) : 0;
+        if (values.reduce((n,m)=>n+m,breaks)>(end-opening)/minute) for (const id of totals.keys()) packingReview.add(id);
+      }
+      for (const [id,length] of totals) if (length<minimum) packingReview.add(id);
+    }
+  }
   const low=!estimatesOnly && tasks.some(t=>t.e.low!==t.e.remaining)?run('low'):central;
   const high=!estimatesOnly && tasks.some(t=>t.e.high!==t.e.remaining)?run('high'):central;
   const preferred=!estimatesOnly && tasks.some(t=>t.e.finish<t.a.dueDate)?run('remaining',true):central;
@@ -128,23 +162,34 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
     const missing=central.missing.get(a.id)!;
     const competing=estimatesOnly?[]:tasks.filter(t=>t.a.id!==a.id && t.e.remaining>t.credit && t.e.opens<=a.dueDate && e.opens<=t.a.dueDate &&
       (!t.days || !allowedDays || t.days.some(d=>allowedDays.includes(d)))).map(t=>t.a.title);
-    const status=missing ? low.missing.get(a.id)!>0?'short':'uncertain' : high.missing.get(a.id)!>0 || withMargin.missing.get(a.id)!>0?'tight':
+    const needsTime=!!a.start && state.profile.studyPlanning?.mode!=='timed' && assigned.some(x=>x.date===a.dueDate);
+    const status=missing ? low.missing.get(a.id)!>0?'short':'uncertain' : needsTime || packingReview.has(a.id) || reservationConflict ? 'check-fit' : high.missing.get(a.id)!>0 || withMargin.missing.get(a.id)!>0?'tight':
       provisional||a.deadlineStatus==='tentative'?'provisional':'fits';
-    const fitNote=reservationConflict ? 'Review the reserved session that conflicts with the current study window.' : assigned.some(x=>x.minutes<minimum) ? 'Small portions may need to be combined into a longer session.' :
-      a.start && state.profile.studyPlanning?.mode!=='timed' && assigned.some(x=>x.date===a.dueDate) ? 'Reserve a time before the assessment on its due day.' :
+    const fitNote=reservationConflict ? 'Review the reserved session that conflicts with the current study window.' : packingReview.has(a.id) ? 'The minutes fit across openings, but short portions or breaks need a closer look.' :
+      needsTime ? 'Reserve a time before the assessment on its due day.' :
       state.profile.studyPlanning?.mode==='timed' && state.profile.studyPlanning.requireBreaks && assigned.length ? 'Session lengths and breaks can narrow the available times.' : undefined;
-    const inWindow=days.filter(day=>day.date>=e.opens && day.date<=a.dueDate && (!allowedDays||allowedDays.includes(calendarWeekday(day.date))));
-    const available=inWindow.reduce((sum,d)=>sum+d.slices.filter(slice=>slice.ids.includes(a.id)).reduce((n,s)=>n+s.minutes,0),0);
-    const windowCapacity=[...new Set(inWindow.map(d=>d.week))].reduce((sum,w)=>sum+Math.min(budgets.get(w)??0,
-      inWindow.filter(d=>d.week===w).reduce((n,d)=>n+Math.min(d.capacity,d.slices.filter(s=>s.ids.includes(a.id)).reduce((m,s)=>m+s.minutes,0)),0)),0);
+    let available=0,windowCapacity=0;
+    const eligibleByWeek=new Map<string,number>();
+    for (const day of days) {
+      if (day.date<e.opens || day.date>a.dueDate) continue;
+      const eligible=day.slices.reduce((n,slice)=>n+(slice.ids.includes(a.id)?slice.minutes:0),0);
+      available+=eligible;
+      eligibleByWeek.set(day.week,(eligibleByWeek.get(day.week)??0)+Math.min(day.capacity,eligible));
+    }
+    for (const [week,minutes] of eligibleByWeek) windowCapacity+=Math.min(budgets.get(week)??0,minutes);
+    const byDate:Record<string,number>={},byWeek:Record<string,number>={};
+    for (const part of assigned) {
+      const week=monday(part.date);
+      byDate[part.date]=(byDate[part.date]??0)+part.minutes;
+      byWeek[week]=(byWeek[week]??0)+part.minutes;
+    }
     const cause=available===0?'no eligible study window':windowCapacity<Math.max(0,e.remaining-credit) ?
       available>windowCapacity?'study limits or previously used time':'too few available minutes':'competing deadlines';
     return {id:a.id,fitNote,cause,windowCapacity,available,courseId:a.courseId,title:a.title,due:a.dueDate,opens:e.opens,finish:e.finish,minutes:e.remaining,
       low:e.low,high:e.high,estimate:e.size,origin:e.origin,category:e.category,samples:e.samples,pace:e.pace,learned:e.learned,
       reserved:Math.min(credit,e.remaining),missing,status,provisional,competing:competing.slice(0,3),
       finishAtRisk:e.finish<a.dueDate && (preferred.missing.get(a.id)??0)>missing, startBy:assigned.at(-1)?.date,
-      byDate:Object.fromEntries([...new Set(assigned.map(p=>p.date))].map(d=>[d,assigned.filter(p=>p.date===d).reduce((n,p)=>n+p.minutes,0)])),
-      byWeek:Object.fromEntries([...new Set(assigned.map(p=>monday(p.date)))].map(w=>[w,assigned.filter(p=>monday(p.date)===w).reduce((n,p)=>n+p.minutes,0)]))};
+      byDate,byWeek};
   });
   return {first,through,items,undated:(state.academicActivities??[]).filter(a=>a.kind==='assessment'&&!a.dueDate&&!a.aggregate&&!a.optionalAssessment).length,
     beyond: model.deadlines.filter(a=>a.gradePercent===null && a.dueDate>through).length};

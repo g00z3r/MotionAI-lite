@@ -10,6 +10,12 @@ MotionAI-lite helps students meet academic goals within the time they actually h
 - Keep substantial changes visible and under the student's control. Preserve a calm, legible workspace when a student is caught up, on break or starting a term.
 - Keep the reasoning deterministic, local and grounded in the student's academic records. Share capacity, history and decisions across the workspace.
 
+## Understand the workload before reserving time
+
+Students should be able to see whether their dated work fits within sustainable study time, even during a semester with no planned sessions. Competing preparations share the same capacity. Surface a difficult week early enough to act, with the affected assessment, its assumptions and a practical adjustment. Leave an unannounced deadline open.
+
+Use the kind and scope of the work, the student's estimate and comparable reported outcomes to estimate effort. Keep academic importance distinct from time required. Respect a slower reading source, an unexpectedly difficult assignment and a student's explicit correction. A completed task should release time. Students can record independent work on the day they did it, including work they never placed on the calendar.
+
 ## Plan, act and adapt
 
 - Let assessments, difficulty and progress determine how much study a week needs. Keep the student's preferred workload and hard limits separate from demand, and leave excess availability free. Prefer whole days of recovery when the academic week allows it.

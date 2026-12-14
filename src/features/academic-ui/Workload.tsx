@@ -17,6 +17,7 @@ function explanation(item:Item) {
     return (item.status==='uncertain'?'At the middle estimate, ':'At the current estimate, ')+duration(item.missing)+' still needs time by '+monthDay(item.due)+'.'+context+
       (item.opens>item.due?' Review the preparation dates.':' Check the scope or consider starting earlier.');
   }
+  if (item.status==='check-fit') return item.fitNote ?? 'Check whether the remaining work fits in useful sessions.';
   if (item.finishAtRisk) return 'The deadline fits if some work falls after your preferred finish on '+monthDay(item.finish)+'.';
   if (item.status==='tight') return 'The estimated minutes fit, with little room for longer work or lost study time.';
   if (item.provisional) return 'Some of the time this work needs falls beyond your confirmed work roster.';
@@ -29,7 +30,7 @@ export function WorkloadSummary({s,edit}:{s:StudentContext;edit:(id:string)=>voi
   if (query.isError) return <p role="alert">Workload outlook unavailable. <button onClick={()=>void query.refetch()}>Retry</button></p>;
   if (!query.data) return <p role="status">Checking workload…</p>;
   const {items,undated,beyond,through}=query.data;
-  const urgent=items.find(i=>i.missing) ?? items.find(i=>i.finishAtRisk || i.status==='tight');
+  const urgent=items.find(i=>i.missing) ?? items.find(i=>i.finishAtRisk || i.status==='tight' || i.status==='check-fit');
   const upcoming=items.find(i=>i.startBy && i.startBy<=calendarDay(s.today,6) && i.due>calendarDay(s.today,6));
   const conditional=items.find(i=>i.status==='provisional');
   const headline=urgent ? urgent.title+' · '+monthDay(urgent.due) : upcoming ? 'Start this week · '+upcoming.title :
@@ -45,7 +46,7 @@ export function WorkloadSummary({s,edit}:{s:StudentContext;edit:(id:string)=>voi
       <p>Estimates share your available study time. Individual sessions still need a suitable opening.</p>
       {items.map(item=><div className="session" key={item.id}><div><strong>{item.title}</strong>
         <p>{monthDay(item.due)} · {duration(item.minutes)} remaining · {item.origin}{item.reserved>0 && ' · '+duration(item.reserved)+' reserved'}</p>
-        <p>{explanation(item)} {item.fitNote}</p></div><button className="text-button" onClick={()=>edit(item.id)}>Adjust</button></div>)}
+        <p>{explanation(item)} {item.status!=='check-fit' && item.fitNote}</p></div><button className="text-button" onClick={()=>edit(item.id)}>Adjust</button></div>)}
     </details>}
   </section>;
 }
@@ -65,7 +66,7 @@ export function WorkloadEditor({s,id,save,close}:{s:StudentContext;id:string;sav
     event.preventDefault();
     const form=new FormData(event.currentTarget);
     const numeric=(key:string)=>form.get(key)?Number(form.get(key)):undefined;
-    const workload:WorkloadInputs={activity:category,quantity:numeric('quantity'),source:String(form.get('source')??'').trim()||undefined,
+    const workload:WorkloadInputs={activity:category,complexity:(form.get('complexity') || undefined) as WorkloadInputs['complexity'],quantity:numeric('quantity'),source:String(form.get('source')??'').trim()||undefined,
       minutesPerPage:numeric('pace'),releaseDate:String(form.get('release')??'')||undefined,finishDaysEarly:numeric('finish'),
       pacing:form.get('pacing') as WorkloadInputs['pacing'],useHistory:form.has('history')};
     setPending(true);
@@ -89,6 +90,9 @@ export function WorkloadEditor({s,id,save,close}:{s:StudentContext;id:string;sav
       <datalist id="reading-sources">{[...new Set(academicDeadlines(s).filter(row=>row.courseId===a.courseId).map(row=>row.workload?.source).filter(Boolean))].map(name=><option key={name} value={name}/>)}</datalist>
       <label>Starting minutes per page for this source<input key={sourceRate??'default'} type="number" name="pace" step=".1" min=".1" max={120} placeholder="4" defaultValue={sourceRate??spec.minutesPerPage}/></label></div>}
     <details className="workspace-disclosure"><summary>Preparation and learning</summary>
+      {category!=='reading' && <label>Complexity<select name="complexity" defaultValue={spec.complexity??'standard'}>
+        <option value="light">Familiar or short</option><option value="standard">Typical</option><option value="demanding">Unfamiliar or demanding</option>
+      </select></label>}
       <label>Update minutes still needed<input name="remaining" type="number" min={1} max={10080} placeholder="Keep current remaining estimate"/></label>
       {a.remainingCorrection && <label><input type="checkbox" name="clearCorrection"/>Return to the total estimate and study reports</label>}
       <label>Earliest study date<input type="date" name="release" min={s.semester.start} max={a.dueDate} defaultValue={spec.releaseDate}/></label>

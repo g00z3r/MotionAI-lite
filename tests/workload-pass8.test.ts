@@ -167,6 +167,62 @@ test('joint week allocation brings distant work forward when the following week 
   s.profile.preferredSessionMinutes=30;
   s.assessments=[item('Work',60,0)];
   assert.equal(shortage(s),5);
+  s.profile.preferredSessionMinutes=60;
+  s.assessments=[item('Essay',30,0),item('Quiz',30,0)];
+  assert.ok(forecastWorkload(s).items.every(i=>i.status==='check-fit'));
+  assert.ok(allocate(s,first,first).unscheduledMinutes>0);
+});
+
+test('short, uncertain, tight and comfortable estimates have distinct explanations',()=>{
+  const s=workspace(), a=item('Reading',undefined,0);
+  a.workload={activity:'reading',quantity:10};
+  s.assessments=[a];
+  const status=(until:string)=>{
+    s.availability=[{id:'morning',weekday:1,startTime:'09:00',endTime:until}];
+    return forecastWorkload(s).items[0].status;
+  };
+  assert.equal(status('09:15'),'short'); // below the lower sensitivity estimate of 20 minutes
+  assert.equal(status('09:30'),'uncertain');
+  assert.equal(status('09:50'),'tight');
+  assert.equal(status('10:10'),'fits');
+});
+
+test('pacing affects daily recommendations while finish buffers can yield only to the actual deadline',()=>{
+  const s=workspace(), a=item('Essay',45);
+  s.assessments=[a];
+  a.workload!.pacing='early';
+  const early=allocate(s,first,date(4)).sessions[0].date;
+  a.workload!.pacing='late';
+  const late=allocate(s,first,date(4)).sessions[0].date;
+  assert.ok(early<late);
+  s.availability=s.availability.filter(w=>w.weekday===5);
+  a.workload!.finishDaysEarly=1;
+  const outlook=forecastWorkload(s).items[0];
+  assert.equal(outlook.missing,0);
+  assert.equal(outlook.finishAtRisk,true);
+  assert.equal(allocate(s,first,date(4)).sessions[0].date,a.dueDate);
+});
+
+test('a new page report can revise another assignment without scheduling anything in on-request mode',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'motion-source-report-'));
+  try {
+    const store=await openStore(join(directory,'fixture.json'));
+    const s=workspace();
+    s.assessments=['Chapter one','Chapter two'].map((id,i)=>({...item(id,undefined,4+i),workload:{activity:'reading',quantity:40,source:'Biology'}}));
+    await store.mutate(state=>Object.assign(state,s,{revision:state.revision}));
+    const api=createServices(store);
+    const log=await api.reportAssessmentWork({assessmentId:'Chapter one',sourceRevision:store.read().revision,actualMinutes:60,pagesRead:3,outcome:'progress'});
+    const result=await api.getWorkloadOutlook({});
+    assert.ok(result.items.find(i=>i.id==='Chapter two')!.estimate>=175);
+    const suggestion=store.read().proposals.at(-1)!;
+    if (suggestion.status==='pending') await api.applyScheduleChanges({proposalId:suggestion.id,approved:true});
+    assert.ok(store.read().sessions.some(s=>s.assessmentId==='Chapter two' && s.status==='planned'));
+    assert.ok(log.workloadEvidence);
+    await store.mutate(state=>{state.profile.studyPlanning!.mode='on-request';});
+    const before=store.read().sessions.filter(s=>s.status==='planned' && s.assessmentId==='Chapter two');
+    await api.reportAssessmentWork({assessmentId:'Chapter one',sourceRevision:store.read().revision,actualMinutes:60,pagesRead:3,outcome:'finished'});
+    assert.deepEqual(store.read().sessions.filter(s=>s.status==='planned' && s.assessmentId==='Chapter two'),before);
+  } finally {await rm(directory,{recursive:true,force:true});}
 });
 
 test('workload service retains reviewed identities, rejects stale writes and makes forecast reads byte-preserving',async()=>{
@@ -193,5 +249,17 @@ test('workload service retains reviewed identities, rejects stale writes and mak
     assert.deepEqual(reopened.academicActivities![0].evidence,s.academicActivities[0].evidence);
     assert.equal(reopened.academicActivities![0].workload?.pacing,'late');
     assert.equal(reopened.sessions.length,0);
+    const record={assessmentId:'imported',sourceRevision:reopened.revision,actualMinutes:30,outcome:'progress' as const,pagesRead:3,remainingMinutes:110};
+    const log=await api.reportAssessmentWork(record);
+    await assert.rejects(api.reportAssessmentWork(record),/Refresh/);
+    assert.equal(store.read().sessions.length,1);
+    assert.equal(store.read().sessions[0].status,'completed');
+    assert.equal(store.read().logs[0].sessionId,log.sessionId);
+    assert.equal((await api.getWorkloadOutlook({})).items.find(i=>i.id==='imported')?.minutes,110);
+    await api.saveWorkload({...args,sourceRevision:store.read().revision,remainingMinutes:45});
+    assert.equal((await api.getWorkloadOutlook({})).items.find(i=>i.id==='imported')?.minutes,45);
+    await api.reportAssessmentWork({...record,actualMinutes:10,pagesRead:1,remainingMinutes:undefined,outcome:'finished',sourceRevision:store.read().revision});
+    assert.equal((await api.getWorkloadOutlook({})).items.some(i=>i.id==='imported'),false);
+    assert.equal((await openStore(path)).read().logs.length,2);
   } finally {await rm(dir,{recursive:true,force:true});}
 });

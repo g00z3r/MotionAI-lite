@@ -24,10 +24,14 @@ export function workloadBasis(state:StudentContext, a:Deadline) {
   const confidence = course?.confidence ?? 3;
   const source = spec.source?.normalize('NFKC').trim().toLowerCase();
   const pageRate = course?.readingPaces?.find(p=>p.source===source)?.minutesPerPage ?? spec.minutesPerPage ?? 4;
-  const rates = {reading:pageRate, problems:15, essay:0.12, project:90, exam:25, assignment:30};
+  const rates = {reading:pageRate, problems:15, essay:0.3, project:90, exam:25, assignment:30};
   const examPrior = {assignment:120, quiz:35, test:80, midterm:160, final:240};
   let base = spec.quantity ? spec.quantity * rates[category] : category==='exam' ? examPrior[kind] : typical[category];
-  if (category==='essay' && spec.quantity) base += 30;
+  if (category==='essay' && spec.quantity) {
+    base += 30;
+    if (/\bresearch\b/i.test(a.title)) base *= 1.3;
+  }
+  if (category!=='reading') base *= spec.complexity==='light' ? .75 : spec.complexity==='demanding' ? 1.5 : 1;
   if (category==='exam') base *= 1 + (3-confidence)*.12;
   return {courseId:a.courseId,category,pageRate,...(category==='reading' && source && {source}),...(spec.quantity && {quantity:spec.quantity}),baseMinutes:rounded(base)};
 }

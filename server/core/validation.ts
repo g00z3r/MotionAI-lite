@@ -37,9 +37,12 @@ const eventCategory=z.enum(['personal','work','appointment','timeOff']);
 const eventFields={title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true}),category:eventCategory.optional(),allDay:z.boolean().optional()};
 export const commitmentInput = z.object({...eventFields}).refine(v=>Date.parse(v.end)>Date.parse(v.start), 'End must be later than start.');
 export const scheduleIntent = z.object({excludeDates:z.array(date).max(100).optional(),excludeCourseDates:z.array(z.object({courseId:id,date})).max(1000).optional(),moves:z.array(z.object({sessionId:id,start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true})}).refine(v=>Date.parse(v.end)>Date.parse(v.start))).max(50).optional(),postpone:z.object({sessionId:id,date}).strict().optional()}).strict();
+export const independentReportSchema=z.object({assessmentId:id,sourceRevision:z.number().int().nonnegative(),actualMinutes:minutes.min(1),
+  outcome:z.enum(['progress','struggling','finished']),remainingMinutes:minutes.min(1).optional(),pagesRead:z.number().int().min(1).max(10000).optional()
+}).strict().refine(v=>v.remainingMinutes===undefined || v.outcome!=='finished','Finished work has no remaining minutes.');
 export const saveWorkloadSchema=z.object({remainingMinutes:minutes.min(1).nullable().optional(),assessmentId:id,sourceRevision:z.number().int().nonnegative(),estimatedStudyMinutes:minutes.nullable(),
     workload:z.object({activity:z.enum(['reading','problems','essay','project','exam','assignment']).optional(),
-      quantity:z.number().int().positive().max(100000).optional(),source:z.string().trim().min(1).max(120).optional(),
+      complexity:z.enum(['light','standard','demanding']).optional(),quantity:z.number().int().positive().max(100000).optional(),source:z.string().trim().min(1).max(120).optional(),
       minutesPerPage:z.number().gt(0).max(120).optional(),releaseDate:date.optional(),finishDaysEarly:z.number().int().min(0).max(90).optional(),
       pacing:z.enum(['early','even','late']).optional(),useHistory:z.boolean().optional()}).strict()
       .refine(w=>(!w.source && !w.minutesPerPage)||w.activity==='reading','Select reading for source and pace.')
@@ -64,6 +67,7 @@ export const schemas: Record<ServiceName, z.ZodType> = {
   removeDocument: z.object({id}),
   getWorkloadOutlook:z.object({}).strict(),
   saveWorkload:saveWorkloadSchema,
+  reportAssessmentWork:independentReportSchema,
   getStudentContext: z.object({}), getAcademicProgress: z.object({}),
   updateStudentProfile: z.object({ patch: z.object({ name: z.string().min(1).max(100).optional(), preferredSessionMinutes: z.number().int().min(5).max(240).optional(), studyPreference: z.enum(['morning','afternoon','evening']).optional() }).strict() }),
   importSyllabus: z.object({ ...syllabusFileSchema,useSemesterYear:z.boolean().optional(),manual:z.boolean().optional() }),

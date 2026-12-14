@@ -26,6 +26,7 @@ export const services: ApplicationServices = {
   importSyllabus: input => callService('importSyllabus',input),
   generateSemesterPlan: input => callService('generateSemesterPlan',input),
   getSchedule: input => callService('getSchedule',input),
+  reportAssessmentWork:input=>callService('reportAssessmentWork',input),
   logStudySession: input => callService('logStudySession',input),
   submitCheckIn: input => callService('submitCheckIn',input),
   saveStudyPreferences:input=>callService('saveStudyPreferences',input),

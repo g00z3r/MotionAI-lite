@@ -24,7 +24,7 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
   const recommendations = today.filter(item => item.type === 'study' && !item.block && !item.result)
     .sort((a,b) => Number(a.studyKind === 'review') - Number(b.studyKind === 'review'));
   const appointments = today.filter(item => item.type !== 'study' || !!item.block);
-  const previouslyPostponed = s.sessions.some(item => item.mode === 'flexible' && item.date >= s.today &&
+  const previouslyPostponed = s.sessions.find(item => item.mode === 'flexible' && item.date >= s.today &&
     item.status === 'planned' && !!item.assessmentId && (item.postponements ?? 0) >= 2);
   const deadlines = academicDeadlines(s).filter(item => item.dueDate >= s.today && item.gradePercent === null)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (a.start || '').localeCompare(b.start || ''));
@@ -73,8 +73,8 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
           {recommendations.length > 3 && <button className="text-button" aria-expanded={moreRecommendations}
             onClick={()=>setMoreRecommendations(!moreRecommendations)}>{moreRecommendations ? 'Show fewer suggestions' : 'Show all suggestions'}</button>}
         </div>}
-        {previouslyPostponed && <p className="schedule-hint">Some work has moved more than once. Reserving one session may help.
-          <button className="text-button" onClick={editAvailability}>Planning preferences</button>
+        {previouslyPostponed && <p className="schedule-hint">{previouslyPostponed.title} has moved {previouslyPostponed.postponements} times. Would a smaller next step help?
+          <button className="text-button" onClick={()=>openWorkflow({view:'workload',id:previouslyPostponed.assessmentId})}>Review remaining work</button>
         </p>}
         {logged > 0 && <p className="day-summary">{logged} min reported today{plan > 0 && ' · ' + plan + ' min planned'}</p>}
         {unreported > 0 && <button className="text-button under-list" onClick={() => openWorkflow({ view: 'log' })}>Report past study ({unreported})</button>}

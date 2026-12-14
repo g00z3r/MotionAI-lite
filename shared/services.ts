@@ -14,6 +14,7 @@ export interface ApplicationServices {
   importSyllabus(input: SyllabusImport): Promise<SyllabusResult>;
   generateSemesterPlan(input: { start: LocalDate; end: LocalDate }): Promise<ScheduleChangeProposal>;
   getSchedule(input: { start: LocalDate; end: LocalDate }): Promise<Schedule>;
+  reportAssessmentWork(input:{assessmentId:string;sourceRevision:number;actualMinutes:number;outcome:'progress'|'struggling'|'finished';remainingMinutes?:number;pagesRead?:number}):Promise<StudyLog>;
   logStudySession(input: StudyReport): Promise<StudyLog>;
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
   saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'|'classGapStudy'|'studyWorkload'|'studyPlanning'|'workSchedule'>;availability:Availability[]}):Promise<Availability[]>;

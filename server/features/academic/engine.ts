@@ -5,6 +5,7 @@ import { academicDeadlines, calendarDay as addDays, calendarWeekday } from '../.
 import { sustainableDay, weekBudget, studyCapacity as capacity, subtract, CLASS_BUFFER } from '../../../shared/studyCapacity';
 import { defaultStudyWorkload, provisionalStudy, studyPurpose } from '../../../shared/studyWorkload';
 import { ServiceError } from '../../core/errors';
+import { workloadModel } from './workloadEstimate';
 import { reservationCheck } from './workloadForecast';
 import { daysBetween, earlierDate, laterDate, studyDemand, type StudyTask } from './studyDemand';
 
@@ -338,14 +339,16 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   if (settings && !repairDates) {
     // Older explicit moves already have a durable record in applied proposals.
     const isReserved = reservationCheck(state);
-    const deadlines = new Map(academicDeadlines(state).map(a => [a.id,a]));
+    const model = workloadModel(state);
+    const deadlines = new Map(model.deadlines.map(a => [a.id,a]));
     for (const session of editable) {
       if (session.mode !== 'timed' || pinnedIds.has(session.id)) continue;
       if (!isReserved(session)) continue;
       const day = days.get(session.date);
       const start = Date.parse(session.start), end = Date.parse(session.end);
       const assessment = session.assessmentId ? deadlines.get(session.assessmentId) : undefined;
-      if (!day || !allowed(session.courseId,session.date) || !fits(day.slots,start,end) ||
+      if (assessment && model.estimate(assessment).remaining===0) continue;
+      if (!day || !allowed(session.courseId,session.date) || end>day.cutoff || !fits(day.slots,start,end) ||
           !flexibleFits(day,undefined,subtract(studySlots(day),start,end)) || (assessment && atDeadline(session,assessment))) continue;
       reserve(day,session);
       pinned.push(session);

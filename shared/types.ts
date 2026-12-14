@@ -25,6 +25,7 @@ export interface SourceEvidence { page: number; text: string; box?: {x:number;y:
 export interface CourseDetails { term?:string|null; section?:string; instructors?:string[]; contacts?:string[]; people?:CourseContact[]; location?:string|null; delivery?:string|null; gradingMode?:'weighted'|'passFail'|'informational'; evidence?:SourceEvidence[] }
 export interface WorkloadInputs {
   activity?: 'reading' | 'problems' | 'essay' | 'project' | 'exam' | 'assignment';
+  complexity?: 'light'|'standard'|'demanding';
   quantity?: number; source?: string; minutesPerPage?: number;
   releaseDate?: LocalDate; finishDaysEarly?: number; pacing?: 'early' | 'even' | 'late';
   useHistory?: boolean;
