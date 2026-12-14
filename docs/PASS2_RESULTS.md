@@ -1,3 +1,5 @@
+> Historical pre-pivot report (November 2026) — retained for provenance. The conversational NLP runtime (MiniLM, Compromise, `conversation/language.ts`) was retired in the post-pivot Pass 1 ([DETERMINISTIC_PIVOT.md](DETERMINISTIC_PIVOT.md)). For current direction and implemented behavior, see [AGENTS.md](../AGENTS.md), [ROADMAP.md](../ROADMAP.md), and [CONTRACTS.md](../CONTRACTS.md).
+
 # Pass 2 — Mr. Motion's conversational brain
 
 Implemented November 29; final verification November 30, 2026. This pass builds on Pass 1's shared services and local NLP evaluation. No generative model, external reasoning endpoint, student-data reset, destructive Git operation or alternate scheduler was introduced.

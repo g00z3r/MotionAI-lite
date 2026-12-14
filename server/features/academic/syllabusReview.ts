@@ -13,7 +13,7 @@ import { syllabusBytes } from './documentLayout';
 import { syllabusKey } from './syllabus';
 import { protectedMeetings, validateActivity, validateClassConflicts } from './activities';
 import { changedBlockDates, previewAfterEdit } from './services';
-import { defaultCourseStudyMinutes } from '../../../shared/studyWorkload';
+import { defaultCourseStudyMinutes, nextCourseColor } from '../../../shared/studyWorkload';
 
 const protectedBlocks=(state:StudentContext)=>[...protectedMeetings(state),
  ...academicDeadlines(state).flatMap(a=>a.start&&a.end?[{id:a.id,start:a.start,end:a.end}]:[])];
@@ -43,7 +43,7 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  const savedPeople=course?.details?.people;
  if(!course){
   if(state.courses.some(c=>key(c.code)===key(draft.courseCode!)))throw new ServiceError('CONFLICT','A course with this code already exists. Select it to review updates.');
-  course={id:randomUUID(),name:draft.courseName,code:draft.courseCode,color:'#8170d9',difficulty:3,confidence:3,targetGrade:85,currentGrade:0,details:draft.details};
+  course={id:randomUUID(),name:draft.courseName,code:draft.courseCode,color:nextCourseColor(state.courses.map(c=>c.color)),difficulty:3,confidence:3,targetGrade:85,currentGrade:0,details:draft.details};
   state.courses.push(course);state.goals.push({id:randomUUID(),courseId:course.id,targetGrade:85,weeklyMinutes:defaultCourseStudyMinutes});
  }else if(draft.details){
   const fields=Object.fromEntries(Object.entries(draft.details).filter(([,value])=>value!==null&&value!==undefined&&(!Array.isArray(value)||value.length>0)));

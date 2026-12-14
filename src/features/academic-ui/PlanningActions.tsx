@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import type { Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudySession } from '../../../shared/types';
+import type { Availability, Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudyPlanning, StudySession } from '../../../shared/types';
 import { studyCapacity, subtract } from '../../../shared/studyCapacity';
 import { localParts } from '../../../shared/calendarTime';
 import { calendarDay, eventLabels } from '../../../shared/academicCalendar';
+import { defaultStudyPlanning, defaultStudyWorkload } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import type { EventStart } from './Planner';
@@ -179,11 +180,25 @@ export function MoveStudyForm({ s, save, busy, review, close, id, destination }:
   </form>;
 }
 
-export function PlanActions({ s, save, busy, review }: { s: StudentContext; save: Save; busy: boolean; review: () => void }) {
+const starterWindows = (preset: 'afternoons' | 'evenings' | 'mornings'): Availability[] => {
+  const [startTime, endTime] = preset === 'mornings' ? ['09:00', '12:00']
+    : preset === 'afternoons' ? ['14:00', '17:00'] : ['18:00', '21:00'];
+  return [1, 2, 3, 4, 5].map(weekday => ({ id: crypto.randomUUID(), weekday, startTime, endTime }));
+};
+
+export function PlanActions({ s, save, busy, review, openSettings }: {
+  s: StudentContext; save: Save; busy: boolean; review: () => void; openSettings?: () => void;
+}) {
   const [simulation, setSimulation] = useState<ScheduleChangeProposal>();
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState('');
+  const [chosenMode, setChosenMode] = useState<StudyPlanning['mode']>(s.profile.studyPlanning?.mode ?? 'flexible');
+  const [quickHours, setQuickHours] = useState<'none' | 'afternoons' | 'evenings' | 'mornings'>(
+    s.availability.length ? 'none' : 'evenings'
+  );
   const occupied = busy || simulating;
+  const isFirstPlan = s.sessions.length === 0;
+
   async function request(input: Parameters<typeof services.previewScheduleChanges>[0], simulate: boolean) {
     setSimulation(undefined);
     setError('');
@@ -198,19 +213,100 @@ export function PlanActions({ s, save, busy, review }: { s: StudentContext; save
   }
   const sessions = s.sessions.filter(session => session.status === 'planned' && session.date >= s.today)
     .sort((a, b) => a.date.localeCompare(b.date));
+
+  async function previewInitialPlan() {
+    setError('');
+    try {
+      await save(async () => {
+        const planningBase = s.profile.studyPlanning ?? defaultStudyPlanning;
+        const nextAvailability = !s.availability.length && quickHours !== 'none'
+          ? starterWindows(quickHours) : s.availability;
+        const needsPrefSave = planningBase.mode !== chosenMode || !s.profile.studyPlanning || nextAvailability !== s.availability;
+        if (needsPrefSave) {
+          await services.saveStudyPreferences({
+            profile: {
+              name: s.profile.name,
+              preferredSessionMinutes: s.profile.preferredSessionMinutes,
+              studyPreference: s.profile.studyPreference,
+              classGapStudy: s.profile.classGapStudy,
+              studyWorkload: s.profile.studyWorkload ?? defaultStudyWorkload,
+              studyPlanning: { ...planningBase, mode: chosenMode },
+              workSchedule: s.profile.workSchedule
+            },
+            availability: nextAvailability
+          });
+        }
+        await services.generateSemesterPlan({ start: s.today, end: s.semester.end });
+      }, 'Study plan ready to review.');
+      review();
+    } catch {}
+  }
+
   async function replan(catchUp = false) {
     try {
       if (!s.sessions.length && !catchUp) {
-        await save(() => services.generateSemesterPlan({ start: s.semester.start, end: s.semester.end }), 'Study plan ready to review.');
-        review();
+        await previewInitialPlan();
       } else {
         await request({ reason: catchUp ? 'Find time for outstanding study' : 'Update study plan after changes to goals, deadlines or availability' }, false);
       }
     } catch {}
   }
+
+  if (isFirstPlan) {
+    return <div className="workflow">
+      <p>
+        Motion can suggest when to work on your upcoming assessments based on your classes, deadlines, and available time.
+        You will review every suggested session before anything is added to your calendar.
+      </p>
+      <fieldset>
+        <legend>Choose how study suggestions appear</legend>
+        <div className="mode-choices">
+          <label className="mode-choice">
+            <input type="radio" name="initial-plan-mode" value="flexible" checked={chosenMode === 'flexible'} onChange={() => setChosenMode('flexible')}/>
+            <strong>Daily suggestions</strong>
+            <small>Recommended. Groups suggested tasks by day so your hours stay flexible.</small>
+          </label>
+          <label className="mode-choice">
+            <input type="radio" name="initial-plan-mode" value="timed" checked={chosenMode === 'timed'} onChange={() => setChosenMode('timed')}/>
+            <strong>Scheduled blocks</strong>
+            <small>Places specific study blocks into open time on your calendar.</small>
+          </label>
+          <label className="mode-choice">
+            <input type="radio" name="initial-plan-mode" value="on-request" checked={chosenMode === 'on-request'} onChange={() => setChosenMode('on-request')}/>
+            <strong>Manual only</strong>
+            <small>Generates a one-time preview now without automatically updating later.</small>
+          </label>
+        </div>
+      </fieldset>
+      {!s.availability.length && (
+        <fieldset>
+          <legend>Study hours for this preview</legend>
+          <p className="quiet">You haven&apos;t set weekly study hours yet. Pick a starting window or set custom hours in Settings.</p>
+          <div className="form-grid">
+            <label>Starting study hours
+              <select value={quickHours} onChange={e => setQuickHours(e.target.value as typeof quickHours)}>
+                <option value="evenings">Weekday evenings (6–9 PM)</option>
+                <option value="afternoons">Weekday afternoons (2–5 PM)</option>
+                <option value="mornings">Weekday mornings (9 AM–12 PM)</option>
+                <option value="none">Use only gaps between classes</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+      )}
+      <div className="form-actions">
+        <button disabled={occupied || !s.courses.length} onClick={() => void previewInitialPlan()}>
+          {occupied ? 'Preparing preview…' : 'Preview study plan'}
+        </button>
+        {openSettings && <button type="button" className="secondary" onClick={openSettings}>Customize hours in Settings</button>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </div>;
+  }
+
   return <div className="workflow">
     <div className="form-actions">
-      <button disabled={occupied || !s.courses.length} onClick={() => void replan()}>{s.sessions.length ? 'Preview updated plan' : 'Create study plan'}</button>
+      <button disabled={occupied || !s.courses.length} onClick={() => void replan()}>Preview updated plan</button>
       <button className="secondary" disabled={occupied || !s.logs.length} onClick={() => void replan(true)}>Review remaining study</button>
     </div>
     <details><summary>Move a session or work ahead</summary>

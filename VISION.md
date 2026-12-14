@@ -1,6 +1,6 @@
 # MotionAI-lite product vision
 
-MotionAI-lite helps students meet academic goals within the time they actually have. Today shows what is due and what to study. The calendar is the scheduling workspace, and each course brings its assessments, timetable, documents, contacts and study target together. Automation is deterministic and works offline.
+MotionAI-lite helps students meet academic goals within the time they actually have. Today shows what is due, whether upcoming workload fits available capacity, and what to study. The calendar is the scheduling workspace, and each course brings its assessments, timetable, documents, contacts and study target together. Core workflows run locally and offline.
 
 ## Intelligent simplicity
 
@@ -8,7 +8,7 @@ MotionAI-lite helps students meet academic goals within the time they actually h
 - Make the difference between a commitment, a deadline and a recommendation apparent at a glance. Leave independent work flexible until the student asks for structure or chooses timed planning.
 - Give common actions sensible defaults and a short path. Put advanced controls where the student needs them, use consistent interactions and language, and make routine corrections easy to recover from.
 - Keep substantial changes visible and under the student's control. Preserve a calm, legible workspace when a student is caught up, on break or starting a term.
-- Keep the reasoning deterministic, local and grounded in the student's academic records. Share capacity, history and decisions across the workspace.
+- Keep the reasoning local-first, transparent and grounded in the student's academic records. Share capacity, history and decisions across the workspace.
 
 ## Understand the workload before reserving time
 

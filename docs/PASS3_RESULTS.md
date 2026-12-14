@@ -1,3 +1,5 @@
+> Historical pre-pivot report (November 2026) — retained for provenance and syllabus extraction baseline context. Post-pivot Passes 2, 2.5, and 6 superseded parts of the syllabus pipeline; see [ROADMAP.md](../ROADMAP.md), [CONTRACTS.md](../CONTRACTS.md), and [evaluation/README.md](../evaluation/README.md) for current behavior.
+
 # Pass 3 implementation and evaluation
 
 Implemented November 30, 2026. The starting working tree was clean. Pass 1/2 architecture, evaluations and limitations were reviewed before implementation. No student database was reset, no destructive Git operation was performed and no generative dependency/provider or VoiceOS path was added. Passes 4–6 remain outside this implementation.

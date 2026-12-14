@@ -17,11 +17,40 @@ export interface Store {
   select(id: string): Promise<StudentContext>;
   scope(id?: string): Store;
 }
+function createEmptyWorkspace(): StudentContext {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const term = month <= 4
+    ? { id: `winter-${year}`, label: `Winter ${year}`, start: `${year}-01-05`, end: `${year}-04-30` }
+    : month <= 8
+      ? { id: `summer-${year}`, label: `Summer ${year}`, start: `${year}-05-04`, end: `${year}-08-21` }
+      : { id: `fall-${year}`, label: `Fall ${year}`, start: `${year}-09-08`, end: `${year}-12-18` };
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(now);
+  const today = todayIso < term.start ? term.start : todayIso > term.end ? term.end : todayIso;
+  return {
+    semester: term, documents: [], revision: 0, today,
+    profile: {
+      id: 'student', name: 'Student', timezone: zone,
+      semesterStart: term.start, semesterEnd: term.end,
+      preferredSessionMinutes: 90, studyPreference: 'afternoon',
+      classGapStudy: { enabled: true },
+      studyPlanning: structuredClone(defaultStudyPlanning),
+      studyWorkload: structuredClone(defaultStudyWorkload)
+    },
+    courses: [], assessments: [], goals: [], availability: [], commitments: [],
+    sessions: [], logs: [], checkIns: [], proposals: [],
+    academicVersion: 1, academicActivities: [], academicExceptions: [], syllabusImports: []
+  };
+}
+
 export async function openStore(filename = process.env.DB_PATH || 'data/db.json'): Promise<Store> {
   await mkdir(dirname(filename), { recursive: true });
   const adapter = new JSONFile<Database | StudentContext>(filename);
   const existing = await adapter.read();
-  const db = new Low(adapter, existing ?? createSeed());
+  const initial = process.env.MOTION_EMPTY_WORKSPACE === '1' ? createEmptyWorkspace() : createSeed();
+  const db = new Low(adapter, existing ?? initial);
   let migrated = existing === null;
   if (!('version' in db.data)) {
     const old = db.data;

@@ -5,6 +5,25 @@ import { academicDeadlines, calendarDay } from './academicCalendar';
 export type WorkloadCategory = NonNullable<WorkloadInputs['activity']>;
 
 export const defaultCourseStudyMinutes = 90;
+export const courseColorPalette = [
+  '#6c5ce7', '#2f8a74', '#c97b32', '#3f7cc4',
+  '#b85378', '#5b8c42', '#8c5ec2', '#2f8596'
+] as const;
+
+export function nextCourseColor(usedColors: readonly string[]): string {
+  const counts = new Map(courseColorPalette.map(color => [color.toLowerCase(), 0]));
+  for (const color of usedColors) {
+    const key = color.toLowerCase();
+    if (counts.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let best: string = courseColorPalette[0];
+  let lowest = Infinity;
+  for (const color of courseColorPalette) {
+    const count = counts.get(color.toLowerCase()) ?? 0;
+    if (count < lowest) { lowest = count; best = color; }
+  }
+  return best;
+}
 export const defaultStudyWorkload: StudyWorkload = {
   weeklyMinutes: 720, dailyMinutes: 150, latestFinish: '21:00', restDays: [], protectedEvenings: [], minimumBreak: 5
 };

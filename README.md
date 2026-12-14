@@ -24,9 +24,9 @@ Set `PORT`, `DB_PATH` and `UPLOAD_DIR` through the shell. To load an environment
 
 ## Academic workflows
 
-- **Today** shows appointments, recommendations for the day and upcoming deadlines. Report what you accomplished and your actual study time from a session, or use **Daily check-in** to report several sessions together. **Progress** shows study reports, weekly budget and recorded grades.
+- **Today** shows the semester workload outlook, appointments, recommendations for the day and upcoming deadlines. Report what you accomplished and your actual study time from a session, report independent study directly on an assessment without a reserved block, or use **Daily check-in** to report several sessions together. **Progress** shows study reports, weekly budget and recorded grades.
 - **Calendar** has Day, Week, Month and Agenda views. Day and Week fit around the visible schedule and offer a 24-hour timeline. Open the daily plan total to see recommendations or reserve time. Select an event for details, click a free time to start an event, or use **Add to calendar** for work shifts and time off. Drag a planned study session to a new time or use **Move session**. Resize a timed personal event with its lower handle or edit its end time. Review changes before applying them.
-- **Courses** lists each course’s assessments, timetable, documents, contacts and study target. Record grades from the assessment. Choose **Add course** for manual entry or **Import syllabus** to set up a course from a PDF, DOCX or UTF-8 text file up to 10 MB. The wizard keeps the relevant syllabus passage in view and saves progress on the device until confirmation. **Import options** includes manual review for scanned PDFs. The library keeps originals, reviewed notes and exact-phrase search for readable sources.
+- **Courses** lists each course’s assessments, timetable, documents, contacts and study target. Record grades, set assessment scope/reading-source pace or remaining effort, and report independent work from the assessment. Choose **Add course** for manual entry or **Import syllabus** to set up a course from a PDF, DOCX or UTF-8 text file up to 10 MB. The wizard keeps the relevant syllabus passage in view and saves progress on the device until confirmation. **Import options** includes manual review for scanned PDFs. The library keeps originals, reviewed notes and exact-phrase search for readable sources.
 - **Settings** contains availability, the weekly study budget, daily limits, finish time, days and evenings off, breaks and optional use of gaps between classes. Choose flexible days, timed calendar suggestions or planning on request. The Balanced limit is 12 hours per week with a 150-minute daily limit. Preparation lead times live under Preparation and optional review. Edit the estimate or preparation lead time for an individual weighted assessment from Courses.
 - **Quick actions** opens from the top bar or Ctrl+K / Cmd+K. Use it to review remaining study, preview schedule changes, postpone study and try what-if scenarios. Review, apply, discard or refresh a suggestion as needed. What-if previews leave academic records untouched.
 
@@ -57,6 +57,7 @@ npm run build
 npm test
 node --import tsx tests/adaptation-smoke.ts
 node --import tsx evaluation/evaluate-scheduling.ts
+node --import tsx evaluation/evaluate-workload.ts
 ```
 
-The tests and smoke use isolated fixtures. Optional corpus evaluation and its download requirements are documented in [evaluation/README.md](evaluation/README.md). Read the [scheduling evaluation](docs/PASS_5_SCHEDULING.md), [current contracts](CONTRACTS.md) and [roadmap](ROADMAP.md).
+The tests and smoke use isolated fixtures. Optional corpus evaluation and its download requirements are documented in [evaluation/README.md](evaluation/README.md). Read the [scheduling evaluation](docs/PASS_5_SCHEDULING.md), [workload evaluation](docs/PASS_8_WORKLOAD.md), [current contracts](CONTRACTS.md) and [roadmap](ROADMAP.md).

@@ -134,12 +134,13 @@ function saveGoal(state:StudentContext,input:Parameters<ApplicationServices['upd
  return goal;
 }
 // Editing keeps its existing response; consumers discover the preview in context.
-// Empty onboarding workspaces still use explicit initial generation.
+// New or unscheduled semesters never auto-populate study sessions until the student explicitly adopts a plan.
 export function previewAfterEdit(state: StudentContext, reason: string, adjustment: Adjustment = {}, requested = false): void {
   const settings = state.profile.studyPlanning;
   if (!requested && settings?.mode === 'on-request' && !adjustment.repairDates && !adjustment.releaseAssessments) return;
-  if(settings || state.sessions.length || state.proposals.some(p=>p.status==='applied')) {
-    settleDraftMinor(state,propose(state,reason,state.today,state.semester.end,undefined,adjustment));
+  const hasActivePlan = state.sessions.length > 0 || state.proposals.some(p => p.status === 'applied' && p.changes.length > 0);
+  if (hasActivePlan) {
+    settleDraftMinor(state, propose(state, reason, state.today, state.semester.end, undefined, adjustment));
   }
 }
 function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposal): ScheduleChangeProposal {

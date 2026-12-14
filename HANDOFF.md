@@ -5,8 +5,8 @@
 ## Current status
 
 - **Status:** `IDLE` (no unfinished feature pass in progress)
-- **Last completed pass:** Pass 8 — Workload before scheduling (initial implementation through `a0ef86c`, independently audited, corrected, and completed; documented in [docs/PASS_8_WORKLOAD.md](docs/PASS_8_WORKLOAD.md), [CONTRACTS.md](CONTRACTS.md), and [ROADMAP.md](ROADMAP.md))
-- **Last verified baseline:** `npm run build` passed; `npm test` passed (`65/65`, 0 failed, 0 skipped); `tests/adaptation-smoke.ts` passed; `evaluation/evaluate-scheduling.ts` passed; `evaluation/evaluate-workload.ts` passed (realistic semester scenarios + stress benchmark); isolated browser walkthrough verified desktop + 390 px mobile workflows with zero errors/overflow.
+- **Last completed pass:** Pass 9 — First-time experience, accessibility, and interface simplification (bulk-syllabus onboarding, non-auto-populating study sessions with contextual opt-in, progressive disclosure across Today/Calendar/Courses/Progress, outcome-grouped Settings, structural accessibility, and restored purple identity with Original/Light/Dark themes; documented in [docs/PASS_9_UX_ONBOARDING.md](docs/PASS_9_UX_ONBOARDING.md), [CONTRACTS.md](CONTRACTS.md), and [ROADMAP.md](ROADMAP.md))
+- **Last verified baseline:** `npm run build` passed; `npm test` passed (`68/68`, 0 failed, 0 skipped); `tests/adaptation-smoke.ts` passed; `evaluation/evaluate-scheduling.ts` passed; `evaluation/evaluate-workload.ts` passed; live browser evaluation verified empty first-time workspace (`MOTION_EMPTY_WORKSPACE=1` bulk upload -> error recovery -> optional preferences -> calendar with 0 auto study sessions -> contextual study planning -> themes -> keyboard navigation -> 390 px mobile) and populated returning workspace with zero console/page errors and zero horizontal overflow.
 - **Next action:** Await the next authorized development pass. Before starting, inspect Git state and read [AGENTS.md](AGENTS.md), [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md), and [CONTRACTS.md](CONTRACTS.md).
 
 ---

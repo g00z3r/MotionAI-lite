@@ -1,3 +1,5 @@
+> Historical pre-pivot report (November 2026) — retained for provenance. The conversational runtime (`assistant.ts`, `/api/voice/command`) was retired in the post-pivot Pass 1 ([DETERMINISTIC_PIVOT.md](DETERMINISTIC_PIVOT.md)). For current direction and implemented behavior, see [AGENTS.md](../AGENTS.md), [ROADMAP.md](../ROADMAP.md), and [CONTRACTS.md](../CONTRACTS.md).
+
 # Pass 1 implementation results
 
 Completed November 29, 2026, continuing from the uncommitted Pass 0 documentation work on `main` at `d1a933a`. Existing work was retained. No destructive Git operation or student-data reset was performed.

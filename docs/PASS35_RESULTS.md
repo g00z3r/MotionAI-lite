@@ -1,3 +1,5 @@
+> Historical pre-pivot report (November 2026) — retained for provenance. The Ollama/`qwen2.5:7b` runtime was removed in the post-pivot Pass 1 ([DETERMINISTIC_PIVOT.md](DETERMINISTIC_PIVOT.md)). For current technology policy and implemented behavior, see [AGENTS.md](../AGENTS.md), [ROADMAP.md](../ROADMAP.md), and [CONTRACTS.md](../CONTRACTS.md).
+
 # Pass 3.5 — Local AI intelligence overhaul
 
 Work dated November 30, 2026. This report distinguishes implementation from measured model quality. Passes 1–3 reports describe the historical non-generative baseline; their former model prohibition is superseded.

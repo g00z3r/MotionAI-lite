@@ -1,4 +1,4 @@
-import { assessmentKind, assessmentKindLabels } from '../../../shared/studyWorkload';
+import { assessmentKind, assessmentKindLabels, nextCourseColor } from '../../../shared/studyWorkload';
 import { useEffect, useState } from 'react';
 import type { Assessment, Course } from '../../../shared/types';
 import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
@@ -25,10 +25,10 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, ...edi
   const goal = s.goals.find(item => item.courseId === course?.id);
   return <section className="workspace-page course-page">
     <div className="page-heading"><h1 tabIndex={-1}>Courses</h1>
-      <div className="form-actions"><button className="secondary" onClick={openImport}>Import syllabus</button>
-        <button onClick={() => select({ id: course?.id || '', section: 'Course info', adding: true })}>Add course</button></div>
+      <div className="form-actions"><button onClick={openImport}>Import syllabi</button>
+        <button className="secondary" onClick={() => select({ id: course?.id || '', section: 'Course info', adding: true })}>Add manually</button></div>
     </div>
-    {!course && !selection.adding && <p className="empty-line">Add a course manually or import its syllabus to get started.</p>}
+    {!course && !selection.adding && <p className="empty-line">Upload your syllabi or add a course manually to get started.</p>}
     <div className="course-workspace">
       {s.courses.length > 0 && <nav aria-label="Your courses" className="course-nav">
         {s.courses.map(item => <button key={item.id} className="text-button" aria-current={!selection.adding && course?.id === item.id ? 'page' : undefined}
@@ -46,7 +46,7 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, ...edi
         <nav className="workspace-tabs" aria-label={course.code + ' sections'}>
           {sections.map(section => <button key={section} className="text-button" aria-current={selection.section === section ? 'page' : undefined}
             onClick={() => select({ id: course.id, section })}>
-            {section}{section === 'Timetable' && timetableNeedsTimes(s, course.id) && <span className="needs-attention" aria-label="Class times needed"/>}
+            {section}{section === 'Timetable' && timetableNeedsTimes(s, course.id) && <span className="needs-attention-tag">(Needs times)</span>}
           </button>)}
         </nav>
         <div key={course.id + selection.section}>
@@ -80,11 +80,11 @@ function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
   </>;
 }
 
-function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
+function CourseForm({ s, course, save, dirty, done, cancel }: EditorProps & {
   course?: Course; done: (id: string) => void; cancel: () => void;
 }) {
   const [original] = useState<Parameters<typeof services.saveCourse>[0]>(course ||
-    { code: '', name: '', color: '#247563', difficulty: 3, confidence: 3, targetGrade: 85 });
+    { code: '', name: '', color: nextCourseColor(s.courses.map(c => c.color)), difficulty: 3, confidence: 3, targetGrade: 85 });
   const [draft, setDraft] = useState(original);
   const values=(item:typeof draft)=>JSON.stringify([item.code.trim(),item.name.trim(),item.color,item.difficulty,item.confidence,item.targetGrade,
     item.details?.gradingMode||'weighted',item.details?.delivery?.trim()||'',item.details?.people||[]]);
@@ -181,10 +181,10 @@ function Assessments({ s, save, dirty, course, grade, openWorkload, selectedId }
       {a.gradePercent === null && <button className="text-button" disabled={!!draft} onClick={() => openWorkload(a.id)}>Workload</button>}
       <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
     </div>)}
-    <details className="workspace-disclosure" open={unweighted.length > 0 || undefined}><summary>Unknown dates or weights</summary>
+    <details className="workspace-disclosure"><summary>Items awaiting dates or weights{unweighted.length > 0 ? ` (${unweighted.length})` : ''}</summary>
       <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments openWorkload={openWorkload}/>
     </details>
-    <details className="workspace-disclosure" open={groups.length > 0 || undefined}><summary>Assessment groups and requirements</summary>
+    <details className="workspace-disclosure"><summary>Assessment groups and requirements{groups.length > 0 ? ` (${groups.length})` : ''}</summary>
       <AssessmentGroups s={s} save={save} dirty={dirty} courseId={course.id} grade={grade} openWorkload={openWorkload} editAssessment={row => {
         setDraft(row); document.getElementById('course-assignments')?.scrollIntoView({ block: 'start' });
       }}/>

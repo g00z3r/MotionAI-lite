@@ -1,18 +1,21 @@
 <!doctype html>
-<html lang="en" data-appearance="light">
+<html lang="en" data-appearance="original">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta name="color-scheme" content="light"/>
   <script>
-    // Match the Settings preference before loading the stylesheet or app.
+    // Apply the saved theme before first paint; default new users to Original.
     try {
-      const preference = localStorage.getItem('motion-appearance');
-      if (preference === 'dark' || preference === 'system') {
-        document.documentElement.dataset.appearance = preference;
-        document.querySelector('meta[name="color-scheme"]').content =
-          preference === 'system' ? 'light dark' : 'dark';
-      }
+      const saved = localStorage.getItem('motion-appearance');
+      const resolved = saved === 'original' || saved === 'light' || saved === 'dark'
+        ? saved
+        : saved === 'system'
+          ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : 'original';
+      document.documentElement.dataset.appearance = resolved;
+      const scheme = document.querySelector('meta[name="color-scheme"]');
+      if (scheme) scheme.content = resolved === 'dark' ? 'dark' : 'light';
     } catch {}
   </script>
   <link rel="stylesheet" href="/src/features/academic-ui/styles.css"/>

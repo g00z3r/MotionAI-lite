@@ -5,6 +5,7 @@ import { interpretSyllabus } from './syllabusInterpreter';
 import type { SyllabusDraft } from '../../../shared/types';
 import { ServiceError } from '../../core/errors';
 import { reviewIssues, isDatedAssessment } from '../../../shared/syllabusReview';
+import { nextCourseColor } from '../../../shared/studyWorkload';
 
 export async function importSyllabus(input:SyllabusImport,state:StudentContext):Promise<SyllabusResult>{
  const bytes=syllabusBytes(input);
@@ -30,7 +31,7 @@ export function syllabusResult(draft: SyllabusDraft, state: StudentContext): Syl
   if (!draft.courseName) warnings.push('Course name is missing; enter it before saving.');
   if (!draft.courseCode) warnings.push('Course code is missing; enter it before saving.');
   if (!draft.assessments.length) warnings.push('No assessments found. Add missing assessments below or through Courses & assignments.');
-  const course = { id: randomUUID(), name: draft.courseName ?? '', code: draft.courseCode ?? '', color: '#8170d9', difficulty: 3, confidence: 3, currentGrade: 0, targetGrade: 85 };
+  const course = { id: randomUUID(), name: draft.courseName ?? '', code: draft.courseCode ?? '', color: nextCourseColor(state.courses.map(c => c.color)), difficulty: 3, confidence: 3, currentGrade: 0, targetGrade: 85 };
   return { course, source: 'local', text: '', warnings, draft,
     assessments: draft.assessments.filter(isDatedAssessment).map(a=>({id:randomUUID(),courseId:course.id,title:a.title,dueDate:a.dueDate,weightPercent:a.weightPercent,gradePercent:null})),
   };

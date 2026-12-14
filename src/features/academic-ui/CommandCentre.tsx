@@ -17,9 +17,9 @@ export const workflowTitles: Record<WorkflowView, string> = {
 export type Save = <T>(work: () => Promise<T>, message?: string|(()=>string)) => Promise<T>;
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-export function WorkflowContent({ s, busy, save, workflow, open, close, finishCheckIn }: {
+export function WorkflowContent({ s, busy, save, workflow, open, close, finishCheckIn, openSettings }: {
   s: StudentContext; busy: boolean; save: Save; workflow: Workflow; open: (workflow: Workflow) => void;
-  close: () => void; finishCheckIn: () => void;
+  close: () => void; finishCheckIn: () => void; openSettings?: () => void;
 }) {
   const { view, start, id, destination } = workflow;
   const review = () => open({ view: 'review' });
@@ -30,7 +30,7 @@ export function WorkflowContent({ s, busy, save, workflow, open, close, finishCh
     done={needsReview => { if (view === 'check-in') finishCheckIn(); if (needsReview) review(); else close(); }}/>;
   if (view === 'time-off' || view === 'commitments') return <CommitmentActions
     s={s} busy={busy} save={save} timeOff={view === 'time-off'} start={start} review={review} close={close}/>;
-  if (view === 'plan') return <PlanActions s={s} busy={busy} save={save} review={review}/>;
+  if (view === 'plan') return <PlanActions s={s} busy={busy} save={save} review={review} openSettings={openSettings}/>;
   if (view === 'move') return <MoveStudyForm s={s} busy={busy} save={save} review={review} close={close} id={id!} destination={destination}/>;
   if (view === 'workload' && id) return <WorkloadEditor key={id} s={s} id={id} save={save} close={close}/>;
   if (view === 'grades') return <GradeForm s={s} busy={busy} save={save} id={id} done={close}/>;
@@ -90,10 +90,10 @@ export function StudyTarget({ goal, save, dirty }: { goal: AcademicGoal; save: S
   }}>
     <div className="form-grid">
       <label>Target grade (%)<input name="target" type="number" min={0} max={100} step="any" defaultValue={goal.targetGrade} required/></label>
-      <label>Preferred review limit (minutes per week)<input name="minutes" type="number" min={0} max={10080} defaultValue={goal.weeklyMinutes} required/></label>
+      <label>Optional weekly review limit (minutes)<input name="minutes" type="number" min={0} max={10080} defaultValue={goal.weeklyMinutes} required/></label>
     </div>
-    <fieldset><legend>Study days</legend><div className="weekday-choices">{weekdays.map((day, index) =>
-      <label key={day}><input type="checkbox" name="day" value={index + 1} defaultChecked={!goal.studyWeekdays || goal.studyWeekdays.includes(index + 1)}/>{day}</label>)}</div></fieldset>
+    <fieldset><legend>Allowed study days for this course</legend><div className="day-pill-group">{weekdays.map((day, index) =>
+      <label key={day} className="day-pill"><input type="checkbox" name="day" value={index + 1} defaultChecked={!goal.studyWeekdays || goal.studyWeekdays.includes(index + 1)}/><span aria-hidden="true">{day.slice(0, 3)}</span><span className="sr-only">{day}</span></label>)}</div></fieldset>
     <button disabled={pending}>Save study target</button>
   </form>;
 }
