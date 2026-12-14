@@ -160,7 +160,7 @@ test('weighted allocations are deterministic, fair, capacity-aware and respect p
   const noRoom=structuredClone(s);noRoom.availability=[];
   const blocked=allocate(noRoom,s.today,s.profile.semesterEnd);
   assert.equal(blocked.sessions.length,0);
-  assert.equal(blocked.unscheduledMinutes,s.goals.reduce((n,g)=>n+g.weeklyMinutes,0));
+  assert.equal(blocked.unscheduledMinutes,blocked.studyShortfalls.reduce((n,row)=>n+row.minutes,0));
   assert.ok(blocked.studyShortfalls.some(item=>item.assessmentId==='midterm-calculus'));
 });
 
@@ -179,11 +179,11 @@ test('minor moves, major approval, nullable changes, idempotency and atomic vali
   const s=smallState();s.goals.forEach(g=>g.weeklyMinutes=0);s.assessments=[];
   const original: StudySession={id:'move',courseId:'calculus',date:'2026-10-20',mode:'timed',start:'2026-10-20T14:00:00-04:00',end:'2026-10-20T14:45:00-04:00',durationMinutes:45,status:'planned',title:'Study'};
   s.sessions=[original];
-  // Match the exact Tuesday-only goal demand, then shift availability by 15m.
+  // Shift availability and explicitly move the session 15 minutes.
   s.profile.semesterStart='2026-10-20';s.profile.semesterEnd='2026-10-20';
   s.goals[0].weeklyMinutes=45*7;
   s.availability=[{id:'tue',weekday:2,startTime:'14:15',endTime:'15:00'}];
-  const p=preview(s,'availability');assert.equal(p.severity,'minor');assert.equal(p.changes.length,1);
+  const p=preview(s,'availability',{moves:[{sessionId:original.id,start:'2026-10-20T14:15:00-04:00',end:'2026-10-20T15:00:00-04:00'}]});assert.equal(p.severity,'minor');assert.equal(p.changes.length,1);
   commitDraft(s,p,false);assert.equal(s.sessions[0].id,'move');assert.equal(p.status,'applied');
   apply(s,p.id,false);assert.equal(s.sessions.length,1);
   const remove=preview(s,'remove'); // Set goal to zero to produce a removal.
@@ -220,8 +220,9 @@ test('semester range uses the shared allocator and regeneration adds no duplicat
 });
 
 test('fragmented capacity respects real breaks and local timezone survives DST',()=>{
-  const s=smallState();s.courses=s.courses.slice(0,1);s.goals=s.goals.slice(0,1);s.goals[0].weeklyMinutes=350;s.assessments=[];
+  const s=smallState();s.courses=s.courses.slice(0,1);s.goals=s.goals.slice(0,1);s.goals[0].weeklyMinutes=0;
   s.today='2026-11-02';s.profile.semesterStart=s.today;s.profile.semesterEnd=s.today;
+  s.assessments=[{id:'due',courseId:s.courses[0].id,title:'Assignment',dueDate:s.today,weightPercent:15,gradePercent:null,estimatedStudyMinutes:50}];
   s.availability=[{id:'mon',weekday:1,startTime:'14:00',endTime:'15:00'}];
   s.commitments=[{id:'break',title:'Break',start:'2026-11-02T14:20:00-05:00',end:'2026-11-02T14:40:00-05:00'}];
   const result=allocate(s,s.today,s.today);
@@ -233,7 +234,7 @@ test('fragmented capacity respects real breaks and local timezone survives DST',
   const timed=full.sessions.find(x=>x.mode==='timed')!;
   assert.equal(timed.mode==='timed' && timed.start,'2026-11-02T19:00:00.000Z');
   const baseline=full.sessions.reduce((n,x)=>n+x.durationMinutes,0);
-  s.goals[0].weeklyMinutes=30;
+  s.assessments[0].estimatedStudyMinutes=15;
   assert.ok(allocate(s,s.today,s.today).sessions.reduce((n,x)=>n+x.durationMinutes,0)<baseline);
 
 });

@@ -2,7 +2,7 @@ import { academicDeadlines } from '../../../shared/academicCalendar';
 import { isAllDayEvent, localParts } from '../../../shared/calendarTime';
 import type { ApplicationServices } from '../../../shared/services';
 import type { DailyBriefing, StudentContext } from '../../../shared/types';
-import { defaultStudyWorkload } from '../../../shared/studyWorkload';
+import { importantShortfalls } from '../../../shared/studyWorkload';
 import { ServiceError } from '../../core/errors';
 import { addDays, allocate } from './engine';
 import { previewAfterEdit } from './services';
@@ -32,11 +32,8 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
   const from = addDays(date, -6), through = addDays(date, 6);
   const deadlines=academicDeadlines(state).filter(a=>a.gradePercent===null&&a.dueDate>=date&&a.dueDate<=through)
     .sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
-  const { studyShortfalls, unscheduledMinutes } = allocate(state,date,through);
-  const short = studyShortfalls.flatMap(item=>{
-    const assessment = deadlines.find(a=>a.id===item.assessmentId);
-    return assessment ? [`${assessment.title} (${item.minutes} min)`] : [];
-  });
+  const { studyShortfalls } = allocate(state,date,through);
+  const short = importantShortfalls(state,studyShortfalls,date,6).map(item=>item.assessment.title);
   const milestones=(state.academicActivities||[]).flatMap(row=>{
     const rule=row.flexible?.milestone;
     if(!row.aggregate||row.optionalAssessment||!rule||rule.before<date||rule.before>addDays(date,7))return [];
@@ -44,7 +41,7 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
     return remaining>0?[row.title+' needs '+remaining+' more before '+rule.before]:[];
   });
   const outcome = state.logs.filter(log=>log.date>=from && log.date<=date && log.outcome==='finished').at(-1);
-  const finished = state.assessments.find(a=>a.id===state.sessions.find(s=>s.id===outcome?.sessionId)?.assessmentId);
+  const finished = academicDeadlines(state).find(a=>a.id===state.sessions.find(s=>s.id===outcome?.sessionId)?.assessmentId);
   const struggling = state.courses.find(course=>state.logs.filter(log=>log.date>=from && log.date<=date && log.outcome==='struggling' &&
     state.sessions.some(s=>s.id===log.sessionId && s.courseId===course.id)).length >= 2);
   const unreachable = state.courses.find(course=>{
@@ -53,14 +50,14 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
     if (items.some(a=>a.groupId) || items.reduce((n,a)=>n+a.weightPercent,0)!==100) return false;
     return items.reduce((n,a)=>n+(a.gradePercent ?? 100)*a.weightPercent/100,0) + .05 < course.targetGrade;
   });
-  const rule = state.profile.studyWorkload ?? defaultStudyWorkload;
+  const released = state.proposals.filter(item=>item.status==='applied'&&item.releaseAssessments?.includes(finished?.id??'')).at(-1)?.changes
+    .filter(item=>item.before?.assessmentId===finished?.id&&!item.after&&item.before!.date>=date).length ?? 0;
   const text = [
     plannedMinutes ? `Today's study includes ${today.slice(0,3).map(s=>s.title).join(', ')}.`
       : state.courses.length ? 'There is no study on your calendar today.' : 'Start by adding a course.',
     deadlines.length ? `Coming up soon are ${deadlines.slice(0,3).map(a=>`${a.title} on ${a.dueDate}`).join(', ')}.` : '',
-    finished ? `You finished the planned study for ${finished.title}.` : '',
-    short.length ? `More preparation may be needed for ${short.slice(0,3).join(', ')}. Consider checking what to prioritize with your instructor.`
-      : unscheduledMinutes ? `Some study does not fit your availability or your ${rule.weeklyMinutes}-minute weekly limit.` : '',
+    finished ? `You finished the planned study for ${finished.title}.${released?` That freed ${released} study ${released===1?'session':'sessions'} on your calendar.`:''}` : '',
+    short.length ? `More preparation may be needed for ${short.slice(0,3).join(', ')}. Consider checking what to prioritize with your instructor.` : '',
     struggling ? `You reported struggling with ${struggling.name} more than once this week. Consider taking specific questions to office hours.` : '',
     unreachable ? `Check your grade target for ${unreachable.name} against the remaining assessment weights.` : '',
     ...milestones.map(message=>message+'.')

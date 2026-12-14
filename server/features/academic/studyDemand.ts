@@ -1,5 +1,7 @@
-import { calendarDay } from '../../../shared/academicCalendar';
-import type { Assessment, Course, StudentContext, StudyPurpose, StudySession } from '../../../shared/types';
+import { academicDeadlines, calendarDay } from '../../../shared/academicCalendar';
+import type { Course, StudentContext, StudyPurpose, StudySession } from '../../../shared/types';
+
+type Deadline = ReturnType<typeof academicDeadlines>[number];
 
 export const daysBetween = (from: string, to: string) =>
   (Date.parse(to) - Date.parse(from)) / 86_400_000;
@@ -21,18 +23,30 @@ export function priority(state: StudentContext, course: Course, date: string) {
   return coursePriority(state, course, date) + urgency;
 }
 
-function assessmentPurpose(a: Assessment): StudyPurpose {
+function assessmentPurpose(a: Deadline): StudyPurpose {
   if (a.start || /\b(exam|midterm|test|quiz)\b/i.test(a.title)) return 'exam-preparation';
   if (/\b(research|bibliography)\b/i.test(a.title)) return 'research';
   if (/\b(essay|report|paper|writing|reflection)\b/i.test(a.title)) return 'writing';
   if (/\b(reading|chapter)\b/i.test(a.title)) return 'reading';
-  if (/\b(problem set|practice problems)\b/i.test(a.title)) return 'problem-solving';
+  if (/\b(problem set|practice problems|mathematics)\b/i.test(a.title)) return 'problem-solving';
   return 'assignment';
+}
+
+export function assessmentEffort(state: StudentContext, assessment: Deadline) {
+  const purpose = assessmentPurpose(assessment);
+  const course = state.courses.find(c=>c.id===assessment.courseId);
+  const quiz = /\bquiz\b/i.test(assessment.title);
+  const substantial = purpose==='writing'||purpose==='research'||/\b(final|cumulative)\b/i.test(assessment.title);
+  const adjustment = ((course?.difficulty ?? 3)-3)*5 + (3-(course?.confidence ?? 3))*5;
+  const size = assessment.estimatedStudyMinutes ?? Math.min(360,Math.max(20,
+    Math.round(((quiz?20:substantial?60:35)+(assessment.weightPercent??0)*(quiz?2:4)+adjustment)/5)*5));
+  const lead = Math.min(28,Math.max(quiz?2:substantial?9:4,Math.ceil(size/(quiz?30:substantial?13:20))));
+  return { purpose, size, lead };
 }
 
 export interface StudyTask {
   courseId: string;
-  assessment?: Assessment;
+  assessment?: Deadline;
   purpose?: StudyPurpose;
   start: string;
   end: string;
@@ -48,18 +62,16 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
     return session ? [{ log, session }] : [];
   });
   const logById = new Map(reports.map(({ log }) => [log.sessionId, log]));
-  const assessments = state.assessments.flatMap(assessment => {
+  const deadlines = academicDeadlines(state);
+  const assessments = deadlines.flatMap(assessment => {
     if (assessment.gradePercent !== null || assessment.dueDate < start) return [];
-    const purpose = assessmentPurpose(assessment);
-    const exam = purpose === 'exam-preparation';
-    const size = assessment.estimatedStudyMinutes ?? Math.min(240, Math.max(30,
-      Math.round((exam ? 40 + assessment.weightPercent * 3 : 35 + assessment.weightPercent * 4) / 5) * 5));
-    const lead = Math.min(28, Math.max(exam ? 6 : 4, Math.ceil(size / 15)));
+    const {purpose,size,lead} = assessmentEffort(state,assessment);
     const opens = laterDate(start, calendarDay(assessment.dueDate, -lead));
     if (opens > end) return [];
     const previous = reports.filter(r => r.session.assessmentId === assessment.id && r.session.courseId === assessment.courseId);
-    if (previous.some(r => r.log.outcome === 'finished')) return [];
-    const progress = previous.reduce((sum, { log }) => sum + (log.outcome === 'struggling' ? 0 : log.actualMinutes), 0);
+    const decision = previous.filter(r=>r.log.outcome==='finished'||r.log.outcome==='struggling').at(-1);
+    if (decision?.log.outcome === 'finished') return [];
+    const progress = previous.reduce((sum, { log }) => sum + (log.outcome === 'struggling' || !log.outcome ? 0 : log.actualMinutes), 0);
     const reserved = fixed.filter(s => s.assessmentId === assessment.id && s.date >= start && s.date <= assessment.dueDate && s.status === 'planned')
       .reduce((sum, s) => sum + s.durationMinutes, 0);
     const remaining = Math.max(0, size - progress - reserved);
@@ -79,6 +91,7 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
     return [course.id, {
       course, score: coursePriority(state, course, state.today) + difficulty,
       goal: state.goals.find(g => g.courseId === course.id),
+      reviewNeed: 25 + 5*Math.max(0,course.difficulty-3) + 5*Math.max(0,3-course.confidence) + Math.round(difficulty*10),
       reviewShare: misses >= 3 && misses >= review.length / 2 ? .8 : 1,
       struggling: difficulty > 0
     }] as const;
@@ -109,12 +122,12 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
       const remaining = Math.max(0, requested - placed);
       if (remaining) tasks.push({
         courseId: assessment.courseId, assessment, purpose, remaining, placed: 0, start: begin, end: finish,
-        score: need.score + 6 + assessment.weightPercent / 15 + 5 / (1 + daysBetween(begin, assessment.dueDate) / 4)
+        score: need.score + 6 + (assessment.weightPercent??0) / 15 + 5 / (1 + daysBetween(begin, assessment.dueDate) / 4)
           + (reassessed ? 1 : 0)
       });
     }
-    for (const { course, goal, score, reviewShare, struggling } of needs.values()) {
-      const target = Math.round((goal?.weeklyMinutes || 0) * reviewShare);
+    for (const { course, goal, score, reviewShare, reviewNeed, struggling } of needs.values()) {
+      const target = Math.round(Math.min(goal?.weeklyMinutes || 0,reviewNeed) * reviewShare);
       const activity = state.sessions.filter(s => s.courseId === course.id && s.date >= termFrom && s.date <= termTo);
       const credit = activity.reduce((total, s) => {
         const log = logById.get(s.id);
@@ -125,10 +138,12 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
           : Math.max(log?.actualMinutes || 0, s.durationMinutes));
         return total;
       }, 0);
-      const termDays = daysBetween(termFrom, termTo) + 1;
       const days = daysBetween(from, to) + 1;
-      const reviewTarget = Math.max(0, Math.min(Math.round(target * days / 7), Math.round(target * termDays / 7) - credit));
+      const reviewTarget = Math.max(0, Math.min(Math.max(minimum,Math.round(target * days / 7)),target-credit));
       const assessmentDemand = tasks.filter(t => t.assessment && t.courseId === course.id).reduce((n,t) => n + t.remaining, 0);
+      const finishedPreparation = reports.some(({log,session})=>session.courseId===course.id&&session.assessmentId&&
+        log.outcome==='finished'&&log.date<=termTo&&deadlines.some(a=>a.id===session.assessmentId&&a.dueDate>=termFrom));
+      if (finishedPreparation) continue;
       const remaining = Math.max(0, reviewTarget - assessmentDemand);
       if (remaining) tasks.push({ courseId: course.id, remaining, placed: 0, start: from, end: to, score,
         purpose: struggling ? 'active-recall' : undefined });

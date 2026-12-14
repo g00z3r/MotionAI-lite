@@ -2,7 +2,8 @@ import { inspectDocument } from '../features/academic/documentSearch';
 import { editingServices } from '../features/academic/editing';
 import type { ApplicationServices } from '../../shared/services';
 import type { Store } from './store';
-import { academicServices, previewAfterEdit } from '../features/academic/services';
+import { academicServices, changedBlockDates, previewAfterEdit } from '../features/academic/services';
+import { sameStudyPreferences } from '../../shared/studyWorkload';
 import { accountabilityServices } from '../features/accountability/services';
 import { savePlanningAvailability } from '../features/academic/planning';
 import { addCommitmentToDraft, changeCommitment } from '../features/academic/commitments';
@@ -14,7 +15,7 @@ export function createServices(store: Store): ApplicationServices {
   return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store),
     addCommitment: input => store.mutate(state => {
       const commitment = addCommitmentToDraft(state, input);
-      previewAfterEdit(state, 'Commitment added: reconcile study time around fixed commitments');
+      previewAfterEdit(state, 'Commitment added: reconcile study time around fixed commitments',{repairDates:changedBlockDates(state,[],[commitment])});
       return commitment;
     }),
     editCommitment: input=>store.mutate(state=>changeCommitment(state,input)!),
@@ -27,9 +28,11 @@ export function createServices(store: Store): ApplicationServices {
     }),
     saveStudyPreferences: raw => store.mutate(state=>{
       const {profile,availability}=studyPreferencesSchema.parse(raw);
+      const changesStudy = !sameStudyPreferences({...state.profile,...profile,name:state.profile.name,workSchedule:state.profile.workSchedule},
+        availability,state.profile,state.availability);
       Object.assign(state.profile,profile);
       savePlanningAvailability(state,{availability},false);
-      previewAfterEdit(state,'Study preferences and availability updated');
+      if (changesStudy) previewAfterEdit(state,'Study preferences and availability updated');
       return state.availability;
     }),
     updateAvailability: input => store.mutate(state => savePlanningAvailability(state,input))

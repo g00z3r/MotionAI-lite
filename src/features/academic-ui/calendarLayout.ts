@@ -1,6 +1,7 @@
 import { academicDeadlines, academicOccurrences, activityLabels, eventLabels } from '../../../shared/academicCalendar';
 import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import type { StudentContext } from '../../../shared/types';
+import { provisionalStudy } from '../../../shared/studyWorkload';
 export interface TimedBlock { id:string;title:string;courseId:string;start:number;end:number;kind:string;event?:boolean;lane:number;lanes:number }
 export function zonedParts(timestamp:string,timezone:string){
  const {date,minutes}=localParts(Date.parse(timestamp),timezone);
@@ -34,10 +35,11 @@ export interface CalendarEntry {
 
 export function calendarEntries(s: StudentContext, date: string, types: ReadonlySet<CalendarType>): CalendarEntry[] {
   const sessions = new Map(s.sessions.filter(item => item.date === date).map(item => [item.id, item]));
+  const tentative = new Set(academicDeadlines(s).filter(row=>row.dueDate===date&&row.deadlineStatus==='tentative').map(row=>row.id));
   const untimed: CalendarEntry[] = [];
   for (const deadline of academicDeadlines(s)) {
     if (deadline.dueDate === date && !deadline.start) {
-      untimed.push({ id: deadline.id, date, title: deadline.title, courseId: deadline.courseId, type: 'deadline', label: 'Due' });
+      untimed.push({ id: deadline.id, date, title: deadline.title, courseId: deadline.courseId, type: 'deadline', label: tentative.has(deadline.id)?'Tentative deadline':'Due' });
     }
   }
   for (const item of s.commitments) {
@@ -48,14 +50,15 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
   }
   for (const item of sessions.values()) {
     if (item.mode === 'flexible') untimed.push({ id: item.id, date, title: item.title, type: 'study',
-      label: 'Flexible study', courseId: item.courseId, duration: item.durationMinutes,
+      label: item.status==='planned'&&date>=s.today&&provisionalStudy(s.profile,date)?'Tentative study':'Flexible study', courseId: item.courseId, duration: item.durationMinutes,
       result: item.status === 'planned' ? undefined : item.status });
   }
   const timed = timedBlocks(s, date, types.has('opportunity'), block => types.has(blockType(block)));
   return [...untimed.filter(item => types.has(item.type)), ...timed.map(block => {
     const session = sessions.get(block.id);
     return { id: block.id, date, title: block.title, courseId: block.courseId, block, type: blockType(block),
-      label: block.kind, result: session?.status === 'planned' ? undefined : session?.status };
+      label: tentative.has(block.id)?'Tentative assessment':session?.status==='planned'&&date>=s.today&&provisionalStudy(s.profile,date)?'Tentative study':block.kind,
+      result: session?.status === 'planned' ? undefined : session?.status };
   })];
 }
 

@@ -12,8 +12,8 @@ function localInput(date: string, minute: number) {
   return minute < 1440 ? date + 'T' + clockValue(minute) : calendarDay(date, 1) + 'T00:00';
 }
 
-export function CommitmentActions({ s, save, busy, timeOff, review, start }: {
-  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; start?: EventStart;
+export function CommitmentActions({ s, save, busy, timeOff, review, close, start }: {
+  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; close:()=>void; start?: EventStart;
 }) {
   const [selected, setSelected] = useState(s.commitments.find(item => item.id === start?.commitmentId));
   const zone = s.profile.timezone;
@@ -26,7 +26,7 @@ export function CommitmentActions({ s, save, busy, timeOff, review, start }: {
   }
   return <div className="workflow">
     {min <= s.semester.end && <CommitmentForm key={selected?.id || 'new'} s={s} save={save} busy={busy}
-      timeOff={timeOff} review={review} start={start} selected={selected}/>}
+      timeOff={timeOff} review={review} close={close} start={start} selected={selected}/>}
     {min > s.semester.end && <p>This semester has ended.</p>}
     {selected ? <div className="form-actions">
       <button className="text-button danger" disabled={busy} onClick={() => remove(selected.id)}>Review removal</button>
@@ -43,8 +43,8 @@ export function CommitmentActions({ s, save, busy, timeOff, review, start }: {
   </div>;
 }
 
-function CommitmentForm({ s, save, busy, timeOff, review, start, selected }: {
-  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; start?: EventStart; selected?: Commitment;
+function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected }: {
+  s: StudentContext; save: Save; busy: boolean; timeOff: boolean; review: () => void; close:()=>void; start?: EventStart; selected?: Commitment;
 }) {
   const [wholeDays, setWholeDays] = useState(selected?.allDay ?? timeOff);
   const [category, setCategory] = useState<EventCategory>(selected?.category || start?.category || 'personal');
@@ -66,8 +66,11 @@ function CommitmentForm({ s, save, busy, timeOff, review, start, selected }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const addAnother = submitter instanceof HTMLButtonElement && submitter.value==='another';
     try {
-      await save(() => {
+      let applied = false;
+      await save(async () => {
         const values = {
           title: String(form.get('title')),
           start: selected && !selected.allDay && !wholeDays && from === initialStart
@@ -78,21 +81,26 @@ function CommitmentForm({ s, save, busy, timeOff, review, start, selected }: {
           allDay: wholeDays
         };
         if (Date.parse(values.end) <= Date.parse(values.start)) throw new Error('Choose an end time after the start time.');
-        if (selected) return services.previewCommitmentChange({ kind: 'edit', id: selected.id, ...values });
-        return services.previewCommitmentChange({ kind: 'add', timeOff, ...values,
+        const result = await services.previewCommitmentChange(selected ? { kind: 'edit', id: selected.id, applyIfUnchanged:!timeOff, ...values } :
+        { kind: 'add', timeOff, applyIfUnchanged:!timeOff, ...values,
           ...(!timeOff && recurring ? { recurrence: { until: String(form.get('until')), intervalWeeks: Number(form.get('interval')) } } : {}),
           ...(timeOff && workAhead ? { workAhead: {
             sessionId: String(form.get('ahead-session')), start: timestamp(String(form.get('ahead-start')), zone)
           } } : {})
         });
-      }, 'Changes ready to review.');
-      review();
+        applied = result.status==='applied';
+      }, ()=>applied?'Calendar updated.':'Changes ready to review.');
+      if (!applied) { review(); return; }
+      if (addAnother) {
+        setFrom(calendarDay(from.slice(0,10),1)+from.slice(10));
+        setUntil(calendarDay(until.slice(0,10),1)+until.slice(10));
+      } else close();
     } catch {}
   }
   return <form onSubmit={submit}>
     {timeOff && !selected && <p>Time off blocks study. Your classes and deadlines stay where they are.</p>}
     {selected?.seriesId && <p><strong>Repeat scope</strong> · This event on {monthDay(initialStart.slice(0, 10))} only</p>}
-    <label>{timeOff ? 'Label' : 'Event name'}<input name="title" required maxLength={200} defaultValue={selected?.title || (timeOff ? 'Time off' : '')}/></label>
+    <label>{timeOff ? 'Label' : 'Event name'}<input name="title" required maxLength={200} defaultValue={selected?.title || (timeOff ? 'Time off' : category==='work'?'Work shift':'')}/></label>
     {!timeOff && <label>Type<select value={category} onChange={event => setCategory(event.target.value as EventCategory)}>
       <option value="personal">Personal event</option><option value="work">Work shift</option><option value="appointment">Appointment</option>
     </select></label>}
@@ -131,7 +139,9 @@ function CommitmentForm({ s, save, busy, timeOff, review, start, selected }: {
         <label>Earlier start<input name="ahead-start" type="datetime-local" required min={min + 'T00:00'}/></label>
       </div>}
     </details>}
-    <div className="form-actions"><button disabled={busy}>{busy ? 'Checking calendar…' : 'Review changes'}</button>
+    <div className="form-actions"><button disabled={busy}>{busy ? 'Checking calendar…' : timeOff?'Review time off':category==='work'?'Save shift':'Save event'}</button>
+      {category==='work'&&!timeOff&&!selected&&!recurring&&!wholeDays&&from.slice(0,10)<s.semester.end&&
+        <button className="secondary" value="another" disabled={busy}>Save and add another shift</button>}
       {!wholeDays && <small>{zone}</small>}</div>
   </form>;
 }

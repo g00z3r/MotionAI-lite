@@ -41,3 +41,14 @@ The synthetic regression tests cover aligned tables, two-column prose, repeated 
 In addition to row, date, weight and meeting-window checks, the evaluator now checks whether every annotated group has its stated combined weight, has no individual deadline and stays out of the executable assessment preview. It scores component links and checks explicit quiz counts, per-item weights, weekly opportunities and interim requirements on the supplied outlines.
 
 The eight available PDF fixtures matched 75 annotated records, six group containers, 11 component links, two flexible requirements and nine explicit meeting windows. The three supplied outlines accounted for the annotated groups and flexible requirements. The syllabus code conflict in the Adaptability outline remained flagged for review. The biochemistry holdout was unavailable locally and was excluded from this run. The corpus is small and these figures do not measure student review time.
+
+## Pass 6 verification
+
+Run the same eight cached outlines without modifying their evaluation files.
+
+```sh
+node --import tsx evaluation/evaluate-syllabus.ts --read-only --details --ids=classics,problem-solving,adaptability,calculus,history,civil,laboratory,history769
+node --import tsx evaluation/evaluate-scheduling.ts
+```
+
+The eight cached outlines matched all 75 annotated assessments and nine timetable patterns, with no unmatched rows or date and weight corrections. The expected course-code conflict remained flagged. The Pass 6 regressions also use a mixed-size, three-page synthetic PDF with instructor details and tentative midterm dates distributed across pages. It includes a class date outside the selected term and a timetable with three weekday lectures and one tutorial. A separate engineering fixture covers conditional transfers and alternate weighting. These fixtures exercise source preservation and atomic import independently of the eight-document corpus.

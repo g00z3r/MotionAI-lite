@@ -6,7 +6,7 @@ import { instant, localParts } from '../../../shared/calendarTime';
 import type { Store } from '../../core/store';
 import { ServiceError, requireRecord } from '../../core/errors';
 import { activitySchema, editActivitySchema } from './academicSchema';
-import { previewAfterEdit } from './services';
+import { changedBlockDates, previewAfterEdit } from './services';
 
 const overlaps=(a:{start:string;end:string},b:{start:string;end:string})=>Date.parse(a.start)<Date.parse(b.end)&&Date.parse(a.end)>Date.parse(b.start);
 export function opportunityAvailability(state:StudentContext,occurrence:AcademicOccurrence):string|null {
@@ -21,7 +21,8 @@ export function opportunityAvailability(state:StudentContext,occurrence:Academic
 export function validateActivity(state:StudentContext,activity:AcademicActivity){
  requireRecord(state.courses.find(c=>c.id===activity.courseId),'Course');
  const schedules=[activity.schedule,...(activity.changes||[]).map(c=>c.patch.schedule),...(activity.exceptions||[]).map(c=>c.patch.schedule)].filter(Boolean);
- for(const s of schedules)if(s&&(s.startDate<state.semester.start||s.endDate>state.semester.end))throw new ServiceError('INVALID_DATE','Activity must stay within the selected semester.');
+ for(const s of schedules)if(s&&(s.startDate<state.semester.start||s.endDate>state.semester.end))throw new ServiceError('INVALID_DATE',
+  `${activity.title} runs from ${s.startDate} through ${s.endDate}, but the semester runs from ${state.semester.start} through ${state.semester.end}. Adjust the class dates or update the semester in Settings.`);
  if(activity.confirmed&&!activity.optional&&!activity.schedule)throw new ServiceError('INVALID_INPUT','A confirmed class needs explicit days, start and end times.');
  if(activity.kind==='officeHours'&&!activity.optional)throw new ServiceError('INVALID_INPUT','Office hours stay optional; confirm a single visit using attendance.');
  if(activity.contactId&&!state.courses.find(course=>course.id===activity.courseId)?.details?.people?.some(person=>person.id===activity.contactId))throw new ServiceError('NOT_FOUND','The selected contact does not belong to this course.');
@@ -32,13 +33,15 @@ export function validateActivity(state:StudentContext,activity:AcademicActivity)
  if(activity.dueDate&&(activity.dueDate<state.semester.start||activity.dueDate>state.semester.end))throw new ServiceError('INVALID_DATE','Academic date is outside the semester.');
 }
 export function validateClassConflicts(state:StudentContext){
- const occurrences=academicOccurrences(state,state.today,state.semester.end).filter(a=>a.confirmed&&!a.optional).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+ const occurrences=protectedMeetings(state).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
  const deadlines=academicDeadlines(state);
  for(let i=0;i<occurrences.length;i++){
   const a=occurrences[i];
   if((occurrences[i+1]&&overlaps(a,occurrences[i+1]))||state.commitments.some(c=>overlaps(a,c))||deadlines.some(b=>b.start&&b.end&&overlaps(a,{start:b.start,end:b.end})))throw new ServiceError('CONFLICT',`${a.title} conflicts with another protected academic activity or commitment. Resolve it before saving.`);
  }
 }
+export const protectedMeetings = (state:StudentContext) =>
+ academicOccurrences(state,state.today,state.semester.end).filter(a=>a.confirmed&&!a.optional);
 export function activityServices(store:Store):Pick<ApplicationServices,'saveAcademicActivity'|'editAcademicActivity'|'attendAcademicOpportunity'>{return {
  saveAcademicActivity:async raw=>{const input=activitySchema.parse(raw.activity);return store.mutate(state=>{
   const old=input.id?requireRecord(state.academicActivities?.find(a=>a.id===input.id),'Academic activity'):undefined;
@@ -49,11 +52,14 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
    state.assessments.push({id:activity.id,courseId:activity.courseId,title:activity.title,dueDate:activity.dueDate,start:activity.start,end:activity.end,weightPercent:activity.weightPercent,gradePercent:null,groupId:activity.groupId,evidence:activity.evidence,submission:activity.submission});
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==activity.id);previewAfterEdit(state,'Missing assessment details resolved: prioritize its deadline');return activity;
   }
+  const before = protectedMeetings(state);
   if(old)Object.assign(old,activity);else(state.academicActivities||=[]).push(activity);
-  validateClassConflicts(state);previewAfterEdit(state,'Academic activity saved: reconcile protected classes and study time');return activity;
+  validateClassConflicts(state);previewAfterEdit(state,'Academic activity saved: reconcile protected classes and study time',
+    isClassKind(activity.kind)?{repairDates:changedBlockDates(state,before,protectedMeetings(state))}:{});return activity;
  });},
  editAcademicActivity:async raw=>{const input=editActivitySchema.parse(raw);return store.mutate(state=>{
   const activity=requireRecord(state.academicActivities?.find(a=>a.id===input.id),'Academic activity');
+  const before = protectedMeetings(state);
   const date=input.scope==='all'&&state.today<state.semester.start?state.semester.start:input.scope==='all'?state.today:input.date;
   if(date<state.today||date<state.semester.start||date>state.semester.end)throw new ServiceError('HISTORY_PROTECTED','Only current and future academic occurrences can change.');
   const previous=activityAt(activity,date);
@@ -74,7 +80,8 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
    }
    activity.changes=[...changes,{from:date,patch:input.patch}];
   }
-  validateActivity(state,input.scope==='one'?activityAt(activity,date):seriesAt(activity,date));validateActivity(state,activity);validateClassConflicts(state);previewAfterEdit(state,'Academic recurrence changed: reconcile future study sessions');return activity;
+  validateActivity(state,input.scope==='one'?activityAt(activity,date):seriesAt(activity,date));validateActivity(state,activity);validateClassConflicts(state);
+  previewAfterEdit(state,'Academic recurrence changed: reconcile future study sessions',{repairDates:changedBlockDates(state,before,protectedMeetings(state))});return activity;
  });},
  attendAcademicOpportunity:input=>store.mutate(state=>{
   const activity=activityAt(requireRecord(state.academicActivities?.find(a=>a.id===input.activityId),'Academic opportunity'),input.date);
@@ -85,6 +92,6 @@ export function activityServices(store:Store):Pick<ApplicationServices,'saveAcad
   const existing=state.commitments.find(c=>c.id===id);if(existing)return existing;
   const unavailable=opportunityAvailability(state,occurrence);if(unavailable)throw new ServiceError('CONFLICT',unavailable);
   const commitment={id,category:'appointment' as const,title:`${activity.title}${activity.location?` · ${activity.location}`:''}`,start:occurrence.start,end:occurrence.end};
-  state.commitments.push(commitment);previewAfterEdit(state,'Office-hours attendance confirmed: fit study around the visit without increasing weekly targets');return commitment;
+  state.commitments.push(commitment);previewAfterEdit(state,'Office-hours attendance confirmed: fit study around the visit',{repairDates:[input.date]});return commitment;
  })
 };}

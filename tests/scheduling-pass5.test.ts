@@ -30,13 +30,13 @@ function assessment(s: StudentContext, course: number, patch: Partial<Assessment
     weightPercent:30,gradePercent:null,estimatedStudyMinutes:160,...patch};
 }
 
-test('available hours on a quiet week stay free and recall is spread across days', () => {
+test('a quiet week leaves available hours free and schedules brief review for each course', () => {
   const s=fixture();
   s.goals.forEach(g=>g.weeklyMinutes=90);
   const a=allocate(s,s.today,end);
-  assert.ok(minutes(a.sessions)>=330 && minutes(a.sessions)<=360);
-  assert.ok(new Set(a.sessions.map(x=>x.date)).size>=4);
-  assert.ok(s.courses.every(c=>new Set(a.sessions.filter(x=>x.courseId===c.id).map(x=>x.date)).size>=2));
+  assert.ok(minutes(a.sessions)>=60 && minutes(a.sessions)<=150);
+  assert.ok(a.sessions.every(x=>calendarWeekday(x.date)<=5));
+  assert.ok(s.courses.every(c=>a.sessions.some(x=>x.courseId===c.id)));
   assert.ok(a.sessions.every(x=>x.purpose==='active-recall' || x.purpose==='cumulative-review'));
   assert.deepEqual(allocate(structuredClone(s),s.today,end),a);
   assert.deepEqual(allocate({...s,sessions:a.sessions},s.today,end).sessions,a.sessions);
@@ -107,7 +107,7 @@ test('heavy work and vacation preserve personal time and campus gaps still suppo
   assert.ok(result.sessions.some(x=>x.purpose==='lecture-review' && x.mode==='timed' && Date.parse(x.start)>=gap.start && Date.parse(x.end)<=gap.end));
   assert.ok(minutes(result.sessions)<=75);
   assert.ok(result.sessions.every(x=>x.date===date));
-  assert.ok(result.unscheduledMinutes>0);
+  assert.equal(result.unscheduledMinutes,0,'unscheduled optional review is free time');
 });
 
 test('finite work responds to outcomes, and repeated missed review reduces optional effort', () => {

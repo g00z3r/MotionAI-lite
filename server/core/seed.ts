@@ -42,7 +42,7 @@ export function createSeed(): StudentContext {
   const state: StudentContext = {
     semester, documents:[], revision:0, today:'2026-10-12',
     profile:{id:'demo-student',name:'Alex Morgan',timezone:zone,semesterStart:semester.start,semesterEnd:semester.end,
-      preferredSessionMinutes:55,studyPreference:'afternoon',classGapStudy:{enabled:true,weekdays:[1,2,3,4,5]},
+      preferredSessionMinutes:90,studyPreference:'afternoon',classGapStudy:{enabled:true,weekdays:[1,2,3,4,5]},
       studyWorkload:{...defaultStudyWorkload,restDays:[7],protectedEvenings:[5],latestFinish:'20:00'}},
     courses,
     assessments: [

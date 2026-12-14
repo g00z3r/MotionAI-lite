@@ -13,7 +13,7 @@ export const workflowTitles: Record<WorkflowView, string> = {
   log: 'Report study', 'check-in': 'Daily check-in', grades: 'Record a grade', 'time-off': 'Book time off',
   commitments: 'Add an event', plan: 'Study plan', review: 'Suggested changes', move: 'Move study session'
 };
-export type Save = (work: () => Promise<unknown>, message?: string) => Promise<void>;
+export type Save = (work: () => Promise<unknown>, message?: string|(()=>string)) => Promise<void>;
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function WorkflowContent({ s, busy, save, workflow, open, close, finishCheckIn }: {
@@ -28,7 +28,7 @@ export function WorkflowContent({ s, busy, save, workflow, open, close, finishCh
   if (view === 'log' || view === 'check-in') return <StudyReport s={s} checkIn={view === 'check-in'} save={save} initialSession={id}
     done={() => { if (view === 'check-in') { finishCheckIn(); review(); } else close(); }}/>;
   if (view === 'time-off' || view === 'commitments') return <CommitmentActions
-    s={s} busy={busy} save={save} timeOff={view === 'time-off'} start={start} review={review}/>;
+    s={s} busy={busy} save={save} timeOff={view === 'time-off'} start={start} review={review} close={close}/>;
   if (view === 'plan') return <PlanActions s={s} busy={busy} save={save} review={review}/>;
   if (view === 'move') return <MoveStudyForm s={s} busy={busy} save={save} review={review} id={id!} destination={destination}/>;
   if (view === 'grades') return <GradeForm s={s} busy={busy} save={save} id={id} done={close}/>;
@@ -69,7 +69,13 @@ export function GradeButton({ assessment, open }: { assessment: Assessment; open
 
 export function StudyTarget({ goal, save, dirty }: { goal: AcademicGoal; save: Save; dirty: (value: boolean, owner: string) => unknown }) {
   const [pending, setPending] = useState(false);
-  return <form key={JSON.stringify(goal)} id="goal-draft" className="edit-form" onChange={() => dirty(true, 'goal-draft')} onSubmit={async event => {
+  return <form key={JSON.stringify(goal)} id="goal-draft" className="edit-form" onChange={event => {
+    const form=new FormData(event.currentTarget);
+    const allowed=form.getAll('day').map(Number);
+    const saved=[...(goal.studyWeekdays??[1,2,3,4,5,6,7])].sort((a,b)=>a-b);
+    dirty(form.get('target')===''||form.get('minutes')===''||Number(form.get('target'))!==goal.targetGrade||
+      Number(form.get('minutes'))!==goal.weeklyMinutes||allowed.join()!==saved.join(),'goal-draft');
+  }} onSubmit={async event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const allowed = form.getAll('day').map(Number);
@@ -82,7 +88,7 @@ export function StudyTarget({ goal, save, dirty }: { goal: AcademicGoal; save: S
   }}>
     <div className="form-grid">
       <label>Target grade (%)<input name="target" type="number" min={0} max={100} step="any" defaultValue={goal.targetGrade} required/></label>
-      <label>Course study target (minutes per week)<input name="minutes" type="number" min={0} max={10080} defaultValue={goal.weeklyMinutes} required/></label>
+      <label>Preferred review limit (minutes per week)<input name="minutes" type="number" min={0} max={10080} defaultValue={goal.weeklyMinutes} required/></label>
     </div>
     <fieldset><legend>Study days</legend><div className="weekday-choices">{weekdays.map((day, index) =>
       <label key={day}><input type="checkbox" name="day" value={index + 1} defaultChecked={!goal.studyWeekdays || goal.studyWeekdays.includes(index + 1)}/>{day}</label>)}</div></fieldset>

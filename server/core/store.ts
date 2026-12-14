@@ -73,6 +73,7 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
         check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
         const profile = { ...current.profile, semesterStart:input.start, semesterEnd:input.end };
+        if (profile.workSchedule) profile.workSchedule={};
         if (isPristineDemo(current)) {
           profile.studyWorkload=structuredClone(defaultStudyWorkload);
           profile.classGapStudy={enabled:true};

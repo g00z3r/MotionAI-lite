@@ -3,7 +3,7 @@ import type { ApplicationServices } from '../../../shared/services';
 import type { StudentContext, StudyLog, StudyReport } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
-import { adaptAfterCheckIn, previewAfterEdit } from '../academic/services';
+import { adaptAfterCheckIn, previewAfterEdit, reportAdjustment } from '../academic/services';
 import { academicBriefing } from '../academic/planning';
 import { studyReportSchema } from '../../core/validation';
 
@@ -23,7 +23,7 @@ export function accountabilityServices(store: Store): Pick<ApplicationServices, 
   return {
     logStudySession: input => store.mutate(state => {
       const log = recordStudy(state, input);
-      previewAfterEdit(state, 'Study reported: review what still needs attention');
+      previewAfterEdit(state, 'Study reported: review what still needs attention', reportAdjustment(state,[input]));
       return log;
     }),
     submitCheckIn: input => store.mutate(state => {
@@ -33,7 +33,7 @@ export function accountabilityServices(store: Store): Pick<ApplicationServices, 
       for (const [id, value] of Object.entries(input.confidence)) requireRecord(state.courses.find(c => c.id === id), 'Course').confidence = value;
       const checkIn = { id: randomUUID(), date: input.date, confidence: input.confidence, note: input.note };
       state.checkIns.push(checkIn);
-      return { checkIn, proposal: adaptAfterCheckIn(state) };
+      return { checkIn, proposal: adaptAfterCheckIn(state,input.reports,Object.keys(input.confidence).length>0) };
     }),
     async getDailyBriefing({ date }) {
       return academicBriefing(store.read(), date);

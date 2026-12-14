@@ -22,7 +22,8 @@ export function deliveryLabel(value?:string|null) {
 }
 export function academicDeadlines(state:Pick<StudentContext,'assessments'|'academicActivities'>):(Omit<Assessment,'weightPercent'>&{weightPercent:number|null})[]{
  const reviewed=(state.academicActivities||[]).flatMap(row=>row.kind==='assessment'&&row.dueDate&&!row.aggregate&&!row.optionalAssessment?
-  [{id:row.id,courseId:row.courseId,title:row.title,dueDate:row.dueDate,start:row.start,end:row.end,gradePercent:null,groupId:row.groupId,weightPercent:row.informational?null:row.weightPercent??null}]:[]);
+  [{id:row.id,courseId:row.courseId,title:row.title,dueDate:row.dueDate,start:row.start,end:row.end,gradePercent:null,groupId:row.groupId,
+    deadlineStatus:row.deadlineStatus==='tentative'?'tentative' as const:undefined,weightPercent:row.informational?null:row.weightPercent??null}]:[]);
  return [...state.assessments,...reviewed];
 }
 export function seriesAt(activity:AcademicActivity,date:string):AcademicActivity & {cancelled?:boolean}{

@@ -21,6 +21,7 @@ export function timetableNeedsTimes(s:StudentContext,courseId:string){
 
 export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Course}){
   const [draft,setDraft]=useState<ClassDraft|null>(null);
+  const [baseline,setBaseline]=useState<ClassDraft|null>(null);
   const [cancelling,setCancelling]=useState('');
   const [cancelDate,setCancelDate]=useState('');
   const [notice,setNotice]=useState('');
@@ -33,13 +34,15 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
     .filter(row=>row.confirmed&&!row.optional).map(row=>row.date):[];
 
   function begin(row:ClassDraft){
-    setDraft(row);setNotice('');setCancelling('');
+    setDraft(row);setBaseline(row);setNotice('');setCancelling('');
   }
   function change(row:ClassDraft){
-    setDraft(row);dirty(true,formId);
+    const values=(draft:ClassDraft|null)=>draft&&[draft.kind,draft.title.trim(),draft.location?.trim()||'',draft.schedule.startDate,
+      draft.schedule.endDate,draft.schedule.startTime,draft.schedule.endTime,draft.schedule.intervalWeeks??1,[...draft.schedule.weekdays].sort()];
+    setDraft(row);dirty(JSON.stringify(values(row))!==JSON.stringify(values(baseline)),formId);
   }
   function finishDraft(){
-    setDraft(null);dirty(false,formId);
+    setDraft(null);setBaseline(null);dirty(false,formId);
   }
   async function write(work:()=>Promise<unknown>,message:string){
     setBusy(true);setNotice('');

@@ -7,6 +7,12 @@ import type { StudentContext, StudySession } from '../shared/types';
 import { academicOccurrences } from '../shared/academicCalendar';
 import { studyCapacity } from '../shared/studyCapacity';
 import { localParts } from '../shared/calendarTime';
+import { createServices } from '../server/core/services';
+import { openStore } from '../server/core/store';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { importantShortfalls } from '../shared/studyWorkload';
 
 const end = '2026-10-25';
 const plan: typeof allocate = process.argv[2] ? (await import(pathToFileURL(resolve(process.argv[2])).href)).allocate : allocate;
@@ -47,7 +53,8 @@ function metrics(state: StudentContext, sessions: StudySession[]) {
     minutes: planned.reduce((n,s) => n+s.durationMinutes, 0), peak, days: dates.length, consecutive, breaks, switches, gaps,
     encounters: state.courses.map(c=>new Set(planned.filter(s=>s.courseId===c.id).map(s=>s.date)).size),
     repeatStart: Math.max(0,...starts.values()),
-    sunday: planned.filter(s=>s.date===end).length,
+    weekend: planned.filter(s=>s.date>='2026-10-24').length,
+    shortest: planned.length?Math.min(...planned.map(s=>s.durationMinutes)):0,
     late: planned.filter(s=>s.mode==='timed' && clock(s.end)>21*60).length,
     deadline: planned.filter(s=>state.assessments.some(a=>a.id===s.assessmentId&&(a.dueDate<s.date||(a.start&&s.mode==='timed'&&Date.parse(s.end)>Date.parse(a.start))))).length,
     recovery: planned.filter(s=>s.title==='Catch-up study').reduce((n,s)=>n+s.durationMinutes,0)
@@ -56,15 +63,23 @@ function metrics(state: StudentContext, sessions: StudySession[]) {
 
 const scenarios: Record<string,(state: StudentContext)=>void> = {
   'wide windows, no imminent deadlines': s => { s.assessments=[]; s.goals.forEach(g=>g.weeklyMinutes=95); },
-  'difficult courses and concurrent deadlines': s => { s.courses.forEach(c=>{c.difficulty=5;c.confidence=1;}); },
-  'work shifts, campus gaps and Sunday off': s => {
+  'difficult courses and concurrent deadlines': s => {
+    s.courses.forEach(c=>{c.difficulty=5;c.confidence=1;});
+    s.profile.preferredSessionMinutes=90;
+  },
+  'writing and retrieval need different session lengths': s => {
+    s.profile.preferredSessionMinutes=90;
+    s.assessments=[{id:'essay',courseId:s.courses[0].id,title:'Research essay',dueDate:'2026-10-23',weightPercent:30,gradePercent:null,estimatedStudyMinutes:180},
+      {id:'quiz',courseId:s.courses[1].id,title:'Quiz',dueDate:'2026-10-22',weightPercent:5,gradePercent:null,estimatedStudyMinutes:20}];
+  },
+  'work shifts, campus gaps and weekend recovery': s => {
     s.availability=s.availability.filter(w=>w.weekday<7).map(w=>({...w,startTime:'16:00',endTime:'23:00'}));
     const [math,cs] = s.courses;
     s.academicActivities = [[math.id,'09:00','10:30'],[cs.id,'13:00','14:00']].map(([courseId,startTime,endTime],i)=>({
       id:'class-'+i,courseId,kind:'lecture',title:'Lecture',confirmed:true,optional:false,
       schedule:{startDate:s.today,endDate:end,startTime,endTime,weekdays:[1,3,5]}
     }));
-    for(const date of ['19','21','23']) s.commitments.push({id:'shift-'+date,title:'Shift',category:'work',start:`2026-10-${date}T16:00:00-04:00`,end:`2026-10-${date}T23:00:00-04:00`});
+    for(const date of ['19','21','23','24','25']) s.commitments.push({id:'shift-'+date,title:'Shift',category:'work',start:`2026-10-${date}T16:00:00-04:00`,end:`2026-10-${date}T23:00:00-04:00`});
   },
   'repeated missed optional review': s => {
     s.assessments=[];
@@ -92,7 +107,9 @@ for(const [name, setup] of Object.entries(scenarios)) {
   const before=new Set(result.sessions.map(s=>s.id));
   const after=new Map(next.sessions.map(s=>[s.id,JSON.stringify(s)]));
   const churn=result.sessions.filter(s=>after.get(s.id)!==JSON.stringify(s)).length + next.sessions.filter(s=>!before.has(s.id)).length;
-  console.log(JSON.stringify({name,...metrics(state,result.sessions),unscheduled:result.unscheduledMinutes,churn,medianMs:+times[12].toFixed(2),classOccurrences:academicOccurrences(state,state.today,end).length}));
+  console.log(JSON.stringify({name,...metrics(state,result.sessions),unscheduled:result.unscheduledMinutes,
+    warnings:importantShortfalls(state,result.studyShortfalls,state.today).length,churn,medianMs:+times[12].toFixed(2),
+    classOccurrences:academicOccurrences(state,state.today,end).length}));
 }
 
 const term = fixture();
@@ -106,3 +123,31 @@ const termTimes=Array.from({length:15},()=>{
   return performance.now()-start;
 }).sort((a,b)=>a-b);
 console.log(JSON.stringify({name:'full remaining term',sessions:full.sessions.length,medianMs:+termTimes[7].toFixed(2)}));
+
+if(!process.argv[2]){
+  const dir=await mkdtemp(join(tmpdir(),'motion-scheduling-eval-'));
+  try {
+    const store=await openStore(join(dir,'eval.json')), api=createServices(store);
+    const state=fixture();
+    state.profile.semesterEnd=state.semester.end=end;
+    state.commitments=[];
+    state.academicActivities=[];
+    state.academicExceptions=[];
+    state.assessments=[{id:'essay',courseId:state.courses[0].id,title:'Essay',dueDate:'2026-10-23',weightPercent:30,gradePercent:null,estimatedStudyMinutes:180}];
+    state.sessions=allocate(state,state.today,end).sessions;
+    await store.mutate(draft=>Object.assign(draft,state,{revision:draft.revision}));
+    const free=await api.previewCommitmentChange({kind:'add',title:'Research seminar',start:'2026-10-19T07:00:00-04:00',end:'2026-10-19T08:00:00-04:00',applyIfUnchanged:true});
+    const event=store.read().commitments[0];
+    const move=await api.previewCommitmentChange({kind:'edit',id:event.id,title:event.title,start:'2026-10-19T07:15:00-04:00',end:'2026-10-19T08:15:00-04:00',applyIfUnchanged:true});
+    const displaced=state.sessions.find(s=>s.mode==='timed'&&s.assessmentId==='essay'&&s.date>state.today)!;
+    if(displaced.mode!=='timed')throw new Error('Fixture needs a dated timed session.');
+    const shift=await api.previewCommitmentChange({kind:'add',title:'New work shift',category:'work',start:displaced.start,end:displaced.end,applyIfUnchanged:true});
+    await api.applyScheduleChanges({proposalId:shift.id,approved:true});
+    const reportable=store.read().sessions.find(s=>s.assessmentId==='essay'&&s.date===state.today)!;
+    const {proposal:finished}=await api.submitCheckIn({date:state.today,note:'Finished the essay',confidence:{},reports:[{sessionId:reportable.id,actualMinutes:20,status:'completed',outcome:'finished'}]});
+    await api.applyScheduleChanges({proposalId:finished.id,approved:true});
+    console.log(JSON.stringify({name:'calendar maintenance, late shifts and reclaimed time',freeEvent:free.changes.length,
+      smallMove:move.changes.length,shiftChanges:shift.changes.length,minutesFreed:finished.changes.reduce((n,row)=>n+(row.before?.durationMinutes??0)-(row.after?.durationMinutes??0),0),
+      replacementSessions:finished.changes.filter(row=>!row.before).length}));
+  } finally {await rm(dir,{recursive:true,force:true});}
+}

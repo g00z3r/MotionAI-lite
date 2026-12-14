@@ -1,2 +1,2 @@
 export const apiVersionHeader = 'X-Motion-Api-Version';
-export const apiVersion = '3';
+export const apiVersion = '4';

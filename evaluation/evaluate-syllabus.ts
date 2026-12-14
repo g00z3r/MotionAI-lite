@@ -6,7 +6,7 @@ import {academicTitleKey,isDatedAssessment} from '../shared/syllabusReview';
 import {syllabusExpected,syllabusStructures} from './syllabus-expected';
 const sources=JSON.parse(await readFile('evaluation/syllabus-sources.json','utf8'));
 const selected=process.argv.find(arg=>arg.startsWith('--ids='))?.slice(6).split(',');
-const heldout=process.argv.includes('--heldout'),all=process.argv.includes('--all'),results=[];
+const heldout=process.argv.includes('--heldout'),all=process.argv.includes('--all'),readOnly=process.argv.includes('--read-only'),results=[];
 for(const source of sources.filter((s:{split:string;id:string})=>selected?selected.includes(s.id):s.split!=='local'&&(all||s.split===(heldout?'heldout':'development')))){
  const bytes=await readFile(`data/syllabus-corpus/${source.id}.pdf`),state=createSeed();state.semester={id:source.id,label:source.id,start:source.start,end:source.end};state.profile.semesterStart=source.start;state.profile.semesterEnd=source.end;state.today=source.start;
  const began=performance.now(),result=await importSyllabus({filename:source.filename||source.id+'.pdf',pdfBase64:bytes.toString('base64')},state),milliseconds=performance.now()-began,draft=result.draft!,expected=syllabusExpected[source.id];
@@ -23,7 +23,7 @@ for(const source of sources.filter((s:{split:string;id:string})=>selected?select
  const recurrences=expected.recurrences.map(e=>({...e,found:!!draft.activities?.some(a=>a.kind===e.kind&&a.schedule&&a.schedule.startTime===e.start&&a.schedule.endTime===e.end&&JSON.stringify([...a.schedule.weekdays].sort())===JSON.stringify([...e.days].sort()))}));
  const falsePositives=draft.assessments.filter((_,i)=>!matched.has(i)).map(a=>({title:a.title,date:a.dueDate,weight:a.weightPercent}));
  results.push({id:source.id,split:source.split,sha256:createHash('sha256').update(bytes).digest('hex'),courseCorrect:draft.courseCode?.toLowerCase()===expected.code.toLowerCase(),courseCodeNeedsReview:expected.codeNeedsReview||false,courseConflictFlagged:!!expected.codeNeedsReview&&!draft.courseCode&&draft.warnings.some(warning=>warning.includes('Course code evidence differs')),expected:expected.assessments.length,extracted:draft.assessments.length,truePositives:matched.size,falsePositives,fields,semantic,aggregateDates,dateAssociations:dateAssociations.length,wrongDateAssociations:wrongDates,matchedWrongDates,unmatchedDateRows,recurrences,officeEntries:{expected:expected.officeEntries,found:draft.activities?.filter(a=>a.kind==='officeHours').length||0},review:{flagged: draft.assessments.filter(a=>a.quality?.status!=='confident').length+(draft.activities||[]).filter(a=>a.quality?.status!=='confident').length,missingFields:draft.assessments.reduce((n,a)=>n+Number(!a.aggregate&&a.dueDate===null)+Number(a.weightPercent===null),0),extraRowsToExclude:falsePositives.length,missingRows:expected.assessments.length-matched.size,matchedFieldEdits:fields.reduce((n,field)=>n+(field.found?Number(!field.dateCorrect)+Number(!field.weightCorrect):0),0)},milliseconds,source:source.url});
- await writeFile(`data/syllabus-corpus/${source.id}-evaluated-draft.json`,JSON.stringify(draft,null,2));
+ if(!readOnly)await writeFile(`data/syllabus-corpus/${source.id}-evaluated-draft.json`,JSON.stringify(draft,null,2));
 }
 function summarize(selected:typeof results){
  const sum=(fn:(r:typeof results[number])=>number)=>selected.reduce((n,r)=>n+fn(r),0);
@@ -48,4 +48,9 @@ function summarize(selected:typeof results){
 if(!results.length)throw new Error('No source IDs matched the evaluation selection.');
 const summary=summarize(results),bySource={provided:summarize(results.filter(r=>r.split==='local')),public:summarize(results.filter(r=>r.split!=='local'))};
 const output=process.env.SYLLABUS_EVAL_OUTPUT||`data/syllabus-corpus/deterministic-${all?'all':heldout?'heldout-initial':'development'}-results.json`;
-await writeFile(output,JSON.stringify({note:'Small authored source-based diagnostic. Group totals, component links and flexible requirements are also scored separately. Field accuracies count unknown=null where annotated. Recurrence recall covers explicit complete wall-clock schedules. Office count does not establish correct person/time association. Unmatched dated rows are reported separately: they may be legitimate separate deadlines rather than proven wrong associations. Review effort is an edit-count proxy, not observed student usability.',summary,bySource,results},null,2));console.log(JSON.stringify({summary,bySource},null,2));
+if(!readOnly)await writeFile(output,JSON.stringify({note:'Small authored source-based diagnostic. Group totals, component links and flexible requirements are also scored separately. Field accuracies count unknown=null where annotated. Recurrence recall covers explicit complete wall-clock schedules. Office count does not establish correct person/time association. Unmatched dated rows are reported separately: they may be legitimate separate deadlines rather than proven wrong associations. Review effort is an edit-count proxy, not observed student usability.',summary,bySource,results},null,2));
+console.log(JSON.stringify({summary,bySource},null,2));
+if(process.argv.includes('--details'))for(const r of results){
+ const fields=r.fields.filter(field=>!field.found||!field.dateCorrect||!field.weightCorrect);
+ if(fields.length||r.falsePositives.length)console.log(JSON.stringify({source:r.id,fields,unmatched:r.falsePositives}));
+}

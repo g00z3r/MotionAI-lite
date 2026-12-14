@@ -410,9 +410,11 @@ details > form, details > fieldset { margin-top: var(--s2); }
 .syllabus-wide-field { grid-column: 1 / -1; }
 .syllabus-source { position: sticky; top: var(--s4); display: grid; gap: var(--s2); min-width: 0; }
 .syllabus-source textarea { min-height: min(58vh, 38rem); width: 100%; }
-.syllabus-page-scroll { max-height: min(57vh, 42rem); overflow: auto; border: 1px solid var(--strong-line); border-radius: var(--radius); background: var(--paper); }
+.syllabus-page-scroll { position: relative; height: min(57vh, 42rem); overflow: auto; scrollbar-gutter: stable; border: 1px solid var(--strong-line); border-radius: var(--radius); background: var(--paper); }
 .syllabus-page { position: relative; }
 .syllabus-page canvas { display: block; width: 100%; height: auto; background: var(--document-paper); }
+.syllabus-page canvas[hidden] { display: none; }
+.syllabus-page-status { position: sticky; bottom: 0; display: block; padding: var(--s2); background: var(--paper); }
 .syllabus-page-mark { position: absolute; background: var(--document-pdf-mark); border: 1px solid var(--document-pdf-mark-line); pointer-events: none; }
 .docx-source-preview { padding: clamp(.75rem, 2.5cqi, 1.5rem); color-scheme: only light; background: var(--document-paper); color: var(--document-ink); line-height: 1.55; overflow-wrap: anywhere; }
 .docx-source-preview :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 .35em; line-height: 1.25; }
@@ -440,7 +442,7 @@ details > form, details > fieldset { margin-top: var(--s2); }
   .syllabus-source { position: static; }
   .syllabus-steps .syllabus-source-jump, .syllabus-source .syllabus-review-jump { display: inline-block; }
   .syllabus-source textarea { min-height: 36vh; }
-  .syllabus-page-scroll { max-height: 38vh; }
+  .syllabus-page-scroll { height: 38vh; }
 }
 @container (max-width: 25rem) {
   .syllabus-review fieldset { padding: var(--s2); }

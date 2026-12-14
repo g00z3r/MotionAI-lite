@@ -12,12 +12,15 @@ const titleText=(text:string)=>text.replace(/^\s*(?:\d+[.)]\s+|[-–—•▪◦
 const assessmentSection=/\b(?:assessment|evaluation|grading|grade components?|course requirements)\b/i;
 const gradedName=/\b(?:quizzes|assignments?|labs?|papers?|exams?|essays?|participation|homework|exercises|projects?|test|midterm|reports?|presentations?|blueprint|portfolios?)\b/i;
 const nextTo=(a:PdfRow,b:PdfRow)=>a.page===b.page&&a.column===b.column&&a.box.y-b.box.y<=Math.max(24,a.box.height*2.2)&&a.box.y>=b.box.y;
+export const tentativeDate=/\b(?:tentative(?:ly)?|provisional(?:ly)?|subject to change)\b/i;
+export const gradingPolicy=/\b(?:alternat(?:e|ive) (?:grading|weighting)|(?:scheme|option)\s+[AB12](?=\s*:)|better of (?:the |these )?(?:two|both|schemes)|whichever (?:is higher|gives (?:the )?higher)|drop(?:ped|ping)?\s+(?:the\s+)?lowest|lowest\s+\w+\s+(?:will be|is)\s+dropped|(?:weight|marks?)\b.{0,95}\b(?:transfer(?:red)?|reallocat\w*|redistribut\w*|replaced)|(?:transfer\w*|redistribut\w*|reallocat\w*)\b.{0,60}\bweight|optional project\b.{0,90}\bweight)\b/i;
+export const assessmentFragment=/^(?:allowed\b|permitted\b|responsible\b|calculated\b|except\b|and\b|or\b|(?:the\s+)?(?:tentative\s+)?(?:test|exam|assessment|quiz) dates?\s+(?:are|is|will be)\b)|\b(?:are|is)\s+(?:allowed|permitted)\b/i;
 
 export function assessmentFromEvidence(title:string, weightPercent:number|null, when:string, parseDates:ParseDates, evidence:SourceEvidence[], aggregate=false):DraftAssessment {
   const parsed=parseDates(when);
   const options=[...new Set([...parsed.dates,...parsed.options])].slice(0,20);
   const dueDate=!aggregate&&parsed.dates.length===1&&!parsed.options.length&&!unannounced.test(when)?parsed.dates[0]:null;
-  const deadlineStatus=dueDate?'stated':unannounced.test(when)?'unannounced':options.length?'ambiguous':'unknown';
+  const deadlineStatus=dueDate?(tentativeDate.test(when)?'tentative':'stated'):unannounced.test(when)?'unannounced':options.length?'ambiguous':'unknown';
   return {title,weightPercent,dueDate,aggregate,evidence,deadlineStatus,dateOptions:dueDate?undefined:options,
     quality:{status:dueDate&&weightPercent!==null?'confident':options.length&&!aggregate?'uncertain':'missing',reasons:parsed.reasons}};
 }
@@ -27,11 +30,12 @@ export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, time
   for(let i=0;i<rows.length;i++){
     if(consumed.has(i))continue;
     const row=rows[i],roles=row.tableColumns?.map(c=>c.role);
+    if(gradingPolicy.test(row.text)||assessmentFragment.test(row.text))continue;
     if(roles?.includes('date')&&roles.includes('weight')){
       const title=row.cells.find(cell=>tableCellRole(row,cell)==='title')?.text;
       const date=row.cells.filter(cell=>tableCellRole(row,cell)==='date').map(cell=>cell.text).join(' ');
       const weights=readWeights(row.cells.filter(cell=>tableCellRole(row,cell)==='weight').map(cell=>cell.text).join(' '));
-      if(!title||isBullet(title)||/^(?:method of assessment|assessment|assignment|component|evaluation|item|task|total)\s*$/i.test(title))continue;
+      if(!title||isBullet(title)||assessmentFragment.test(title)||/^(?:method of assessment|assessment|assignment|component|evaluation|item|task|total)\s*$/i.test(title))continue;
       if(row.cells.length<2||(!datePattern.test(date)&&!unannounced.test(date)&&!weights.length)||title.length>100)continue;
       const children:{row:PdfRow;title:string;weight:number|null}[]=[], dates:{row:PdfRow;text:string}[]=[];
       let j=i+1;
@@ -133,7 +137,7 @@ export function extractSourceNotes(rows:PdfRow[]):AcademicDocumentFact[] {
   const facts:AcademicDocumentFact[]=[];
   for(let i=0;i<rows.length;i++){
     const row=rows[i],text=row.text;
-    const grading=/\b(?:pass\s*[/–-]\s*fail|best\s+(?:\d+|of)|drop(?:ped)?\s+(?:the\s+)?lowest|lowest\s+\w+\s+(?:will be|is)\s+dropped|bonus\s+(?:marks?|points?|grades?|credit)|extra credit|grading (?:schemes?|options?)|(?:alternative|alternate)\s+(?:grading|weighting|assessment)|(?:weight|marks?)\b.{0,65}\b(?:transfer|reallocat|redistribut)|\d+\s+[\p{L} -]+?\s*[x×]\s*\d+(?:\.\d+)?\s*%)\b/iu.test(text)
+    const grading=gradingPolicy.test(text)||gradingPolicy.test(row.heading||'')||/\b(?:pass\s*[/–-]\s*fail|best\s+(?:\d+|of)|drop(?:ped)?\s+(?:the\s+)?lowest|lowest\s+\w+\s+(?:will be|is)\s+dropped|bonus\s+(?:marks?|points?|grades?|credit)|extra credit|grading (?:schemes?|options?)|(?:alternative|alternate)\s+(?:grading|weighting|assessment)|(?:weight|marks?)\b.{0,65}\b(?:transfer|reallocat|redistribut)|\d+\s+[\p{L} -]+?\s*[x×]\s*\d+(?:\.\d+)?\s*%)\b/iu.test(text)
       ||/\b(?:participation|attendance)\b.{0,50}\b(?:mandatory|required)\b/i.test(text)||gradeFormula.test(text)
       ||/\b(?:points|marks)\b/i.test(row.heading||'')&&/\[\s*0\s*,\s*\d+(?:\.\d+)?\s*\]/.test(text);
     const repeated=/\d+\s+[\p{L} -]+?\s*[x×]\s*\d+(?:\.\d+)?\s*%/iu.test(text);

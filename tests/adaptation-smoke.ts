@@ -21,7 +21,7 @@ try {
     s.semester.start=s.today;s.semester.end=s.profile.semesterEnd;
     s.courses=s.courses.slice(0,1);s.goals=s.goals.slice(0,1);
     s.assessments=[{id:'assignment',courseId:'calculus',title:'Problem set',dueDate:'2026-10-24',
-      weightPercent:30,gradePercent:null,estimatedStudyMinutes:150}];
+      weightPercent:30,gradePercent:null,estimatedStudyMinutes:225}];
     s.sessions=[];s.logs=[];s.commitments=[];s.academicActivities=[];
     s.profile.classGapStudy={enabled:false};
     s.goals[0].weeklyMinutes=90;

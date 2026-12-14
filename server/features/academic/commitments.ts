@@ -6,6 +6,7 @@ import type { StudentContext } from '../../../shared/types';
 import { requireRecord, ServiceError } from '../../core/errors';
 import { commitmentInput } from '../../core/validation';
 import { savePlanningAvailability } from './planning';
+import { changedBlockDates, previewAfterEdit } from './services';
 export function addCommitmentToDraft(state: StudentContext, input: Omit<Commitment,'id'|'seriesId'>) {
     const commitment:Commitment = { id: randomUUID(), ...commitmentInput.parse(input) };
     if(commitment.allDay&&!isAllDayEvent(commitment.start,commitment.end,state.profile.timezone))throw new ServiceError('INVALID_INPUT','All-day events must begin and end at local midnight.');
@@ -16,7 +17,8 @@ export function addCommitmentToDraft(state: StudentContext, input: Omit<Commitme
 export function changeCommitment(state: StudentContext, input: Commitment | { id: string }, adapt = true) {
     const old = requireRecord(state.commitments.find(c => c.id === input.id), 'Commitment');
     const next = 'title' in input ? { ...old, ...commitmentInput.parse(input), id: old.id } : undefined;
-    savePlanningAvailability(state, { availability: state.availability, commitments: state.commitments.flatMap(c => c.id !== old.id ? [c] : next ? [next] : []) }, adapt);
+    savePlanningAvailability(state, { availability: state.availability, commitments: state.commitments.flatMap(c => c.id !== old.id ? [c] : next ? [next] : []) }, false);
+    if (adapt) previewAfterEdit(state,'Commitment updated: fit study around the calendar',{repairDates:changedBlockDates(state,[old],next?[next]:[])});
     return next;
 }
 

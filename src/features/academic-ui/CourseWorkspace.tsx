@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Assessment, Course } from '../../../shared/types';
 import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
 import { deliveryLabel } from '../../../shared/academicCalendar';
@@ -82,13 +82,18 @@ function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
 function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
   course?: Course; done: (id: string) => void; cancel: () => void;
 }) {
-  const [draft, setDraft] = useState<Parameters<typeof services.saveCourse>[0]>(course ||
+  const [original] = useState<Parameters<typeof services.saveCourse>[0]>(course ||
     { code: '', name: '', color: '#247563', difficulty: 3, confidence: 3, targetGrade: 85 });
-  return <form id="course-draft" className="edit-form" onChange={() => dirty(true, 'course-draft')} onSubmit={async event => {
+  const [draft, setDraft] = useState(original);
+  const values=(item:typeof draft)=>JSON.stringify([item.code.trim(),item.name.trim(),item.color,item.difficulty,item.confidence,item.targetGrade,
+    item.details?.gradingMode||'weighted',item.details?.delivery?.trim()||'',item.details?.people||[]]);
+  const changed=values(draft)!==values(original);
+  useEffect(()=>{dirty(changed,'course-draft');},[changed]);
+  return <form id="course-draft" className="edit-form" onSubmit={async event => {
     event.preventDefault();
     try {
       let id = '';
-      await save(async () => { id = (await services.saveCourse(draft)).id; });
+      await save(async () => { id = (await services.saveCourse({...draft,code:draft.code.trim(),name:draft.name.trim()})).id; });
       if (!dirty(false, 'course-draft')) done(id);
     } catch {}
   }}>
@@ -112,7 +117,7 @@ function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
       </div>
     </details>
     <details><summary>Course contacts</summary><CourseContacts people={editableContacts(draft.details)} onChange={people => {
-      setDraft({...draft, details: {...draft.details, people}}); dirty(true, 'course-draft');
+      setDraft({...draft, details: {...draft.details, people}});
     }}/></details>
     <div className="form-actions"><button>Save course</button><button type="button" className="secondary"
       onClick={() => { dirty(false, 'course-draft'); cancel(); }}>Cancel</button></div>
@@ -121,6 +126,10 @@ function CourseForm({ course, save, dirty, done, cancel }: EditorProps & {
 
 function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; selectedId?: string }) {
   const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'>> & {estimatedStudyMinutes?:number|null}>();
+  const draftPrior=draft?.id?s.assessments.find(a=>a.id===draft.id):{title:'',dueDate:s.today,weightPercent:10};
+  const values=(item:typeof draft)=>item&&JSON.stringify([item.title?.trim(),item.dueDate,item.weightPercent,item.estimatedStudyMinutes??null,item.deadlineStatus==='tentative']);
+  const changed=!!draft&&values(draft)!==values(draftPrior);
+  useEffect(()=>{dirty(changed,'assessment-draft');},[changed]);
   const groups = assessmentGroups(s, course.id);
   const assessments = s.assessments.filter(a => a.courseId === course.id && !assessmentGroupId(a, groups))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -129,12 +138,12 @@ function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps 
     <div className="section-heading"><h3>Assessments</h3><button disabled={!!draft} onClick={() => setDraft({
       courseId: course.id, title: '', dueDate: s.today, weightPercent: 10
     })}>Add assessment</button></div>
-    {draft && <form id="assessment-draft" className="edit-form" onChange={() => dirty(true, 'assessment-draft')} onSubmit={async event => {
+    {draft && <form id="assessment-draft" className="edit-form" onSubmit={async event => {
       event.preventDefault();
       const prior = s.assessments.find(a => a.id === draft.id);
       if (prior && prior.dueDate !== draft.dueDate && !window.confirm('Change the deadline from ' + monthDay(prior.dueDate) + ' to ' + monthDay(draft.dueDate!) + '?')) return;
       try {
-        await save(() => services.saveAssessment(draft as Parameters<typeof services.saveAssessment>[0]));
+        await save(() => services.saveAssessment({...draft,title:draft.title?.trim()} as Parameters<typeof services.saveAssessment>[0]));
         dirty(false, 'assessment-draft');
         setDraft(undefined);
       } catch {}
@@ -143,6 +152,7 @@ function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps 
       <div className="form-grid">
         <label>Deadline<input required type="date" min={s.semester.start} max={s.semester.end} value={draft.dueDate}
           onChange={event => setDraft({...draft, dueDate: event.target.value})}/></label>
+        <label><input type="checkbox" checked={draft.deadlineStatus==='tentative'} onChange={event=>setDraft({...draft,deadlineStatus:event.target.checked?'tentative':'stated'})}/>Tentative deadline</label>
         <label>Weight (%)<input required type="number" min={0} max={100} step="any" value={draft.weightPercent}
           onChange={event => setDraft({...draft, weightPercent: Number(event.target.value)})}/></label>
         <label>Estimated study time (minutes)<input type="number" min={0} max={10080} value={draft.estimatedStudyMinutes ?? ''}
@@ -153,7 +163,7 @@ function Assessments({ s, save, dirty, course, grade, selectedId }: EditorProps 
     </form>}
     {!assessments.length && !unweighted.length && !groups.length && <p>No assessments saved.</p>}
     {assessments.map(a => <div className={'session' + (a.id === selectedId ? ' highlighted-row' : '')} key={a.id}>
-      <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
+      <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)}{a.deadlineStatus==='tentative'&&' (tentative)'} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
       <GradeButton assessment={a} open={grade}/>
       <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
     </div>)}

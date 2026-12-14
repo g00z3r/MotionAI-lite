@@ -40,10 +40,10 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       {deadline?.gradePercent != null && <div><dt>Grade</dt><dd>{deadline.gradePercent}%</dd></div>}
       {deadline?.submission && <div><dt>Submission</dt><dd>{deadline.submission}</dd></div>}
       {session && <div><dt>Planned</dt><dd>{session.durationMinutes} min</dd></div>}
-      {session?.purpose && <div><dt>How to use this time</dt><dd>{studyPurpose[session.purpose].approach}</dd></div>}
       {log && <div><dt>Result</dt><dd>{log.outcome ? studyOutcomeLabels[log.outcome] + ' · ' + log.actualMinutes + ' min'
         : log.status === 'missed' ? 'Missed' : log.actualMinutes + ' min studied'}</dd></div>}
     </dl>
+    {session?.purpose&&<details className="workspace-disclosure"><summary>Study tip</summary><p>{studyPurpose[session.purpose].approach}</p></details>}
     <div className="form-actions">
       {session?.status === 'planned' && session.date <= s.today && <button onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
       {session?.status === 'planned' && session.date >= s.today && <button className="secondary" onClick={() => workflow({ view: 'move', id: session.id })}>Move session</button>}

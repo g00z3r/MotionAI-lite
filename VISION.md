@@ -4,10 +4,11 @@ MotionAI-lite helps students meet academic goals within the time they actually h
 
 ## Plan, act and adapt
 
-- Fit useful study within a budget that leaves room for work, rest and personal commitments. Use grades, goals and deadlines to decide where limited time will help most.
+- Let assessments, difficulty and progress determine how much study a week needs. Keep the student's preferred workload and hard limits separate from demand, and leave excess availability free. Prefer whole days of recovery when the academic week allows it.
 - Spread retrieval and assessment preparation over several encounters where the timetable permits. Use suitable campus gaps and make the purpose of each study session clear.
 - Keep a usable plan when a student takes time off, gets ahead, misses work or changes a goal. Reconcile routine changes automatically when they are small. Explain significant changes, capacity conflicts and work the planner cannot fit.
-- Let students report what they accomplished, where they struggled and how much time they spent. Move unfinished required work into the remaining budget where possible and let optional review lapse. A timer supports reporting. Completion comes from a student's explicit report.
+- Let students report what they accomplished, where they struggled and how much time they spent. Reclaim time when students finish early. Keep unfinished work within remaining capacity and let optional review lapse. A timer supports reporting. Completion comes from a student's explicit report.
+- Let students add recurring and individual shifts through the calendar. Mark later study as provisional when shifts are still unknown, and keep established arrangements whenever a new shift only affects a few sessions.
 - Give students a morning view of priorities and constraints, and an evening view of work reported and still outstanding. Suggestions should lead to relevant controls.
 
 ## Protect the student's decisions and records

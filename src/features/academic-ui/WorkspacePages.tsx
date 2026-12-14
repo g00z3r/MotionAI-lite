@@ -38,6 +38,11 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
     </div>
     {pending && <div className="schedule-notice"><div><strong>Suggested calendar changes</strong><p>Review what would move before applying.</p></div>
       <button className="secondary" onClick={() => openWorkflow({ view: 'review' })}>Review changes</button></div>}
+    {s.profile.workSchedule?.reminderOn && s.today>=s.profile.workSchedule.reminderOn && <div className="schedule-notice">
+      <div><strong>Expecting new work shifts?</strong><p>Once your shifts are entered, update the dates in Settings.</p></div>
+      <div className="form-actions"><button className="secondary" onClick={()=>openWorkflow({view:'commitments',start:{category:'work',date:s.today}})}>Add a shift</button>
+        <button className="text-button" onClick={editAvailability}>Update reminder</button></div>
+    </div>}
     {s.legacyStudyPlan && !pending && <div className="schedule-notice">
       <div><strong>Review your study plan</strong><p>New plans use the weekly budget and protected time in Settings.</p></div>
       <button className="secondary" onClick={() => openWorkflow({ view: 'plan' })}>Preview updated plan</button>
@@ -66,9 +71,9 @@ export function Today({ s, selectEntry, openWorkflow, goCalendar, addCourse, edi
         <div className="section-heading"><h2>Next deadlines</h2></div>
         {!deadlines.length && <p>No upcoming deadlines.</p>}
         {(all ? deadlines : deadlines.slice(0, 5)).map(item => <button className="deadline-row" key={item.id} onClick={() => selectEntry({
-          id: item.id, date: item.dueDate, title: item.title, courseId: item.courseId, type: 'deadline', label: 'Deadline'
+          id: item.id, date: item.dueDate, title: item.title, courseId: item.courseId, type: 'deadline', label: item.deadlineStatus==='tentative'?'Tentative deadline':'Deadline'
         })}>
-          <span><strong>{item.title}</strong><small>{code(item.courseId)}{item.weightPercent !== null && ' · ' + item.weightPercent + '%'}</small></span>
+          <span><strong>{item.title}</strong><small>{code(item.courseId)}{item.deadlineStatus==='tentative'&&' · Tentative'}{item.weightPercent !== null && ' · ' + item.weightPercent + '%'}</small></span>
           <time dateTime={item.dueDate}>{item.dueDate === s.today ? 'Today' : monthDay(item.dueDate)}</time>
         </button>)}
         {deadlines.length > 5 && <button className="text-button under-list" onClick={() => setAll(!all)}>{all ? 'Show fewer deadlines' : 'Show all deadlines'}</button>}

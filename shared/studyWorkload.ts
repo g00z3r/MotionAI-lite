@@ -1,9 +1,42 @@
-import type { StudyOutcome, StudyPurpose, StudyWorkload } from './types';
+import type { Availability, StudentContext, StudentProfile, StudyOutcome, StudyPurpose, StudyShortfall, StudyWorkload } from './types';
+import { availabilityClock } from './availabilityTime';
+import { academicDeadlines, calendarDay } from './academicCalendar';
 
 export const defaultCourseStudyMinutes = 90;
 export const defaultStudyWorkload: StudyWorkload = {
   weeklyMinutes: 720, dailyMinutes: 150, latestFinish: '21:00', restDays: [], protectedEvenings: [], minimumBreak: 5
 };
+
+export function sameStudyPreferences(profile: StudentProfile, availability: Availability[], saved: StudentProfile, windows: Availability[]) {
+  const fingerprint = (p: StudentProfile, rows: Availability[]) => {
+    const w = p.studyWorkload ?? defaultStudyWorkload;
+    const sortDays = (days: number[]) => [...days].sort((a,b)=>a-b);
+    const gaps = p.classGapStudy;
+    return JSON.stringify([
+      p.name.trim(), p.preferredSessionMinutes, p.studyPreference,
+      gaps?.enabled ? [true, gaps.weekdays && sortDays(gaps.weekdays)] : [false],
+      w.weeklyMinutes, w.dailyMinutes, w.latestFinish, w.minimumBreak, sortDays(w.restDays), sortDays(w.protectedEvenings),!!w.preferWeekends,
+      p.workSchedule ? [p.workSchedule.knownThrough,p.workSchedule.reminderOn] : null,
+      rows.map(row=>[row.weekday,availabilityClock(row.startTime) ?? row.startTime,availabilityClock(row.endTime,true) ?? row.endTime]).sort()
+    ]);
+  };
+  return fingerprint(profile,availability)===fingerprint(saved,windows);
+}
+
+export function provisionalStudy(profile: StudentProfile, date: string) {
+  return !!profile.workSchedule && (!profile.workSchedule.knownThrough || date>profile.workSchedule.knownThrough);
+}
+
+export function importantShortfalls(state: StudentContext, items: StudyShortfall[], from: string, days = 14) {
+  const through = calendarDay(from,days);
+  const deadlines = new Map(academicDeadlines(state).map(a=>[a.id,a]));
+  return items.flatMap(item=>{
+    const assessment = deadlines.get(item.assessmentId);
+    if (!assessment || assessment.gradePercent!==null || assessment.dueDate<from || assessment.dueDate>through) return [];
+    const size = assessment.estimatedStudyMinutes ?? 35 + (assessment.weightPercent??0)*4;
+    return item.minutes>=Math.max(20,Math.min(45,Math.ceil(size*.2))) ? [{...item,assessment}] : [];
+  }).sort((a,b)=>a.assessment.dueDate.localeCompare(b.assessment.dueDate)||b.minutes-a.minutes);
+}
 export const studyOutcomeLabels: Record<StudyOutcome,string> = {
   finished:'Finished what I needed',
   progress:'Made some progress',
@@ -12,13 +45,13 @@ export const studyOutcomeLabels: Record<StudyOutcome,string> = {
 };
 
 export const studyPurpose: Record<StudyPurpose, { label: string; approach: string; minutes: number }> = {
-  'lecture-review': { label: 'Lecture review', approach: 'Summarize the main ideas from memory, then check your notes.', minutes: 25 },
+  'lecture-review': { label: 'Review the lecture', approach: 'Summarize the main ideas from memory, then check your notes.', minutes: 20 },
   'active-recall': { label: 'Active recall', approach: 'Answer a few questions without notes, then check your answers.', minutes: 20 },
   reading: { label: 'Reading and comprehension', approach: 'Pause to explain the main idea in your own words.', minutes: 40 },
-  'problem-solving': { label: 'Problem-solving practice', approach: 'Mix related problem types and check where you went wrong.', minutes: 50 },
-  assignment: { label: 'Assignment work', approach: 'Choose the next concrete step and check it against the instructions.', minutes: 50 },
-  research: { label: 'Essay research', approach: 'Collect relevant sources and record what each contributes.', minutes: 50 },
-  writing: { label: 'Writing', approach: 'Draft or revise one part of the assignment.', minutes: 75 },
+  'problem-solving': { label: 'Practise problems', approach: 'Mix related problem types and check where you went wrong.', minutes: 70 },
+  assignment: { label: 'Work on an assignment', approach: 'Choose the next concrete step and check it against the instructions.', minutes: 65 },
+  research: { label: 'Continue research', approach: 'Collect relevant sources and record what each contributes.', minutes: 80 },
+  writing: { label: 'Writing', approach: 'Draft or revise one part of the assignment.', minutes: 90 },
   'exam-preparation': { label: 'Exam preparation', approach: 'Try practice questions from memory and revisit the errors.', minutes: 65 },
   'cumulative-review': { label: 'Cumulative review', approach: 'Recall material from earlier classes and identify what needs another look.', minutes: 30 }
 };

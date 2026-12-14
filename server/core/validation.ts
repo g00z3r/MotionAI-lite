@@ -20,9 +20,9 @@ const classGapStudy=z.object({enabled:z.boolean(),weekdays:gapWeekdays.optional(
 const studyWorkload=z.object({
   weeklyMinutes:z.number().int().min(0).max(2400), dailyMinutes:z.number().int().min(0).max(360),
   latestFinish:time.or(z.literal('24:00')), restDays:weekdays, protectedEvenings:weekdays,
-  minimumBreak:z.number().int().min(5).max(30)
+  minimumBreak:z.number().int().min(5).max(30), preferWeekends:z.boolean().optional()
 }).strict();
-export const studyPreferencesSchema=z.object({profile:z.object({name:z.string().trim().min(1).max(100),preferredSessionMinutes:z.number().int().min(5).max(240),studyPreference:z.enum(['morning','afternoon','evening']),classGapStudy:classGapStudy.optional(),studyWorkload:studyWorkload.optional()}).strict(),availability:z.array(availabilityWindow).max(50)}).strict();
+export const studyPreferencesSchema=z.object({profile:z.object({name:z.string().trim().min(1).max(100),preferredSessionMinutes:z.number().int().min(5).max(240),studyPreference:z.enum(['morning','afternoon','evening']),classGapStudy:classGapStudy.optional(),studyWorkload:studyWorkload.optional(),workSchedule:z.object({knownThrough:date.optional(),reminderOn:date.optional()}).strict().nullable().optional()}).strict(),availability:z.array(availabilityWindow).max(50)}).strict();
 const eventCategory=z.enum(['personal','work','appointment','timeOff']);
 const eventFields={title:z.string().trim().min(1).max(200),start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true}),category:eventCategory.optional(),allDay:z.boolean().optional()};
 export const commitmentInput = z.object({...eventFields}).refine(v=>Date.parse(v.end)>Date.parse(v.start), 'End must be later than start.');
@@ -42,7 +42,7 @@ export const schemas: Record<ServiceName, z.ZodType> = {
   createSemester: z.object({label:z.string().min(1).max(80),start:date,end:date}).refine(v=>v.start<=v.end),
   selectSemester: z.object({id}),
   saveCourse: z.object({id:id.optional(),code:z.string().min(1).max(30),name:z.string().min(1).max(100),color:z.string().regex(/^#[0-9a-fA-F]{6}$/),difficulty:confidence,confidence,targetGrade:percent,currentGrade:percent.optional(),details:detailsSchema.optional()}),
-  saveAssessment: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),dueDate:date,start:z.iso.datetime({offset:true}).optional(),end:z.iso.datetime({offset:true}).optional(),weightPercent:percent,estimatedStudyMinutes:minutes.nullable().optional()}).refine(v=>(!v.start&&!v.end)||(Boolean(v.start&&v.end)&&Date.parse(v.end!)>Date.parse(v.start!)),'Assessment end must follow start.'),
+  saveAssessment: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),dueDate:date,start:z.iso.datetime({offset:true}).optional(),end:z.iso.datetime({offset:true}).optional(),weightPercent:percent,estimatedStudyMinutes:minutes.nullable().optional(),deadlineStatus:z.enum(['stated','tentative']).optional()}).refine(v=>(!v.start&&!v.end)||(Boolean(v.start&&v.end)&&Date.parse(v.end!)>Date.parse(v.start!)),'Assessment end must follow start.'),
   saveDocument: z.object({id:id.optional(),courseId:id,title:z.string().min(1).max(150),filename:z.string().min(1).max(200).optional(),base64:z.string().max(14000000).regex(/^[A-Za-z0-9+/=\r\n]+$/).optional()}).refine(v=>!v.base64||!!v.filename),
   removeDocument: z.object({id}),
   getStudentContext: z.object({}), getAcademicProgress: z.object({}),
@@ -63,8 +63,8 @@ export const schemas: Record<ServiceName, z.ZodType> = {
     z.object({kind:z.literal('goalDays'),goalId:id,days:weekdays})
   ])).max(10).optional() }),
   previewCommitmentChange: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('add'), ...eventFields, recurrence:z.object({until:date,intervalWeeks:z.number().int().min(1).max(16).optional()}).strict().optional(),timeOff: z.boolean().optional(), workAhead: z.object({ sessionId: id, start: z.iso.datetime({offset:true}) }).strict().optional() }).strict(),
-    z.object({ kind: z.literal('edit'), id, ...eventFields }).strict(),
+    z.object({ kind: z.literal('add'), ...eventFields, applyIfUnchanged:z.boolean().optional(), recurrence:z.object({until:date,intervalWeeks:z.number().int().min(1).max(16).optional()}).strict().optional(),timeOff: z.boolean().optional(), workAhead: z.object({ sessionId: id, start: z.iso.datetime({offset:true}) }).strict().optional() }).strict(),
+    z.object({ kind: z.literal('edit'), id, ...eventFields, applyIfUnchanged:z.boolean().optional() }).strict(),
     z.object({ kind: z.literal('remove'), id }).strict()
   ]).refine(v => v.kind === 'remove' || Date.parse(v.end) > Date.parse(v.start), 'End must be later than start.'),
   discardScheduleProposal: z.object({proposalId:id}).strict(),

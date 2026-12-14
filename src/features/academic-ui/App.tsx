@@ -105,7 +105,7 @@ export default function App() {
       if (client.getQueryState(['context'])?.status === 'error') {
         setMessage({ tone: 'error', text: 'Saved. Refresh the workspace to see the update.' });
       } else {
-        setMessage({ tone: 'success', text: success });
+        setMessage({ tone: 'success', text: typeof success==='function'?success():success });
       }
     } catch (failure) {
       const text = failure instanceof Error ? failure.message : 'Could not save. Check your entries and try again.';

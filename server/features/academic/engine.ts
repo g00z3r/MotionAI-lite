@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { ScheduleIntent, StudentContext, StudyPurpose, StudySession } from '../../../shared/types';
 import { instant, localParts } from '../../../shared/calendarTime';
-import { calendarDay as addDays, calendarWeekday } from '../../../shared/academicCalendar';
+import { academicDeadlines, calendarDay as addDays, calendarWeekday } from '../../../shared/academicCalendar';
 import { studyBoundary, studyCapacity as capacity, subtract, CLASS_BUFFER } from '../../../shared/studyCapacity';
-import { defaultStudyWorkload, studyPurpose } from '../../../shared/studyWorkload';
+import { defaultStudyWorkload, provisionalStudy, studyPurpose } from '../../../shared/studyWorkload';
 import { ServiceError } from '../../core/errors';
 import { daysBetween, earlierDate, laterDate, studyDemand, type StudyTask } from './studyDemand';
 
@@ -24,6 +24,7 @@ type Timed = Extract<StudySession,{mode:'timed'}>;
 type Workload = typeof defaultStudyWorkload;
 type Day = {
   date: string; weekday: number; midnight: number; cutoff: number; preferred: number;
+  workShift: boolean; provisional: boolean;
   capacity: ReturnType<typeof capacity>; fixed: Slot[]; slots: Slot[];
   limit: number; used: number; flexible: number; timed: {start: number; end: number; durationMinutes:number; courseId:string}[];
   sessions: StudySession[]; existing: StudySession[]; freeByBreak: Map<string,Slot[]>;
@@ -38,6 +39,7 @@ const breakAfter = (duration: number, rule: Workload) =>
   Math.max(rule.minimumBreak, duration <= 25 ? 5 : duration <= 60 ? 10 : 20) * MINUTE;
 
 export function validateSchedule(state: StudentContext, sessions: StudySession[], dates: Set<string>) {
+  const deadlines=new Map(academicDeadlines(state).map(a=>[a.id,a]));
   if (new Set(sessions.map(s => s.id)).size !== sessions.length) {
     throw new ServiceError('INVALID_INPUT', 'Duplicate session ID.');
   }
@@ -56,8 +58,8 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
         throw new ServiceError('INVALID_INPUT', 'Invalid study allocation.');
       }
       if (s.assessmentId) {
-        const a = state.assessments.find(a => a.id === s.assessmentId && a.courseId === s.courseId);
-        if (!a || atDeadline(s,a)) throw new ServiceError('INVALID_INPUT','Study allocation exceeds its assessment deadline.');
+        const a = deadlines.get(s.assessmentId);
+        if (!a || a.courseId!==s.courseId || atDeadline(s,a)) throw new ServiceError('INVALID_INPUT','Study allocation exceeds its assessment deadline.');
       }
       if (s.mode === 'flexible') { flexible += s.durationMinutes; continue; }
       const start = Date.parse(s.start), end = Date.parse(s.end);
@@ -84,7 +86,8 @@ function makeDay(state: StudentContext, date: string, rule: Workload, existing: 
   const busy = (dayEnd - midnight)/MINUTE - total(fixed.reduce((free,s) => subtract(free,s.start,s.end), [{start:midnight,end:dayEnd}]));
   const limit = Math.max(0, rule.dailyMinutes - 15 * Math.ceil(Math.max(0,busy-180)/60));
   const day: Day = { date, weekday, midnight, cutoff, preferred, capacity: available, fixed, slots: available.slots,
-    used: 0, flexible: 0, timed: [], sessions: [], existing, limit, freeByBreak:new Map() };
+    used: 0, flexible: 0, timed: [], sessions: [], existing, limit, freeByBreak:new Map(),
+    provisional:provisionalStudy(state.profile,date),workShift:state.commitments.some(c=>c.category==='work'&&Date.parse(c.start)<dayEnd&&Date.parse(c.end)>midnight) };
   for (const session of kept) {
     const spent = actual.get(session.id) ?? session.durationMinutes;
     if (session.status !== 'missed') reserve(day,session,spent);
@@ -105,7 +108,7 @@ function reserve(day: Day, session: StudySession, spent = session.durationMinute
 
 function reserveMove(state: StudentContext, day: Day | undefined, session: Timed, allowed: boolean) {
   const start = Date.parse(session.start), end = Date.parse(session.end);
-  const assessment = state.assessments.find(a => a.id === session.assessmentId && a.courseId === session.courseId);
+  const assessment = academicDeadlines(state).find(a => a.id === session.assessmentId && a.courseId === session.courseId);
   if (!day || !allowed || end > day.cutoff || !fits(day.slots,start,end) ||
       (assessment && atDeadline(session,assessment)) ||
       total(subtract(day.slots,start,end)) < day.flexible) {
@@ -143,8 +146,12 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
     const nearDays = encounters.filter(date => Math.abs(daysBetween(date,day.date)) === 1).length;
     const deadline = task.assessment?.dueDate === day.date && task.assessment.start ? Date.parse(task.assessment.start) : Infinity;
     const classEnds = day.capacity.classes.filter(c => c.courseId === task.courseId).map(c => c.end);
-    const dayScore = task.score - task.placed/55 - 12*day.used/Math.max(1,day.limit) - (sameTask ? 12 : sameCourse ? 5 : 0)
+    const weekend = day.weekday >= 6;
+    const dayScore = task.score - task.placed/55 - 8*day.used/Math.max(1,day.limit) - (sameTask ? 12 : sameCourse ? 5 : 0)
       - Math.min(3,nearDays) - (sameCourse === 0 && day.sessions.length > 1 ? 1.5 : 0)
+      + (weekend ? (rule.preferWeekends ? 6 : task.assessment ? -9 : -17) - (day.workShift ? 5 : 0) : 0)
+      - (day.provisional ? 3 : 0)
+      + (day.sessions.length && !sameTask ? 2 : 0)
       + (task.assessment ? Math.max(0,2-.4*daysBetween(task.start,day.date)) : 0);
     const consider = (duration: number, purpose: StudyPurpose, start?: number, existing?: StudySession) => {
       const clock = start === undefined ? 0 : Math.round((start-day.midnight)/MINUTE/15);
@@ -155,10 +162,10 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
       const afterLecture = purpose === 'lecture-review';
       const preference = start === undefined ? -1 : -Math.min(3, Math.max(0, Math.abs(start-day.preferred)/MINUTE-75)/85);
       const exact = existing?.mode === 'flexible' || (existing?.mode === 'timed' && Date.parse(existing.start) === start);
-      const continuity = exact ? 10 : existing?.mode === 'timed'
+      const continuity = exact ? 22 : existing?.mode === 'timed'
         ? 3 - Math.min(3,Math.abs(Date.parse(existing.start)-(start ?? 0))/(20*MINUTE)) : 0;
       const score = dayScore + continuity + (gap ? 2.0 : 0) + (afterLecture ? 3.5 : 0) + preference +
-        Math.min(3,duration/15) - (switching ? 1.5 : 0) - Math.min(2.5, (seenStarts.get(clock)||0)*1.25);
+        (task.assessment ? duration/12 : Math.min(3,duration/12)) - (switching ? 1.5 : 0) - Math.min(2.5, (seenStarts.get(clock)||0)*.75);
       if (!best || score > best.score) best = {day,duration,purpose,start,existing,score};
     };
 
@@ -212,7 +219,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
   return best;
 }
 
-export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: ScheduleIntent = {}) {
+export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: ScheduleIntent = {}, repairDates?: ReadonlySet<string>) {
   const start = laterDate(laterDate(requestedStart,state.today),state.profile.semesterStart);
   const end = earlierDate(requestedEnd,state.profile.semesterEnd);
   const empty = { sessions: state.sessions, unscheduledMinutes: 0, studyShortfalls: [], studyLimitException: false };
@@ -265,6 +272,60 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   }
   for (const day of days.values()) day.existing = day.existing.filter(s=>!pinnedIds.has(s.id)).sort((a,b)=>a.id.localeCompare(b.id));
 
+  if (repairDates) {
+    const retained = [...kept,...pinned];
+    const displaced: StudySession[] = [];
+    const byId = new Map(academicDeadlines(state).map(a=>[a.id,a]));
+    for (const session of editable.filter(s=>!pinnedIds.has(s.id)).sort((a,b)=>a.date.localeCompare(b.date) ||
+      Number(a.mode==='flexible')-Number(b.mode==='flexible'))) {
+      const day = days.get(session.date);
+      const assessment = session.assessmentId ? byId.get(session.assessmentId) : undefined;
+      const starts = session.mode==='timed' ? Date.parse(session.start) : 0;
+      const ends = session.mode==='timed' ? Date.parse(session.end) : 0;
+      const valid = day && allowed(session.courseId,session.date) && (!assessment || !atDeadline(session,assessment)) &&
+        (session.mode==='flexible' ? total(day.slots)>=day.flexible+session.durationMinutes :
+          ends<=day.cutoff && fits(day.slots,starts,ends) && total(subtract(day.slots,starts,ends))>=day.flexible);
+      if (!valid && repairDates.has(session.date)) { displaced.push(session); continue; }
+      if (day) reserve(day,session);
+      retained.push(session);
+    }
+    const shortfalls = new Map<string,number>();
+    for (const session of displaced.sort((a,b)=>Number(!!b.assessmentId)-Number(!!a.assessmentId))) {
+      const assessment = session.assessmentId ? byId.get(session.assessmentId) : undefined;
+      const from = laterDate(start,week(session.date));
+      const to = earlierDate(addDays(week(session.date),6),assessment?.dueDate ?? end);
+      const task: StudyTask = {courseId:session.courseId,assessment,purpose:session.purpose==='lecture-review'?'active-recall':session.purpose,start:from,end:to,
+        remaining:session.durationMinutes,placed:0,score:0};
+      const monday=week(session.date), sunday=addDays(monday,6);
+      const used = [...days.values()].filter(d=>d.date>=monday&&d.date<=sunday).reduce((n,d)=>n+d.used,0) +
+        retained.filter(s=>s.date>=monday&&s.date<=sunday&&!days.has(s.date)&&s.status!=='missed'&&(s.status==='completed'||s.date>=state.today))
+          .reduce((n,s)=>n+(actual.get(s.id)??s.durationMinutes),0);
+      const eligible = [...days.values()].filter(day=>day.date>=from&&day.date<=to&&allowed(task.courseId,day.date))
+        .map(day=>({...day,existing:[],freeByBreak:new Map<string,Slot[]>()}));
+      const place = bestPlacement(task,eligible,rule.weeklyMinutes-used,session.durationMinutes,session.durationMinutes,
+        rule,[],new Map(),false);
+      if (place?.start !== undefined) {
+        const moved: Timed = {...session,mode:'timed',date:place.day.date,start:new Date(place.start).toISOString(),
+          end:new Date(place.start+place.duration*MINUTE).toISOString()};
+        reserve(days.get(moved.date)!,moved);
+        retained.push(moved);
+      } else if (assessment) shortfalls.set(assessment.id,(shortfalls.get(assessment.id)??0)+session.durationMinutes);
+    }
+    const studyShortfalls = [...shortfalls].map(([assessmentId,minutes])=>({assessmentId,minutes}));
+    const studyLimitException = pinned.some(session=>{
+      const day = days.get(session.date)!;
+      const start = Date.parse(session.start), end = Date.parse(session.end);
+      const others = day.timed.filter(s=>s.start!==start||s.end!==end);
+      const monday=week(session.date), sunday=addDays(monday,6);
+      const weekly = retained.filter(s=>s.date>=monday&&s.date<=sunday&&s.status!=='missed'&&(s.status==='completed'||s.date>=state.today))
+        .reduce((n,s)=>n+(actual.get(s.id)??s.durationMinutes),0);
+      const budget = Math.floor(rule.weeklyMinutes*(daysBetween(laterDate(monday,state.profile.semesterStart),earlierDate(sunday,state.profile.semesterEnd))+1)/7);
+      return day.used>day.limit||weekly>budget||day.fixed.some(s=>(s.end<=start&&start-s.end<5*MINUTE)||(s.start>=end&&s.start-end<breakAfter(session.durationMinutes,rule)))||
+        others.some(s=>(s.end<=start&&start-s.end<breakAfter(s.durationMinutes,rule))||(s.start>=end&&s.start-end<breakAfter(session.durationMinutes,rule)));
+    });
+    return {sessions:retained,studyShortfalls,unscheduledMinutes:studyShortfalls.reduce((n,row)=>n+row.minutes,0),studyLimitException};
+  }
+
   const demand = studyDemand(state,start,end,[...kept,...pinned],minimum);
   const plausibleDays = new Set([...days.values()].filter(d=>d.limit-d.used>=minimum &&
     d.slots.some(s=>Math.min(s.end,d.cutoff)-s.start>=minimum*MINUTE)).map(d=>d.date));
@@ -277,7 +338,6 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     if (!dates.includes(s.date)) lastEncounters.set(s.courseId,[...dates,s.date]);
   }
   const reading = new Set((state.academicActivities || []).filter(a=>a.kind==='reading' && !a.optional).map(a=>a.courseId));
-  let unplacedReview = 0;
   let studyLimitException = pinned.some(moved=>{
     const day=days.get(moved.date)!;
     const start=Date.parse(moved.start), finish=Date.parse(moved.end);
@@ -346,7 +406,6 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       task.placed += duration;
     }
     demand.recordWeek(tasks);
-    unplacedReview += tasks.filter(t=>!t.assessment && t.remaining >= minimum).reduce((n,t)=>n+t.remaining,0);
   }
 
   // When equivalent work needs a nearby new slot, retain its identity.
@@ -362,6 +421,6 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   const studyShortfalls = demand.shortfalls();
   return {
     sessions: [...kept,...sessions], studyShortfalls, studyLimitException,
-    unscheduledMinutes: unplacedReview + studyShortfalls.reduce((n,s)=>n+s.minutes,0)
+    unscheduledMinutes: studyShortfalls.reduce((n,s)=>n+s.minutes,0)
   };
 }

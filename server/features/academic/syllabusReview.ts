@@ -3,16 +3,20 @@ import { mkdir,writeFile,unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { ApplicationServices } from '../../../shared/services';
 import type { AcademicActivity, Assessment, ConfirmSyllabusInput, StudentContext } from '../../../shared/types';
-import { academicTitleKey as key, isDatedAssessment, reviewIssues } from '../../../shared/syllabusReview';
+import { academicTitleKey as key, isDatedAssessment, reviewedSemesterBounds, reviewIssues } from '../../../shared/syllabusReview';
 import { localParts } from '../../../shared/calendarTime';
-import { activityAt, deliveryLabel } from '../../../shared/academicCalendar';
+import { academicDeadlines, deliveryLabel, seriesAt } from '../../../shared/academicCalendar';
 import type { Store } from '../../core/store';
 import { ServiceError, requireRecord } from '../../core/errors';
 import { confirmSyllabusSchema } from './academicSchema';
 import { syllabusBytes } from './documentLayout';
 import { syllabusKey } from './syllabus';
-import { validateActivity, validateClassConflicts } from './activities';
-import { previewAfterEdit } from './services';
+import { protectedMeetings, validateActivity, validateClassConflicts } from './activities';
+import { changedBlockDates, previewAfterEdit } from './services';
+import { defaultCourseStudyMinutes } from '../../../shared/studyWorkload';
+
+const protectedBlocks=(state:StudentContext)=>[...protectedMeetings(state),
+ ...academicDeadlines(state).flatMap(a=>a.start&&a.end?[{id:a.id,start:a.start,end:a.end}]:[])];
 
 function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,size:number){
  const receipt=state.syllabusImports?.find(r=>r.key===input.importKey);
@@ -23,6 +27,15 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  if(input.semesterId!==state.semester.id)throw new ServiceError('SEMESTER_CHANGED','This review belongs to another semester.');
  if(input.sourceRevision!==state.revision)throw new ServiceError('STALE_REVIEW','The planner changed since extraction. Refresh the review and inspect differences before confirming.');
  const draft=input.draft;
+ const protectedBefore=protectedBlocks(state);
+ if(input.extendSemester){
+  const required=reviewedSemesterBounds(draft,state.semester);
+  if(!required||input.extendSemester.start!==required.start||input.extendSemester.end!==required.end)
+   throw new ServiceError('INVALID_DATE','Review the semester dates again before extending the term.');
+  Object.assign(state.semester,required);
+  state.profile.semesterStart=required.start;
+  state.profile.semesterEnd=required.end;
+ }
  if(!draft.courseName||!draft.courseCode)throw new ServiceError('INVALID_INPUT','Enter the reviewed course name and code.');
  const issue=reviewIssues(draft,state).find(issue=>issue.blocking);
  if(issue)throw new ServiceError('INVALID_INPUT',issue.message);
@@ -81,14 +94,16 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
    if(priorFact?.aggregate&&(priorFact.completions?.length||state.assessments.some(row=>row.groupId===priorFact.id)||state.academicActivities?.some(row=>row.groupId===priorFact.id||row.parentTitle===priorFact.title)))throw new ServiceError('HISTORY_PROTECTED',row.title+': keep this group and its components, or reorganize them in Courses first.');
    if(old&&updatedAssessments.has(old.id))throw new ServiceError('CONFLICT','More than one reviewed row updates the same assessment.');
    if(old)updatedAssessments.add(old.id);
-   const change=old&&(old.dueDate!==row.dueDate||old.weightPercent!==row.weightPercent||row.start&&row.start!==old.start||row.end&&row.end!==old.end);
+   const status=row.deadlineStatus==='tentative'?'tentative':row.deadlineStatus==='stated'?'stated':undefined;
+   const change=old&&(old.dueDate!==row.dueDate||old.weightPercent!==row.weightPercent||row.start&&row.start!==old.start||row.end&&row.end!==old.end||
+     status&&(status==='tentative')!==(old.deadlineStatus==='tentative'));
    if(change&&!row.replace)throw new ServiceError('CONFLICT',`${row.title}: existing ${old.dueDate}, ${old.weightPercent}%; proposed ${row.dueDate}, ${row.weightPercent}%. Explicitly approve this replacement.`);
    if(change&&(old.dueDate<state.today||old.gradePercent!==null||state.sessions.some(s=>s.assessmentId===old.id&&(s.status!=='planned'||s.date<state.today))))throw new ServiceError('HISTORY_PROTECTED',`${row.title} has historical work. Preserve it and make a targeted reviewed edit instead.`);
-   if(old){Object.assign(old,{title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,groupId:groupId??old.groupId,evidence:row.evidence??old.evidence,submission:row.submission??old.submission});if(row.start&&row.end)Object.assign(old,{start:row.start,end:row.end});else if(old.start&&old.dueDate!==localParts(Date.parse(old.start),state.profile.timezone).date){delete old.start;delete old.end;}}
-   else{const a:Assessment={id:priorFact?.id||randomUUID(),courseId:course.id,title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,gradePercent:null,groupId,evidence:row.evidence,submission:row.submission,...(row.start&&row.end?{start:row.start,end:row.end}:{})};state.assessments.push(a);assessmentCount++;}
+   if(old){Object.assign(old,{title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,groupId:groupId??old.groupId,evidence:row.evidence??old.evidence,submission:row.submission??old.submission,...(status?{deadlineStatus:status}:{})});if(row.start&&row.end)Object.assign(old,{start:row.start,end:row.end});else if(old.start&&old.dueDate!==localParts(Date.parse(old.start),state.profile.timezone).date){delete old.start;delete old.end;}}
+   else{const a:Assessment={id:priorFact?.id||randomUUID(),courseId:course.id,title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,gradePercent:null,groupId,evidence:row.evidence,submission:row.submission,...(status?{deadlineStatus:status}:{}),...(row.start&&row.end?{start:row.start,end:row.end}:{})};state.assessments.push(a);assessmentCount++;}
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==priorFact?.id);
   }else{
-   const fact:AcademicActivity={id:row.aggregate?groupIds.get(key(row.title))!:randomUUID(),courseId:course.id,kind:'assessment',title:row.title,optional:true,optionalAssessment:row.optional,confirmed:false,informational:row.informational,parentTitle:row.parentTitle,groupId,flexible:row.flexible,deadlineStatus:row.dueDate?'stated':row.deadlineStatus,dueDate:row.dueDate,start:row.start,end:row.end,weightPercent:row.weightPercent,aggregate:row.aggregate,evidence:row.evidence,quality:row.quality,submission:row.submission};
+   const fact:AcademicActivity={id:row.aggregate?groupIds.get(key(row.title))!:randomUUID(),courseId:course.id,kind:'assessment',title:row.title,optional:true,optionalAssessment:row.optional,confirmed:false,informational:row.informational,parentTitle:row.parentTitle,groupId,flexible:row.flexible,deadlineStatus:row.deadlineStatus??(row.dueDate?'stated':undefined),dueDate:row.dueDate,start:row.start,end:row.end,weightPercent:row.weightPercent,aggregate:row.aggregate,evidence:row.evidence,quality:row.quality,submission:row.submission};
    const previous=priorFact;
    if(previous){if((previous.dueDate!==fact.dueDate||fact.start!==undefined&&(previous.start!==fact.start||previous.end!==fact.end)||previous.weightPercent!==fact.weightPercent||!!previous.aggregate!==!!fact.aggregate||!!previous.informational!==!!fact.informational||row.flexible&&JSON.stringify(previous.flexible)!==JSON.stringify(row.flexible))&&!row.replace)throw new ServiceError('CONFLICT',`${row.title}: explicitly approve updating this incomplete grading fact.`);Object.assign(previous,{...fact,id:previous.id,groupId:groupId??previous.groupId,start:fact.start??(fact.dueDate===previous.dueDate?previous.start:undefined),end:fact.end??(fact.dueDate===previous.dueDate?previous.end:undefined),flexible:fact.flexible??previous.flexible});}
    else{(state.academicActivities||=[]).push(fact);activityCount++;}
@@ -103,11 +118,12 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
    if(updatedActivities.has(previous.id)||previous.kind!==row.kind)throw new ServiceError('CONFLICT','Activities must update a single existing record of the same kind.');
    updatedActivities.add(previous.id);
    if(activity.contactId)previous.contactId=activity.contactId;
-   const current=activityAt(previous,state.today);
+   const current=seriesAt(previous,state.today);
+   if(current.confirmed&&!current.optional&&!activity.confirmed&&!activity.optional)continue;
    if(JSON.stringify(current.schedule)!==JSON.stringify(activity.schedule)||current.location!==activity.location||current.confirmed!==activity.confirmed||current.optional!==activity.optional){
     if(!replace)throw new ServiceError('CONFLICT',`${activity.title}: schedule or location differs. Review and explicitly approve the change.`);
     previous.changes=[...(previous.changes||[]),{from:state.today,patch:{title:activity.title,optional:activity.optional,confirmed:activity.confirmed,section:activity.section,person:activity.person,appointmentOnly:activity.appointmentOnly,...(activity.schedule?{schedule:activity.schedule}:{}),...(activity.location?{location:activity.location}:{})}}];
-    validateActivity(state,activityAt(previous,state.today));
+    validateActivity(state,seriesAt(previous,state.today));
    }
   }else{(state.academicActivities||=[]).push(activity);activityCount++;}
  }
@@ -118,7 +134,8 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  validateClassConflicts(state);
  const document={id:randomUUID(),courseId:course.id,title:input.filename.replace(/\.(?:pdf|docx|txt)$/i,''),filename:input.filename,size,uploadedAt:new Date().toISOString(),blob,knowledge:draft.knowledge?.filter(f=>f.include!==false)};state.documents.push(document);
  (state.syllabusImports||=[]).push({key:input.importKey,courseId:course.id,documentId:document.id});
- previewAfterEdit(state,'Reviewed syllabus saved: reconcile course priorities and confirmed academic activities');
+ previewAfterEdit(state,'Reviewed syllabus saved: fit study around confirmed classes',
+  {repairDates:changedBlockDates(state,protectedBefore,protectedBlocks(state))});
  return {courseId:course.id,documentId:document.id,assessments:assessmentCount,activities:activityCount,reused:false};
 }
 export function syllabusServices(store:Store):Pick<ApplicationServices,'confirmSyllabus'>{return {
@@ -133,4 +150,3 @@ export function syllabusServices(store:Store):Pick<ApplicationServices,'confirmS
   catch(error){await unlink(resolve(store.uploadDirectory,blob)).catch(()=>{});throw error;}
  }
 };}
-import { defaultCourseStudyMinutes } from '../../../shared/studyWorkload';

@@ -1,6 +1,7 @@
 import { localParts } from '../../../shared/calendarTime';
 import type { ScheduleChangeProposal, StudentContext, StudySession } from '../../../shared/types';
 import { dateInput, monthDay } from './workspaceDates';
+import { importantShortfalls } from '../../../shared/studyWorkload';
 
 export function localTime(value: string, timezone: string) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -10,6 +11,8 @@ function reasonLabel(reason: string) {
   if (reason.startsWith('Evening check-in:')) return 'Your check-in changed the study time remaining.';
   if (reason.startsWith('Study reported:')) return 'Your study report changed the time remaining.';
   if (reason.startsWith('Academic recurrence changed:')) return 'Your class timetable changed.';
+  if (reason.startsWith('Academic activity saved:')) return 'You updated a class or course activity.';
+  if (reason.startsWith('Reviewed syllabus saved:')) return 'Your syllabus added dates to the calendar.';
   if (reason.startsWith('Academic goal updated:')) return 'You updated a study target.';
   if (/^(?:Generate semester plan|Initial semester plan)/i.test(reason)) return 'Study plan for this semester.';
   return reason;
@@ -39,8 +42,22 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
   const lastDay = change && change.kind !== 'remove' ? localParts(Date.parse(change.end) - 1, zone).date : undefined;
   const added = proposal.changes.filter(item => !item.before).length;
   const removed = proposal.changes.filter(item => !item.after).length;
-  const moved = proposal.changes.length - added - removed;
-  const counts = [moved && moved + ' rescheduled', added && added + ' added', removed && removed + ' removed'].filter(Boolean);
+  let moved=0, shortened=0, lengthened=0, updated=0;
+  for(const {before,after} of proposal.changes){
+    if(!before||!after)continue;
+    if(before.date!==after.date||before.mode!==after.mode||
+      before.mode==='timed'&&after.mode==='timed'&&Date.parse(before.start)!==Date.parse(after.start))moved++;
+    else if(before.durationMinutes>after.durationMinutes)shortened++;
+    else if(before.durationMinutes<after.durationMinutes)lengthened++;
+    else updated++;
+  }
+  const quantity=(n:number)=>`${n} study ${n===1?'session':'sessions'}`;
+  const counts = [moved?`${quantity(moved)} ${moved===1?'moves':'move'}.`:'', added?`${quantity(added)} ${added===1?'is':'are'} added.`:'',
+    removed?`${quantity(removed)} ${removed===1?'comes':'come'} off your calendar.`:'',
+    shortened?`${quantity(shortened)} ${shortened===1?'gets':'get'} shorter.`:'',lengthened?`${quantity(lengthened)} ${lengthened===1?'gets':'get'} longer.`:'',
+    updated?`${quantity(updated)} ${updated===1?'is':'are'} updated.`:''].filter(Boolean);
+  const dates=[...new Set(proposal.changes.flatMap(item=>[item.before?.date,item.after?.date]).filter((date):date is string=>!!date))].sort();
+  const shortfalls=importantShortfalls(s,proposal.studyShortfalls??[],s.today);
   return <section className="proposal-review" aria-label="Schedule preview">
     {!approve && proposal.status === 'pending' && <h3>What-if preview</h3>}
     {!change && <p>{reasonLabel(proposal.reason)}</p>}
@@ -58,19 +75,18 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
       <p>{describe(explicitMove.before)} → {describe(explicitMove.after)}</p>
     </div>}
     <div className="change-summary">
-      <p><strong>{counts.length ? counts.join(' · ') : 'No study sessions change'}</strong></p>
+      <p><strong>{counts.length ? counts.join(' ') : 'Your study schedule is unaffected.'}</strong></p>
+      {dates.length>0&&dates.length<=3&&<p>{dates.map(monthDay).join(', ')}</p>}
+      {dates.length>3&&<p>{dates.length} days affected from {monthDay(dates[0])} through {monthDay(dates.at(-1)!)}.</p>}
+      {!!proposal.releaseAssessments?.length&&(removed>0||shortened>0)&&<p>Your study report frees time on these days.</p>}
       {proposal.studyLimitException && <p>Your requested move makes a one-time exception to a study limit or break.</p>}
-      {proposal.unscheduledMinutes > 0 && <p>{proposal.unscheduledMinutes} min of study do not fit in the current plan.</p>}
-      {!!proposal.studyShortfalls?.length && <details className="workspace-disclosure"><summary>Assessments that may need more time</summary>
-        <ul>{proposal.studyShortfalls.map(item=>{
-          const assessment = s.assessments.find(a=>a.id===item.assessmentId);
-          return assessment && <li key={item.assessmentId}>{assessment.title} · {item.minutes} min · due {monthDay(assessment.dueDate)}</li>;
-        })}</ul>
+      {!!shortfalls.length && <details className="workspace-disclosure"><summary>{shortfalls[0].assessment.title} may need more preparation time</summary>
+        <ul>{shortfalls.slice(0,5).map(({assessment,minutes})=><li key={assessment.id}>{assessment.title} · about {Math.round(minutes/15)*15} min still to fit · due {monthDay(assessment.dueDate)}</li>)}</ul>
         <p>Review the work that matters most, or ask your instructor what to prioritize.</p>
       </details>}
     </div>
     {proposal.changes.length > 0 && <details className="workspace-disclosure">
-      <summary>See all {proposal.changes.length} study changes</summary>
+      <summary>See session details</summary>
       <div className="proposal-table" role="region" aria-label="Study changes" tabIndex={0}><table>
         <thead><tr><th>Session</th><th>Before</th><th>After</th></tr></thead>
         <tbody>{proposal.changes.map(item => {

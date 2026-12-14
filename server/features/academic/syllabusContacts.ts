@@ -9,6 +9,19 @@ const policyRow = (row: PdfRow) => institutionalPolicy.test(row.heading ?? '') |
 const namePattern = /^(?:(?:dr|prof)\.?\s+)?[\p{L}][\p{L}.'’–-]*(?:\s+[\p{L}][\p{L}.'’–-]*){1,5}$/iu;
 const headingWords = /\b(?:specific|course|information|office|hours|contact|instructors?|assistants?|professor|schedule|policies|email|department|university)\b/i;
 const namesMatch = (left: string, right: string) => left.replace(/^(?:dr|prof)\.?\s+/i, '').toLowerCase() === right.replace(/^(?:dr|prof)\.?\s+/i, '').toLowerCase();
+const contactRole = (heading?:string) => {
+  const label = heading && roleLabel.exec(heading)?.[1];
+  return label ? /assistant|^ta/i.test(label) ? 'ta' as const : 'instructor' as const : undefined;
+};
+const identifier=(value:string)=>value.normalize('NFKD').toLowerCase().replace(/[^a-z]/g,'');
+function emailNameScore(name:string,email:string) {
+  const parts=name.replace(/^(?:dr|prof)\.?\s+/i,'').split(/\s+/).map(identifier).filter(Boolean);
+  const surname=parts.at(-1), first=parts[0];
+  if(!surname||!first||parts.length<2)return 0;
+  const user=identifier(email.split('@')[0]);
+  if([first+surname,first[0]+surname,surname+first,surname+first[0],parts.join('')].includes(user))return 3;
+  return surname.length>=3&&user===surname?2:0;
+}
 export const personName = (value: string | undefined) => {
   const name = value?.replace(/\s+/g, ' ').trim();
   return name && namePattern.test(name) && !headingWords.test(name) ? name.slice(0,150) : undefined;
@@ -36,9 +49,9 @@ export function courseContacts(rows: PdfRow[], activities: DraftActivity[]) {
   };
   for (const [i,row] of rows.entries()) {
     const label = roleLabel.exec(row.text);
-    if (!label || policyRow(row)) continue;
-    const role = /assistant|^ta/i.test(label[1]) ? 'ta' : 'instructor';
-    const rest = row.text.slice(label[0].length);
+    const role = contactRole(row.text) ?? contactRole(row.heading);
+    if (!role || policyRow(row)) continue;
+    const rest = label ? row.text.slice(label[0].length) : row.text.replace(/^\s*name\s*:\s*/i,'');
     const next = rows[i+1];
     const name = personName(rest.split(/[,|;]|\b(?:e-?mail|office(?: location)?)\s*:|[\w.%+-]+@/i)[0]) ||
       (!rest.trim() && next?.page===row.page && next.column===row.column && next.heading===row.heading &&
@@ -59,9 +72,12 @@ export function courseContacts(rows: PdfRow[], activities: DraftActivity[]) {
     const combined = evidence.map(r => r.text).join('\n');
     const emails = [...new Set(combined.match(emailPattern) ?? [])];
     const email = emails.length===1 ? emails[0] : undefined;
-    if(email) usedEmails.add(email.toLowerCase());
+    const hasOtherPerson = rows.some(candidate=>candidate!==nameRow&&candidate.page===nameRow.page&&candidate.heading===nameRow.heading&&
+      Math.abs(candidate.box.y-nameRow.box.y)<75&&!!personName(candidate.text)&&!namesMatch(name,personName(candidate.text)!));
+    const bound = email && (!hasOtherPerson || emailNameScore(name,email)>=2 || nameRow.text.includes(email)) ? email : undefined;
+    if(bound) usedEmails.add(bound.toLowerCase());
     const office = combined.match(/\boffice(?: location)?\s*:\s*([^\n;|,]+)/i)?.[1]?.trim().slice(0,200)||following.find(candidate=>/\([A-Z]{2,8}\)\s+[A-Z]?\d/.test(candidate.text))?.text.slice(0,200);
-    merge({ name, role, email, office, evidence:evidence.map(rowEvidence) });
+    merge({ name, role, email:bound, office, evidence:evidence.map(rowEvidence) });
   }
   for (const activity of activities.filter(a => a.kind==='officeHours')) {
     const name = personName(activity.person);
@@ -71,7 +87,18 @@ export function courseContacts(rows: PdfRow[], activities: DraftActivity[]) {
   }
   for (const row of rows.filter(row => !policyRow(row))) for (const email of row.text.match(emailPattern) ?? []) {
     if (usedEmails.has(email.toLowerCase()) || people.length >= 30) continue;
-    merge({email,evidence:[rowEvidence(row)]});
+    const role=contactRole(row.text)??contactRole(row.heading);
+    const candidates=people.flatMap(person=>{
+      if(!person.name||person.email||role&&person.role&&person.role!==role)return [];
+      const nameScore=emailNameScore(person.name,email);
+      const sameSection=!!row.heading&&person.evidence?.some(source=>source.heading===row.heading);
+      const score=nameScore+(role&&person.role===role?1:0)+(sameSection?1:0);
+      return nameScore>=2&&score>=3?[{person,score}]:[];
+    }).sort((a,b)=>b.score-a.score);
+    if(candidates[0]&&candidates[0].score>(candidates[1]?.score??0)){
+      const {person}=candidates[0];
+      merge({name:person.name,email,role:person.role??role,evidence:[rowEvidence(row)]});
+    }else merge({email,role,evidence:[rowEvidence(row)]});
     usedEmails.add(email.toLowerCase());
   }
   const retained = people.slice(0,30);

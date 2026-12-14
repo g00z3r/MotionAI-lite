@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentContext, StudyWorkload, SyllabusResult } from '../../../shared/types';
-import { defaultStudyWorkload } from '../../../shared/studyWorkload';
+import { defaultStudyWorkload, sameStudyPreferences } from '../../../shared/studyWorkload';
 import { services, callService } from '../../api';
 import type { Save } from './CommandCentre';
 import { SyllabusReview } from './SyllabusReview';
@@ -18,8 +18,8 @@ function WorkloadFields({workload,change}: {workload:StudyWorkload;change:(patch
  const selected=workloadProfiles.find(item=>item.minutes===workload.weeklyMinutes);
  return <>
   <fieldset>
-   <legend>Study workload</legend>
-   <label>Weekly study budget<select value={custom ? 'custom' : selected?.minutes ?? 'custom'} onChange={e=>{
+   <legend>Study capacity</legend>
+   <label>Weekly study limit<select value={custom ? 'custom' : selected?.minutes ?? 'custom'} onChange={e=>{
     setCustom(e.target.value==='custom');
     if(e.target.value!=='custom')change({weeklyMinutes:Number(e.target.value)});
    }}>
@@ -31,6 +31,7 @@ function WorkloadFields({workload,change}: {workload:StudyWorkload;change:(patch
    <p>The planner uses up to this amount of time when there’s work to do.</p>
   </fieldset>
   <details className="workspace-disclosure"><summary>Daily limits and protected time</summary>
+   <label><input type="checkbox" checked={!!workload.preferWeekends} onChange={e=>change({preferWeekends:e.target.checked})}/>Prefer studying on weekends</label>
    <div className="form-grid">
     <label>Daily study limit (minutes)<input required type="number" min={0} max={360} value={workload.dailyMinutes}
       onChange={e=>change({dailyMinutes:e.target.valueAsNumber})}/></label>
@@ -51,26 +52,43 @@ function WorkloadFields({workload,change}: {workload:StudyWorkload;change:(patch
  </>;
 }
 
-export function Profile({s,save,dirty:markDirty,isDirty=false}:EditorProps){
- const dirty=(value:boolean)=>markDirty(value,'availability-draft');
+export function Profile({s,save,dirty:markDirty}:EditorProps){
  const [profile,setProfile]=useState(s.profile);const [availability,setAvailability]=useState(s.availability);
+ const previousSaved=useRef({profile:s.profile,availability:s.availability});
  const workload=profile.studyWorkload ?? defaultStudyWorkload;
- useEffect(()=>{if(!isDirty){setProfile(s.profile);setAvailability(s.availability);}},[s.profile,s.availability,isDirty]);
- return <form id="availability-draft" className="edit-form" onChange={()=>dirty(true)} onSubmit={async e=>{e.preventDefault();try{await save(async()=>{const normalized=availability.map(window=>{
+ const changed=!sameStudyPreferences(profile,availability,s.profile,s.availability);
+ useEffect(()=>{markDirty(changed,'availability-draft');},[changed]);
+ useEffect(()=>{
+  const saved=previousSaved.current;
+  previousSaved.current={profile:s.profile,availability:s.availability};
+  if(sameStudyPreferences(profile,availability,saved.profile,saved.availability)){
+   setProfile(s.profile);
+   setAvailability(s.availability);
+  }
+ },[s.profile,s.availability]);
+ return <form id="availability-draft" className="edit-form" onSubmit={async e=>{e.preventDefault();try{await save(async()=>{const normalized=availability.map(window=>{
   const startTime=availabilityClock(window.startTime),endTime=availabilityClock(window.endTime,true);
   if(!startTime||!endTime||startTime>=endTime)throw new Error('Choose a From time earlier than the To time for each study window.');
   return {...window,startTime,endTime};
  }).sort((a,b)=>a.weekday-b.weekday||a.startTime.localeCompare(b.startTime));
  if(normalized.some((row,i)=>i>0&&normalized[i-1].weekday===row.weekday&&normalized[i-1].endTime>row.startTime))throw new Error('Study availability windows overlap. Adjust them before saving.');
- await services.saveStudyPreferences({profile:{name:profile.name,preferredSessionMinutes:profile.preferredSessionMinutes,studyPreference:profile.studyPreference,classGapStudy:profile.classGapStudy,studyWorkload:workload},availability:normalized});
- });dirty(false);}catch{}}}>
+ await services.saveStudyPreferences({profile:{name:profile.name,preferredSessionMinutes:profile.preferredSessionMinutes,studyPreference:profile.studyPreference,classGapStudy:profile.classGapStudy,studyWorkload:workload,workSchedule:profile.workSchedule},availability:normalized});
+ });markDirty(false,'availability-draft');}catch{}}}>
   <WorkloadFields workload={workload} change={patch=>setProfile({...profile,studyWorkload:{...workload,...patch}})}/>
   <details className="workspace-disclosure"><summary>Profile and study preferences</summary><div className="form-grid">
    <label>Name<input required value={profile.name} onChange={e=>setProfile({...profile,name:e.target.value})}/></label>
    <label>Preferred maximum session length (minutes)<input required type="number" min="5" max="240" value={profile.preferredSessionMinutes} onChange={e=>setProfile({...profile,preferredSessionMinutes:Number(e.target.value)})}/></label>
    <label>Preferred study period<select value={profile.studyPreference} onChange={e=>setProfile({...profile,studyPreference:e.target.value as typeof profile.studyPreference})}><option>morning</option><option>afternoon</option><option>evening</option></select></label>
   </div></details>
-  <AvailabilityEditor windows={availability} onChange={windows=>{setAvailability(windows);dirty(true);}} classGapStudy={profile.classGapStudy} onGapChange={classGapStudy=>{setProfile({...profile,classGapStudy});dirty(true);}}/>
+  <AvailabilityEditor windows={availability} onChange={setAvailability} classGapStudy={profile.classGapStudy} onGapChange={classGapStudy=>setProfile({...profile,classGapStudy})}/>
+  <details className="workspace-disclosure"><summary>Changing work schedule</summary>
+   <label><input type="checkbox" checked={!!profile.workSchedule} onChange={e=>setProfile({...profile,workSchedule:e.target.checked?{}:null})}/>My shifts change from week to week or month to month</label>
+   {profile.workSchedule&&<><p>Add confirmed shifts in Calendar. Study beyond the dates you know is tentative.</p>
+    <div className="form-grid">
+     <label>I know my shifts through<input type="date" value={profile.workSchedule.knownThrough||''} onChange={e=>setProfile({...profile,workSchedule:{...profile.workSchedule,knownThrough:e.target.value||undefined}})}/></label>
+     <label>Remind me in Today on<input type="date" value={profile.workSchedule.reminderOn||''} onChange={e=>setProfile({...profile,workSchedule:{...profile.workSchedule,reminderOn:e.target.value||undefined}})}/></label>
+    </div></>}
+  </details>
   <button>Save preferences</button>
  </form>;
 }

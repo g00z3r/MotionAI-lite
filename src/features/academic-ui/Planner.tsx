@@ -4,6 +4,7 @@ import type { EventCategory, StudentContext } from '../../../shared/types';
 import { calendarEntries, calendarTypes, type CalendarEntry, type CalendarType } from './calendarLayout';
 import { HourlyCalendar } from './HourlyCalendar';
 import { clockLabel, dayDate, longDate, monthDay, shortDate } from './workspaceDates';
+import { provisionalStudy } from '../../../shared/studyWorkload';
 
 export type EventStart = { date?: string; minute?: number; category?: EventCategory; repeat?: boolean; commitmentId?: string; endMinute?: number };
 export type CalendarDay = { date: string; entries: CalendarEntry[] };
@@ -67,6 +68,7 @@ export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, se
   const activeRange = view === 'Day' ? longDate(date) : view === 'Month'
     ? monthLabel.format(dayDate(date)) : monthDay(first) + ' – ' + monthDay(calendarDay(first, count - 1));
   const canAdd = date >= s.today && date >= s.semester.start && date <= s.semester.end;
+  const provisional = days.some(day=>provisionalStudy(s.profile,day.date)&&day.entries.some(e=>e.type==='study'&&!e.result&&e.date>=s.today));
   return <section className="calendar planner" aria-label="Calendar">
     <div className="planner-heading">
       <div><h1 tabIndex={-1}>Calendar</h1><p className="calendar-range" aria-live="polite">{activeRange}</p></div>
@@ -87,6 +89,7 @@ export function Planner({ s, date, setDate, addEvent, selectEntry, moveStudy, se
         </details>
       </div>
     </div>
+    {provisional&&<p className="quiet">Study on days with unconfirmed shifts is tentative.</p>}
     <div className="planner-toolbar">
       <div className="planner-navigation">
         <button className="secondary calendar-arrow" aria-label={'Previous ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(-1)}>←</button>
