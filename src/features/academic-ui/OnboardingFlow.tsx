@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { Availability, DraftActivity, DraftAssessment, StudentContext, SyllabusDraft, SyllabusResult } from '../../../shared/types';
+import type { Availability, DraftActivity, StudentContext, SyllabusDraft, SyllabusResult } from '../../../shared/types';
 import { isClassKind } from '../../../shared/academicCalendar';
-import { academicTitleKey, reviewIssues, reviewedSemesterBounds } from '../../../shared/syllabusReview';
+import { reviewIssues, reviewedSemesterBounds } from '../../../shared/syllabusReview';
+import { resolutionTasks } from '../../../shared/syllabusResolution';
 import { defaultStudyWorkload } from '../../../shared/studyWorkload';
 import { callService, services } from '../../api';
 import type { EditorProps } from './Editors';
 import { classWeekdays } from './RecurrenceFields';
 import { SyllabusReview } from './SyllabusReview';
-import { discardCourseSetup, loadCourseSetup, saveCourseSetup, type SavedCourseSetup, type SetupProgress } from './syllabusDraftStorage';
+import { discardCourseSetup, loadCourseSetup, loadImportQueue, readCourseSource, saveImportQueue, type SavedCourseSetup, type SetupProgress } from './syllabusDraftStorage';
 import { monthDay } from './workspaceDates';
 
 type QueueStatus = 'reading' | 'ready' | 'attention' | 'error' | 'saving' | 'saved';
@@ -15,7 +16,6 @@ type QueueStatus = 'reading' | 'ready' | 'attention' | 'error' | 'saving' | 'sav
 interface QueueItem {
   id: string;
   file: File;
-  base64?: string;
   status: QueueStatus;
   error?: string;
   preview?: SyllabusResult;
@@ -37,13 +37,6 @@ const formatClassSummary = (row: DraftActivity) =>
     ? `${row.title}: ${row.schedule.weekdays.map(d => classWeekdays[d - 1]).join('/')} ${row.schedule.startTime}–${row.schedule.endTime}`
     : `${row.title}: times not listed`;
 
-const readAsBase64 = (file: File) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-  reader.onerror = () => reject(new Error('Could not read the selected file.'));
-  reader.readAsDataURL(file);
-});
-
 function sanitizeDraftActivities(draft: SyllabusDraft): SyllabusDraft {
   return {
     ...draft,
@@ -55,25 +48,17 @@ function sanitizeDraftActivities(draft: SyllabusDraft): SyllabusDraft {
 
 function itemBlockers(item: QueueItem, s: StudentContext, allItems: QueueItem[]): string[] {
   if (!item.draft) return [];
+  if (item.preview?.importKey && s.syllabusImports?.some(receipt => receipt.key === item.preview?.importKey)) return [];
   const clean = sanitizeDraftActivities(item.draft);
   const offeredBounds = reviewedSemesterBounds(clean, s.semester);
   const extension = offeredBounds && offeredBounds.start === item.acceptedBounds?.start && offeredBounds.end === item.acceptedBounds?.end
     ? item.acceptedBounds : undefined;
   const semester = { ...s.semester, ...extension };
-  const blockers: string[] = [];
-  if (!clean.courseCode?.trim()) blockers.push('Enter a course code.');
-  if (!clean.courseName?.trim()) blockers.push('Enter a course name.');
+  const blockers = resolutionTasks(clean, semester, [...s.courses.map(course => course.code), ...otherBatchCodes(item,allItems)])
+    .filter(task => task.required).map(task => task.question);
+  if (item.progress?.courseId) blockers.push('Confirm the update from the course review.');
   if (offeredBounds && !extension) {
     blockers.push(`Confirmed classes run ${offeredBounds.start} to ${offeredBounds.end} (outside ${s.semester.start}–${s.semester.end}).`);
-  }
-  const codeKey = clean.courseCode?.trim() ? academicTitleKey(clean.courseCode) : '';
-  if (codeKey) {
-    if (s.courses.some(c => academicTitleKey(c.code) === codeKey)) {
-      blockers.push(`Course code ${clean.courseCode} already exists in ${s.semester.label}. Open full review to update it or change the code.`);
-    }
-    if (allItems.some(other => other.id !== item.id && other.status !== 'saved' && other.draft?.courseCode && academicTitleKey(other.draft.courseCode) === codeKey)) {
-      blockers.push(`Duplicate course code ${clean.courseCode} in this batch.`);
-    }
   }
   for (const issue of reviewIssues(clean, { semester })) {
     if (issue.blocking) blockers.push(issue.message);
@@ -81,11 +66,8 @@ function itemBlockers(item: QueueItem, s: StudentContext, allItems: QueueItem[])
   return blockers;
 }
 
-function itemConflicts(draft: SyllabusDraft): { index: number; row: DraftAssessment }[] {
-  return draft.assessments.flatMap((row, index) =>
-    row.include !== false && (row.dateOptions?.length || row.weightOptions?.length || row.quality?.status === 'conflicting')
-      ? [{ index, row }] : []
-  );
+function otherBatchCodes(item: QueueItem, queue: QueueItem[]) {
+  return queue.flatMap(other => other.id !== item.id && other.status !== 'saved' && other.draft?.courseCode ? [other.draft.courseCode] : []);
 }
 
 const quickHoursPresets: readonly {
@@ -136,6 +118,11 @@ export function OnboardingFlow({
   const [useSemesterYear, setUseSemesterYear] = useState(false);
   const [inspectingId, setInspectingId] = useState<string | null>(null);
   const [restored, setRestored] = useState<SavedCourseSetup>();
+  const [queueLoaded, setQueueLoaded] = useState(false);
+  const [storageWarning, setStorageWarning] = useState(false);
+  const draftWrites = useRef(Promise.resolve());
+  const writeGeneration = useRef(0);
+  const migratingLegacy = useRef(false);
   const [editingTerm, setEditingTerm] = useState(false);
   const [batchSaving, setBatchSaving] = useState(false);
   const [batchMessage, setBatchMessage] = useState('');
@@ -154,18 +141,39 @@ export function OnboardingFlow({
 
   useEffect(() => {
     let active = true;
-    void loadCourseSetup(semesterId).then(saved => {
-      if (active) setRestored(saved);
-    }).catch(() => {});
+    void Promise.all([loadCourseSetup(semesterId),loadImportQueue(semesterId)]).then(([saved,batch]) => {
+      if (!active) return;
+      setRestored(saved);
+      if (batch?.length) {
+        setQueue(batch.map(item => ({...item,status:item.draft&&item.preview?'ready':'error',error:item.error??(!item.preview?'Reading was interrupted. Try the file again.':undefined)})));
+        setStep('review');
+      }
+    }).catch(()=>{if(active)setStorageWarning(true);}).finally(()=>{if(active)setQueueLoaded(true);});
     return () => { active = false; };
   }, [semesterId]);
+
+  useEffect(()=>{
+    if(!queueLoaded)return;
+    const generation=++writeGeneration.current;
+    const includesLegacy=migratingLegacy.current;
+    const unfinished=queue.filter(item=>item.status!=='saved').map(({id,file,preview,draft,progress,acceptedBounds,error})=>({id,file,preview,draft,progress,acceptedBounds,error}));
+    draftWrites.current=draftWrites.current.catch(()=>{}).then(async()=>{
+      if(generation!==writeGeneration.current)return;
+      await saveImportQueue(semesterId,unfinished);
+      if(includesLegacy&&migratingLegacy.current){
+        await discardCourseSetup(semesterId);
+        migratingLegacy.current=false;
+      }
+      if(generation===writeGeneration.current)setStorageWarning(false);
+    }).catch(()=>{if(generation===writeGeneration.current)setStorageWarning(true);});
+  },[queue,queueLoaded,semesterId]);
 
   // Keep dirty flag accurate while unsaved drafts are in the review queue.
   const hasUnsavedWork = queue.some(item => item.status !== 'saved' && item.status !== 'error');
   useEffect(() => {
-    dirty(hasUnsavedWork && !inspectingId, 'bulk-onboarding');
+    dirty(hasUnsavedWork && !inspectingId && storageWarning, 'bulk-onboarding');
     return () => { dirty(false, 'bulk-onboarding'); };
-  }, [hasUnsavedWork, inspectingId]);
+  }, [hasUnsavedWork, inspectingId, storageWarning]);
 
   async function processFile(itemId: string, file: File, manual = false) {
     setQueue(prev => prev.map(item => item.id === itemId ? { ...item, status: 'reading', error: undefined } : item));
@@ -176,14 +184,14 @@ export function OnboardingFlow({
       if (file.size > MAX_FILE_BYTES) {
         throw new Error('File is larger than 10 MB.');
       }
-      const base64 = await readAsBase64(file);
+      const base64 = await readCourseSource(file);
       const preview = await callService('importSyllabus', {
         filename: file.name, pdfBase64: base64, useSemesterYear, manual
       });
       const draft = structuredClone(preview.draft!);
       setQueue(prev => prev.map(item => {
         if (item.id !== itemId) return item;
-        const next: QueueItem = { ...item, base64, preview, draft, status: 'ready', error: undefined };
+        const next: QueueItem = { ...item, preview, draft, status: 'ready', error: undefined };
         const blockers = itemBlockers(next, s, prev);
         return { ...next, status: blockers.length ? 'attention' : 'ready' };
       }));
@@ -197,7 +205,7 @@ export function OnboardingFlow({
 
   function addFiles(files: FileList | File[]) {
     const list = Array.from(files);
-    if (!list.length) return;
+    if (!queueLoaded || !list.length) return;
     const entries: QueueItem[] = list.map(file => ({
       id: crypto.randomUUID(),
       file,
@@ -232,24 +240,28 @@ export function OnboardingFlow({
 
   function resumeRestoredDraft() {
     if (!restored) return;
+    migratingLegacy.current=true;
     const id = crypto.randomUUID();
     const item: QueueItem = {
       id,
       file: restored.source.file,
-      base64: restored.source.base64,
       preview: restored.preview,
       draft: structuredClone(restored.progress?.draft ?? restored.preview.draft!),
       acceptedBounds: restored.progress?.acceptedBounds,
       progress: restored.progress,
       status: 'ready'
     };
-    setQueue([item]);
+    setQueue(prev=>[...prev,item]);
     setStep('review');
     setInspectingId(id);
+    setRestored(undefined);
   }
 
   async function saveCourseItem(item: QueueItem, latestContext: StudentContext): Promise<{ courseId: string; reused: boolean }> {
-    if (!item.preview || !item.draft || !item.base64) throw new Error('Syllabus data is incomplete.');
+    if (!item.preview || !item.draft) throw new Error('Syllabus data is incomplete.');
+    if(item.preview.semesterId!==latestContext.semester.id)throw new Error('The active semester changed. Return to the original semester to continue.');
+    const blockers=itemBlockers(item,latestContext,[]);
+    if(blockers.length)throw new Error('Review this course against the latest semester records before saving.');
     const clean = sanitizeDraftActivities(item.draft);
     const offeredBounds = reviewedSemesterBounds(clean, latestContext.semester);
     const extendSemester = offeredBounds && offeredBounds.start === item.acceptedBounds?.start && offeredBounds.end === item.acceptedBounds?.end
@@ -261,7 +273,7 @@ export function OnboardingFlow({
       sourceRevision: latestContext.revision,
       semesterId: latestContext.semester.id,
       filename: item.file.name,
-      pdfBase64: item.base64,
+      pdfBase64: await readCourseSource(item.file),
       extendSemester,
       draft: { ...clean, assessments: includedAssessments, activities: includedActivities }
     });
@@ -309,7 +321,6 @@ export function OnboardingFlow({
     const combinedSaved = [...savedIds, ...newlySaved];
     setSavedIds(combinedSaved);
     if (failedCount === 0 && queue.every(item => item.status === 'saved' || candidates.some(c => c.id === item.id))) {
-      void discardCourseSetup(semesterId).catch(() => {});
       dirty(false, 'bulk-onboarding');
       if (mode === 'onboarding') {
         setStep('preferences');
@@ -355,14 +366,14 @@ export function OnboardingFlow({
 
   // Full source-linked SyllabusReview view for a single item in the queue.
   const inspecting = inspectingId ? queue.find(item => item.id === inspectingId) : undefined;
-  if (inspecting && inspecting.preview && inspecting.base64) {
+  if (inspecting && inspecting.preview) {
     const initialProgress: SetupProgress = inspecting.progress ?? {
       draft: inspecting.draft ?? inspecting.preview.draft!,
-      section: 'Course',
+      section: 'Resolve',
       advanced: false,
       checked: [],
       courseId: '',
-      revision: s.revision,
+      revision: inspecting.preview.sourceRevision ?? s.revision,
       acceptedBounds: inspecting.acceptedBounds
     };
     return <section className="onboarding-page is-wide">
@@ -376,8 +387,9 @@ export function OnboardingFlow({
         <SyllabusReview
           s={s}
           preview={inspecting.preview}
-          source={{ file: inspecting.file, base64: inspecting.base64 }}
+          source={{ file: inspecting.file }}
           savedProgress={initialProgress}
+          batchCodes={otherBatchCodes(inspecting,queue)}
           onProgress={progress => {
             updateItem(inspecting.id, row => ({
               ...row,
@@ -385,17 +397,11 @@ export function OnboardingFlow({
               acceptedBounds: progress.acceptedBounds,
               progress
             }));
-            void saveCourseSetup(semesterId, {
-              preview: inspecting.preview!,
-              source: { file: inspecting.file, base64: inspecting.base64! },
-              progress
-            }).catch(() => {});
           }}
           save={save}
           refresh={refresh}
-          dirty={value => dirty(value, 'syllabus-draft')}
+          dirty={value => dirty(value && storageWarning, 'syllabus-draft')}
           onSaved={courseId => {
-            void discardCourseSetup(semesterId).catch(() => {});
             setQueue(prev => prev.map(row => row.id === inspecting.id
               ? { ...row, status: 'saved', savedCourseId: courseId, error: undefined }
               : row));
@@ -451,6 +457,7 @@ export function OnboardingFlow({
         ))}
       </ol>
     </nav>
+    {storageWarning&&<p className="syllabus-issue" role="status">Draft storage is unavailable. Keep this page open until you save the courses.</p>}
 
     {step === 'upload' && <div className="settings-stack">
       {restored && <div className="schedule-notice">
@@ -488,6 +495,7 @@ export function OnboardingFlow({
             className="sr-only"
             type="file"
             multiple
+            disabled={!queueLoaded}
             accept=".pdf,.docx,.txt"
             onChange={event => {
               if (event.target.files?.length) addFiles(event.target.files);
@@ -581,9 +589,6 @@ export function OnboardingFlow({
         {queue.map(item => {
           const clean = item.draft ? sanitizeDraftActivities(item.draft) : undefined;
           const blockers = item.status === 'saved' ? [] : itemBlockers(item, s, queue);
-          const conflicts = item.draft ? itemConflicts(item.draft) : [];
-          const offeredBounds = clean ? reviewedSemesterBounds(clean, s.semester) : undefined;
-          const boundsAccepted = !!(offeredBounds && offeredBounds.start === item.acceptedBounds?.start && offeredBounds.end === item.acceptedBounds?.end);
           const includedAssessments = clean ? clean.assessments.filter(a => a.include !== false) : [];
           const datedAssessments = includedAssessments.filter(a => a.dueDate && !a.aggregate && !a.optional);
           const otherItemsCount = includedAssessments.filter(a => !a.dueDate || a.aggregate || a.optional).length;
@@ -640,99 +645,8 @@ export function OnboardingFlow({
               </div>
 
               {item.error && <p className="syllabus-issue" role="alert">{item.error}</p>}
-
-              {(!item.draft.courseCode?.trim() || !item.draft.courseName?.trim()) && (
-                <div className="import-inline-fix">
-                  <p>Add the missing course details to include this course.</p>
-                  <div className="form-grid">
-                    <label>Course code
-                      <input
-                        maxLength={30}
-                        placeholder="e.g. BIOL 101"
-                        value={item.draft.courseCode || ''}
-                        onChange={e => updateItem(item.id, row => ({
-                          ...row, draft: { ...row.draft!, courseCode: e.target.value }
-                        }))}
-                      />
-                    </label>
-                    <label>Course name
-                      <input
-                        maxLength={100}
-                        placeholder="e.g. Introductory Biology"
-                        value={item.draft.courseName || ''}
-                        onChange={e => updateItem(item.id, row => ({
-                          ...row, draft: { ...row.draft!, courseName: e.target.value }
-                        }))}
-                      />
-                    </label>
-                  </div>
-                </div>
-              )}
-
-              {offeredBounds && (
-                <div className="import-inline-fix">
-                  <p>
-                    Confirmed classes run {monthDay(offeredBounds.start)} – {monthDay(offeredBounds.end)},
-                    outside {s.semester.label} ({monthDay(s.semester.start)} – {monthDay(s.semester.end)}).
-                  </p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={boundsAccepted}
-                      onChange={e => updateItem(item.id, row => ({
-                        ...row, acceptedBounds: e.target.checked ? offeredBounds : undefined
-                      }))}
-                    />
-                    Extend {s.semester.label} dates to include these classes
-                  </label>
-                </div>
-              )}
-
-              {blockers.filter(msg =>
-                !msg.startsWith('Enter a course') && !msg.startsWith('Confirmed classes run')
-              ).map(msg => <p key={msg} className="syllabus-issue">{msg}</p>)}
-
-              {conflicts.length > 0 && (
-                <div className="import-inline-fix">
-                  <p>The syllabus lists conflicting values for {conflicts.length === 1 ? conflicts[0].row.title : `${conflicts.length} assessments`}. Pick one or leave unknown:</p>
-                  {conflicts.slice(0, 3).map(({ index, row }) => (
-                    <div key={index} className="form-actions">
-                      <strong>{row.title}:</strong>
-                      {row.dateOptions?.map(date => (
-                        <button key={date} type="button" className="secondary" onClick={() => updateItem(item.id, curr => ({
-                          ...curr,
-                          draft: {
-                            ...curr.draft!,
-                            assessments: curr.draft!.assessments.map((a, i) => i === index
-                              ? { ...a, dueDate: date, deadlineStatus: 'stated', dateOptions: undefined, quality: { status: 'uncertain', reasons: [] } }
-                              : a)
-                          }
-                        }))}>Use {monthDay(date)}</button>
-                      ))}
-                      {row.weightOptions?.map(weight => (
-                        <button key={weight} type="button" className="secondary" onClick={() => updateItem(item.id, curr => ({
-                          ...curr,
-                          draft: {
-                            ...curr.draft!,
-                            assessments: curr.draft!.assessments.map((a, i) => i === index
-                              ? { ...a, weightPercent: weight, weightOptions: undefined, quality: { status: 'uncertain', reasons: [] } }
-                              : a)
-                          }
-                        }))}>Use {weight}%</button>
-                      ))}
-                      <button type="button" className="text-button" onClick={() => updateItem(item.id, curr => ({
-                        ...curr,
-                        draft: {
-                          ...curr.draft!,
-                          assessments: curr.draft!.assessments.map((a, i) => i === index
-                            ? { ...a, dueDate: a.dateOptions?.length ? null : a.dueDate, weightPercent: a.weightOptions?.length ? null : a.weightPercent, dateOptions: undefined, weightOptions: undefined, quality: { status: 'uncertain', reasons: [] } }
-                            : a)
-                        }
-                      }))}>Leave unknown</button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {!includedAssessments.length&&<p className="quiet">No assessments were extracted. Review this syllabus to add them.</p>}
+              {item.draft.warnings.filter(warning=>warning.startsWith('Document term')).map(warning=><p key={warning} className="quiet">{warning}</p>)}
 
               {timedClasses.length > 0 && (
                 <label>
@@ -782,7 +696,7 @@ export function OnboardingFlow({
 
               <div className="form-actions">
                 <button type="button" className="secondary" disabled={batchSaving} onClick={() => setInspectingId(item.id)}>
-                  Inspect source &amp; edit
+                  {blockers.length ? 'Review required details' : 'Review syllabus'}
                 </button>
                 <button type="button" className="text-button danger" disabled={batchSaving} onClick={() => removeItem(item.id)}>
                   Remove

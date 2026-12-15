@@ -1,10 +1,10 @@
 import { datePattern as monthDate, unannounced as missingDate, syllabusDates } from './syllabusDates';
 import { extractCourseIdentity } from './syllabusIdentity';
-import { assessmentFromEvidence, structuredAssessments, extractSourceNotes, gradeFormula, readWeights, tentativeDate, gradingPolicy, assessmentFragment } from './syllabusAssessments';
+import { assessmentFromEvidence, structuredAssessments, extractSourceNotes, gradeFormula, readWeights, tentativeDate, gradingPolicy, assessmentFragment, statedDeadline, gradingSummaries, hasReleaseLabel } from './syllabusAssessments';
 import { extractActivities, syllabusClock, syllabusWeekdays } from './syllabusActivities';
 export { syllabusDates, syllabusClock, syllabusWeekdays };
 import type { DraftActivity, DraftAssessment, ExtractionQuality, SourceEvidence, StudentContext, SyllabusDraft, SyllabusImport } from '../../../shared/types';
-import { rowEvidence as evidence, type PdfLayout, type PdfRow } from './pdfLayout';
+import { rowEvidence as evidence, tableCellRole, type PdfLayout, type PdfRow } from './pdfLayout';
 import { calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
 import { courseContacts } from './syllabusContacts';
 import { flexibleAssessments, relateAssessmentGroups } from './syllabusGroups';
@@ -24,7 +24,7 @@ export function titleOf(text:string){
  const at=title.search(/\b(?:due|deadline|scheduled|worth|on (?:(?:Monday|Tuesday|Wednesday|Thursday|Friday)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)))\b|\s*[:–—]\s*(?=\d|TBA|TBD)|\d+(?:\.\d+)?\s*%/i);
  if(at>0)title=title.slice(0,at).trim();
  const dateAt=title.search(monthDate);if(dateAt>0)title=title.slice(0,dateAt).replace(/[,:–—-]\s*$/,'').trim();
- title=title.replace(/\s+(?:during exam period.*|on (?:Monday|Tuesday|Wednesday|Thursday|Friday).*|(?:Monday|Tuesday|Wednesday|Thursday|Friday))$/i,'').replace(/[:\s]+$/,'');
+ title=title.replace(/\s+(?:during exam period.*|on (?:Monday|Tuesday|Wednesday|Thursday|Friday).*|(?:Monday|Tuesday|Wednesday|Thursday|Friday))$/i,'').replace(/[(:,\s]+$/,'');
  return title.replace(/[.!?]+$/,'').slice(0,150)||text.slice(0,150);
 }
 
@@ -106,12 +106,26 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
   return {...parsed,reasons:[...parsed.reasons,`Week ${relative[1]} is listed with ${[...starts][0]}. The exact deadline is unspecified.`]};
  };
  const structured=structuredAssessments(rows,parseDates,state.profile.timezone);
- const cover=codeRow?rows.slice(rows.indexOf(codeRow)+1,rows.indexOf(codeRow)+6):[];
+ const summary=gradingSummaries(rows);
+ const cover=codeRow?rows.slice(Math.max(0,rows.indexOf(codeRow)-3),rows.indexOf(codeRow)+6).filter(row=>row!==codeRow):[];
  const meetings=extractActivities(rows,state,parseDates,row=>row.page===1&&cover.includes(row));
- const assessments=structured.assessments,activities=meetings.activities,exceptions:NonNullable<SyllabusDraft['exceptions']>=[];
+ const assessments:DraftAssessment[]=[];
+ for(const entry of structured.assessments){
+   const duplicate=assessments.find(row=>key(row.title)===key(entry.title)&&row.aggregate===entry.aggregate&&key(row.parentTitle??'')===key(entry.parentTitle??''));
+   if(duplicate)reconcile(duplicate,entry);
+   else assessments.push(entry);
+ }
+ const activities=meetings.activities,exceptions:NonNullable<SyllabusDraft['exceptions']>=[];
  const suggestedWeeks:NonNullable<SyllabusDraft['suggestedWeeks']>=[];
  const knowledge=extractSourceNotes(rows);
- const consumed=new Set([...structured.consumed,...meetings.handled]);
+ const consumed=new Set([...structured.consumed,...summary.consumed,...meetings.handled]);
+ const summaryRows=new Map<DraftAssessment,DraftAssessment>();
+ for(const entry of summary.assessments){
+   const previous=assessments.find(row=>componentSignature(row.title)===componentSignature(entry.title));
+   if(previous){reconcile(previous,entry);previous.parentTitle??=entry.parentTitle;}
+   else assessments.push(entry);
+   summaryRows.set(entry,previous??entry);
+ }
  // Wraps in a grading table retain the left-hand component column. A fresh
  // weight/row ends the group; the next row's percentage is never borrowed.
  for(let i=0;i<rows.length;i++){
@@ -121,6 +135,8 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
    if(assessmentTerm.test(row.cells[0].text)&&assessmentTerm.test(next.cells[0].text)&&!/(?:and|or|-)\s*$/i.test(row.cells[0].text))break;
    if(!next.cells.every(c=>row.cells.some(anchor=>Math.abs(anchor.x-c.x)<18)))break;
    for(const c of next.cells){const anchor=row.cells.find(a=>Math.abs(a.x-c.x)<18)!;anchor.text+=' '+c.text;}
+   row.originalText??=row.text;
+   row.originalBox??={...row.box};
    row.text=row.cells.map(c=>c.text).join('\t');row.method='table';row.box.height=Math.max(row.box.height,row.box.y-next.box.y+next.box.height);consumed.add(j);
   }
  }
@@ -170,11 +186,15 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
   const matchAt=academicText.search(assessmentTerm);
   if(matchAt>0&&monthDate.test(academicText.slice(0,matchAt)))academicText=academicText.slice(matchAt);
   const weights=readWeights(raw);
-  const dueText=academicText.match(/\b(?:due(?: date)?|deadline|submission|closes)\s*:?\s*(.*)/i)?.[1];
+  const dueText=statedDeadline(academicText);
+  const explicitDue=dueText===''&&hasReleaseLabel(academicText)?statedDeadline(raw):dueText;
+  const tableTiming=row.tableColumns?.some(column=>column.role==='releaseDate') ?
+    row.cells.filter(cell=>tableCellRole(row,cell)==='date').map(cell=>cell.text).join(' ') : undefined;
   // A week/date column is contextual, never a deadline without a due-date heading.
   const weekOnly=(/\bweek\b/i.test(row.heading||'')||row.cells.length>=3&&monthDate.test(row.cells[0].text))&&!monthDate.test(academicText);
-  const nonDeadline=/\b(?:release[ds]?|opens?|made available|reading schedule|withdrawal)\b/i.test(academicText)&&!dueText;
-  const dateInput=nonDeadline?'':dueText??(row.cells.length>1&&academicCells.length===1&&row.cells.indexOf(academicCells[0])===0&&!weekOnly?raw:academicText);
+  const nonDeadline=explicitDue===''||/\b(?:reading schedule|withdrawal)\b/i.test(academicText)&&!explicitDue;
+  const inferred=row.cells.length>1&&academicCells.length===1&&row.cells.indexOf(academicCells[0])===0&&!weekOnly?raw:academicText;
+  const dateInput=nonDeadline?'':tableTiming??explicitDue??statedDeadline(inferred)??inferred;
   const dated=parseDates(dateInput);
   const hasDate=dated.dates.length>0;
   if(!weights.length&&!hasDate&&!missingDate.test(raw)&&!(/\bweek\s+\d+\b/i.test(dueText||''))&&!(/^\s*(?:Assignment|Quiz|Term Test|Midterm|Test|Lab Report|Essay|Problem Set)\s+\d+\b/i.test(academicText)))continue;
@@ -195,7 +215,7 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
   if(dueDate===null)reasons.push(missingDate.test(raw)?'Date is explicitly unannounced.':'Exact deadline is missing or ambiguous.');
   if(weightPercent===null)reasons.push('Individual grading weight is not stated.');
   if(aggregate)reasons.push('Category or aggregate weight; never divided into invented individual weights.');
-  let timed:{}={};const clock=syllabusClock(dueText??academicText);
+  let timed:{}={};const clock=syllabusClock(tableTiming??explicitDue??academicText);
   if(dueDate&&clock&&!aggregate&&!nonDeadline){try{const min=(s:string)=>Number(s.slice(0,2))*60+Number(s.slice(3));timed={start:new Date(instant(dueDate,min(clock.startTime),state.profile.timezone)).toISOString(),end:new Date(instant(dueDate,min(clock.endTime),state.profile.timezone)).toISOString()};}catch{reasons.push('The stated time does not exist in the student timezone.');}}
   const item:DraftAssessment={title,dueDate,weightPercent,aggregate,deadlineStatus:dueDate?(tentativeDate.test(raw)?'tentative':'stated'):missingDate.test(dateInput)?'unannounced':dated.dates.length>1||dated.options.length?'ambiguous':'unknown',dateOptions:dueDate?undefined:[...new Set([...dated.dates,...dated.options])].slice(0,20),weightOptions:weights.length>1?weights.slice(0,20):undefined,...timed,evidence:ev,quality:quality(conflicting?'conflicting':dueDate===null||weightPercent===null?'missing':row.method==='table'?'confident':'uncertain',reasons)};
   if(/\b(?:submit|submission|upload|dropbox)\b/i.test(raw))item.submission=raw.slice(0,2000);
@@ -248,6 +268,12 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
  }
  linkNumberedAssessments(rows,assessments,parseDates);
  flexibleAssessments(rows,assessments,parseDates);
+ for(const {alias,assessment} of summary.aliases){
+   const component=summaryRows.get(assessment)!;
+   const placeholder=assessments.find(row=>row!==component&&key(row.title)===key(alias)&&!row.aggregate&&
+     (!row.parentTitle||key(row.parentTitle)===key(component.parentTitle??'')));
+   if(placeholder){reconcile(component,placeholder);assessments.splice(assessments.indexOf(placeholder),1);}
+ }
  relateAssessmentGroups(assessments);
  const scheme=text.match(/\b(?:alternative|alternate) (?:grading|weighting) (?:scheme|option|plan)|\b(?:grading|weighting) (?:schemes|options)\b|\b(?:scheme|option)\s+[AB12]\s*:/i);
  if(knowledge.some(f=>f.kind==='grading'&&/\bpass\s*[/–-]\s*fail\b/i.test(f.text)))details.gradingMode='passFail';
@@ -281,12 +307,16 @@ function reconcile(previous:DraftAssessment,item:DraftAssessment){
  }else if(!previous.dueDate&&item.dueDate&&previous.deadlineStatus!=='ambiguous'){
   previous.dueDate=item.dueDate;previous.deadlineStatus=item.deadlineStatus??'stated';previous.start=item.start;previous.end=item.end;
  }
+ if(!previous.dueDate&&item.dateOptions?.length&&previous.deadlineStatus!=='conflicting'){
+  previous.dateOptions=[...new Set([...(previous.dateOptions??[]),...item.dateOptions])].slice(0,20);
+  previous.deadlineStatus='ambiguous';
+ }
  if(previous.dueDate&&previous.dueDate===item.dueDate&&item.deadlineStatus==='tentative')previous.deadlineStatus='tentative';
- if(weightConflict||previous.weightOptions?.length){
-  previous.weightOptions=[...new Set([...(previous.weightOptions||[]),previous.weightPercent,item.weightPercent].filter((weight):weight is number=>weight!==null))].slice(0,20);
+ if(weightConflict||previous.weightOptions?.length||item.weightOptions?.length){
+  previous.weightOptions=[...new Set([...(previous.weightOptions||[]),...(item.weightOptions||[]),previous.weightPercent,item.weightPercent].filter((weight):weight is number=>weight!==null))].slice(0,20);
   previous.weightPercent=null;
  }else previous.weightPercent??=item.weightPercent;
- if(dateConflict||weightConflict)previous.quality={status:'conflicting',reasons:['Source passages disagree on the deadline or weight. Review the choices and evidence.']};
+ if(dateConflict||weightConflict||item.quality?.status==='conflicting')previous.quality={status:'conflicting',reasons:['Source passages disagree on the deadline or weight. Review the choices and evidence.']};
  else if(previous.dueDate&&previous.weightPercent!==null&&previous.quality?.status!=='conflicting')previous.quality={status:'uncertain',reasons:[]};
  previous.submission??=item.submission;
 }

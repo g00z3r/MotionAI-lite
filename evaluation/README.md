@@ -52,3 +52,7 @@ node --import tsx evaluation/evaluate-scheduling.ts
 ```
 
 The eight cached outlines matched all 75 annotated assessments and nine timetable patterns, with no unmatched rows or date and weight corrections. The expected course-code conflict remained flagged. The Pass 6 regressions also use a mixed-size, three-page synthetic PDF with instructor details and tentative midterm dates distributed across pages. It includes a class date outside the selected term and a timetable with three weekday lectures and one tutorial. A separate engineering fixture covers conditional transfers and alternate weighting. These fixtures exercise source preservation and atomic import independently of the eight-document corpus.
+
+## Pass 10 verification
+
+`evaluate-syllabus-resolution.ts` checks the manually annotated public development and challenge papers. It also runs a 12-case constrained correction comparison, where abstention can be the correct answer. `evaluate-syllabus-onboarding.mjs` uses Playwright and an isolated production server to exercise the three public onboarding runs and a multi-format mobile correction and reload. The [Pass 10 report](../docs/PASS_10_SYLLABUS_RESOLUTION.md) gives the source downloads, fixture filenames, comparison commands and measured limits.

@@ -4,9 +4,10 @@
 
 ## Current status
 
-- **Status:** `IDLE` (no unfinished feature pass in progress)
-- **Last completed pass:** Pass 9 — First-time experience, accessibility, and interface simplification (bulk-syllabus onboarding, non-auto-populating study sessions with contextual opt-in, progressive disclosure across Today/Calendar/Courses/Progress, outcome-grouped Settings, structural accessibility, and restored purple identity with Original/Light/Dark themes; documented in [docs/PASS_9_UX_ONBOARDING.md](docs/PASS_9_UX_ONBOARDING.md), [CONTRACTS.md](CONTRACTS.md), and [ROADMAP.md](ROADMAP.md))
-- **Last verified baseline:** `npm run build` passed; `npm test` passed (`68/68`, 0 failed, 0 skipped); `tests/adaptation-smoke.ts` passed; `evaluation/evaluate-scheduling.ts` passed; `evaluation/evaluate-workload.ts` passed; live browser evaluation verified empty first-time workspace (`MOTION_EMPTY_WORKSPACE=1` bulk upload -> error recovery -> optional preferences -> calendar with 0 auto study sessions -> contextual study planning -> themes -> keyboard navigation -> 390 px mobile) and populated returning workspace with zero console/page errors and zero horizontal overflow.
+- **Status:** `IDLE` (no unfinished feature pass in progress).
+- **Last completed pass:** Pass 10 — Evidence-driven syllabus resolution, developed on top of `e5e8d80`. See the [Pass 10 report](docs/PASS_10_SYLLABUS_RESOLUTION.md), [CONTRACTS.md](CONTRACTS.md), and [ROADMAP.md](ROADMAP.md).
+- **Last verified baseline:** `npm run build`, `npm test` (72/72), isolated adaptation smoke, and the scheduling and workload evaluators passed. The eight available legacy syllabi retained 75/75 matched assessments, 6/6 groups, 11/11 links and 9/9 recurrences. Edge completed three public onboarding sessions and a 390 px mixed-format session with persisted corrections and zero automatic study sessions. The report records the browser and local-inference commands and the corpus sources.
+- **Known limits:** The two untouched challenge syllabi matched 3/8 annotated grading rows in both versions. Slash-labeled grading tables, some multi-column layouts, and some course identities still require manual entry. Student usability timing, screen-reader sessions and low-end hardware measurements remain open. Model inference is an optional evaluation only.
 - **Next action:** Await the next authorized development pass. Before starting, inspect Git state and read [AGENTS.md](AGENTS.md), [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md), and [CONTRACTS.md](CONTRACTS.md).
 
 ---

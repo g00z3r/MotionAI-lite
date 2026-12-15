@@ -11,6 +11,7 @@ import { CourseTimetable, timetableNeedsTimes } from './CourseTimetable';
 import { Documents, type EditorProps } from './Editors';
 import { GradeButton, StudyTarget } from './CommandCentre';
 import { TeachingExceptions } from './TeachingExceptions';
+import { CourseIdentityFields } from './SyllabusResolutionPanel';
 import { monthDay } from './workspaceDates';
 
 const sections = ['Assessments', 'Timetable', 'Documents', 'Course info', 'Study target'] as const;
@@ -98,12 +99,9 @@ function CourseForm({ s, course, save, dirty, done, cancel }: EditorProps & {
       if (!dirty(false, 'course-draft')) done(id);
     } catch {}
   }}>
-    <div className="form-grid">
-      <label>Course code<input required value={draft.code} onChange={event => setDraft({...draft, code: event.target.value})}/></label>
-      <label>Course name<input required value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})}/></label>
-    </div>
-    <details><summary>{course ? 'Grading and planning preferences' : 'Optional course details'}</summary>
-      <div className="form-grid">
+    <CourseIdentityFields code={draft.code} name={draft.name} required onCode={code=>setDraft({...draft, code})} onName={name=>setDraft({...draft, name})}/>
+    <details className="workspace-disclosure"><summary>{course ? 'Grading and planning preferences' : 'Optional course details'}</summary>
+      <div className="disclosure-body form-grid">
         <label>Colour<input type="color" value={draft.color} onChange={event => setDraft({...draft, color: event.target.value})}/></label>
         <label>Grading<select value={draft.details?.gradingMode || 'weighted'} onChange={event => setDraft({...draft, details: {
           ...draft.details, gradingMode: event.target.value as NonNullable<Course['details']>['gradingMode']
@@ -117,9 +115,9 @@ function CourseForm({ s, course, save, dirty, done, cancel }: EditorProps & {
         </label>)}
       </div>
     </details>
-    <details><summary>Course contacts</summary><CourseContacts people={editableContacts(draft.details)} onChange={people => {
+    <details className="workspace-disclosure"><summary>Course contacts</summary><div className="disclosure-body"><CourseContacts people={editableContacts(draft.details)} onChange={people => {
       setDraft({...draft, details: {...draft.details, people}});
-    }}/></details>
+    }}/></div></details>
     <div className="form-actions"><button>Save course</button><button type="button" className="secondary"
       onClick={() => { dirty(false, 'course-draft'); cancel(); }}>Cancel</button></div>
   </form>;

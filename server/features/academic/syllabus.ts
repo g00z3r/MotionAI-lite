@@ -6,6 +6,7 @@ import type { SyllabusDraft } from '../../../shared/types';
 import { ServiceError } from '../../core/errors';
 import { reviewIssues, isDatedAssessment } from '../../../shared/syllabusReview';
 import { nextCourseColor } from '../../../shared/studyWorkload';
+import { columnsFromHeader, rowEvidence } from './pdfLayout';
 
 export async function importSyllabus(input:SyllabusImport,state:StudentContext):Promise<SyllabusResult>{
  const bytes=syllabusBytes(input);
@@ -13,6 +14,7 @@ export async function importSyllabus(input:SyllabusImport,state:StudentContext):
    if(input.manual&&error instanceof ServiceError&&['NO_PDF_TEXT','NO_DOCUMENT_TEXT'].includes(error.code))return undefined;
    throw error;
  });
+ const sourceRows=layout?.rows.slice(0,5000).map(row=>({...rowEvidence(row),column:row.column,tableHeader:columnsFromHeader(row)?true:undefined}));
  const draft:SyllabusDraft=input.manual?{courseName:null,courseCode:null,assessments:[],warnings:layout?[]:['This file has no readable text. Enter the information from your source.']}:interpretSyllabus(layout!,state,input);
  // A course-wide exception suppresses every class in that course. An individual
  // lab/tutorial cancellation must remain a source note until its series is chosen.
@@ -22,7 +24,7 @@ export async function importSyllabus(input:SyllabusImport,state:StudentContext):
    if(individual)draft.warnings.push(`${exception.title}: select the affected recurring activity and edit one occurrence; this source will not cancel every class.`);
    return !individual;
  });
- return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,importKey:syllabusKey(bytes),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
+ return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,sourceRows,importKey:syllabusKey(bytes),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
 }
 export const syllabusKey=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 

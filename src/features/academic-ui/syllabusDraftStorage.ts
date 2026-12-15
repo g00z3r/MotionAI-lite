@@ -1,6 +1,6 @@
 import type { SyllabusDraft, SyllabusResult } from '../../../shared/types';
 
-export type SetupStep = 'Course' | 'Schedule' | 'Assessments' | 'Check details' | 'Contacts' | 'Notes' | 'Confirm';
+export type SetupStep = 'Resolve' | 'Course' | 'Schedule' | 'Assessments' | 'Contacts' | 'Notes';
 
 export interface SetupProgress {
   draft: SyllabusDraft;
@@ -10,6 +10,7 @@ export interface SetupProgress {
   courseId: string;
   revision: number;
   acceptedBounds?: {start: string; end: string};
+  reviewedQuestions?: string[];
 }
 
 export interface SavedCourseSetup {
@@ -43,3 +44,25 @@ export const saveCourseSetup = (semester: string, setup: SavedCourseSetup) =>
   withDraft('readwrite',store=>store.put(setup,semester));
 export const discardCourseSetup = (semester: string) =>
   withDraft('readwrite',store=>store.delete(semester));
+
+export interface SavedImportItem {
+  id: string;
+  file: File;
+  preview?: SyllabusResult;
+  draft?: SyllabusDraft;
+  progress?: SetupProgress;
+  acceptedBounds?: SetupProgress['acceptedBounds'];
+  error?: string;
+}
+
+export const readCourseSource = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+  reader.onerror = () => reject(new Error('Could not read the selected file.'));
+  reader.readAsDataURL(file);
+});
+
+export const loadImportQueue = (semester: string) =>
+  withDraft<SavedImportItem[] | undefined>('readonly',store=>store.get(`batch:${semester}`));
+export const saveImportQueue = (semester: string, items: SavedImportItem[]) =>
+  items.length ? withDraft('readwrite',store=>store.put(items,`batch:${semester}`)) : withDraft('readwrite',store=>store.delete(`batch:${semester}`));

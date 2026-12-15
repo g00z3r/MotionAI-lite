@@ -39,7 +39,12 @@ export function createSyllabusPageCache(document: Pick<PDFDocumentProxy,'getPage
  };
 }
 
-export function SyllabusSourcePage({file,page,onPage,evidence}:{file:File;page:number;onPage:(page:number)=>void;evidence?:SourceEvidence}){
+function viewportBox(viewport: RenderedPage['viewport'], {x,y,width,height}: NonNullable<SourceEvidence['box']>) {
+ const [x1,y1,x2,y2] = viewport.convertToViewportRectangle([x,y,x+width,y+height]);
+ return {left:Math.min(x1,x2),top:Math.min(y1,y2),right:Math.max(x1,x2),bottom:Math.max(y1,y2)};
+}
+
+export function SyllabusSourcePage({file,page,onPage,evidence,region}:{file:File;page:number;onPage?:(page:number)=>void;evidence?:SourceEvidence;region?:SourceEvidence['box']}){
  const canvas = useRef<HTMLCanvasElement>(null);
  const scroll = useRef<HTMLDivElement>(null);
  const [source, setSource] = useState<{file:File; document:PDFDocumentProxy; cache:ReturnType<typeof createSyllabusPageCache>}>();
@@ -50,6 +55,13 @@ export function SyllabusSourcePage({file,page,onPage,evidence}:{file:File;page:n
  const rendered = shown?.file === file ? shown.rendered : undefined;
  const failedHere = failed?.file === file && (failed.page === undefined || failed.page === page);
  const drawing = !failedHere && rendered?.number !== page;
+ const focused = !!region;
+ const box = rendered && rendered.number === evidence?.page && evidence.box ? viewportBox(rendered.viewport,evidence.box) : undefined;
+ const crop = rendered && rendered.number === page && region ? viewportBox(rendered.viewport,region) : undefined;
+ const left = crop && rendered ? Math.max(0,Math.min(rendered.canvas.width-1,Math.floor(crop.left))) : 0;
+ const top = crop && rendered ? Math.max(0,Math.min(rendered.canvas.height-1,Math.floor(crop.top))) : 0;
+ const width = rendered ? (crop ? Math.max(1,Math.min(rendered.canvas.width,Math.ceil(crop.right))-left) : rendered.canvas.width) : 1;
+ const height = rendered ? (crop ? Math.max(1,Math.min(rendered.canvas.height,Math.ceil(crop.bottom))-top) : rendered.canvas.height) : 1;
 
  useEffect(()=>{
   let alive = true, cancel = ()=>{};
@@ -86,29 +98,26 @@ export function SyllabusSourcePage({file,page,onPage,evidence}:{file:File;page:n
  useLayoutEffect(()=>{
   const target = canvas.current;
   if (!target || !rendered) return;
-  target.width = rendered.canvas.width;
-  target.height = rendered.canvas.height;
-  target.getContext('2d')?.drawImage(rendered.canvas,0,0);
+  target.width = width;
+  target.height = height;
+  target.getContext('2d')?.drawImage(rendered.canvas,left,top,width,height,0,0,width,height);
   if (scroll.current) scroll.current.scrollTop = 0;
- },[rendered]);
+ },[rendered,left,top,width,height]);
 
  let mark;
- if (rendered && rendered.number === evidence?.page && evidence.box) {
-  const {x,y,width,height} = evidence.box;
-  const {viewport} = rendered;
-  const [x1,y1,x2,y2] = viewport.convertToViewportRectangle([x,y,x+width,y+height]);
-  mark = {left:`${100*Math.min(x1,x2)/viewport.width}%`,top:`${100*Math.min(y1,y2)/viewport.height}%`,
-   width:`${100*Math.abs(x2-x1)/viewport.width}%`,height:`${100*Math.abs(y2-y1)/viewport.height}%`};
+ if (box) {
+  mark = {left:`${100*(box.left-left)/width}%`,top:`${100*(box.top-top)/height}%`,
+   width:`${100*(box.right-box.left)/width}%`,height:`${100*(box.bottom-box.top)/height}%`};
  }
  return <>
-  <div className="syllabus-actions" aria-label="Source page navigation">
+  {onPage&&<div className="syllabus-actions" aria-label="Source page navigation">
    <button type="button" className="secondary" aria-label="Previous source page" disabled={page<=1} onClick={()=>onPage(page-1)}>Previous</button>
    <span>Page {page}{document?` of ${document.numPages}`:''}</span>
    <button type="button" className="secondary" aria-label="Next source page" disabled={!document||page>=document.numPages} onClick={()=>onPage(page+1)}>Next</button>
-  </div>
-  <div className="syllabus-page-scroll" ref={scroll} aria-busy={drawing}>
+  </div>}
+  <div className={focused?'syllabus-region':'syllabus-page-scroll'} ref={scroll} aria-busy={drawing}>
    <div className="syllabus-page">
-    <canvas ref={canvas} hidden={!rendered} aria-label={`Original syllabus page ${rendered?.number ?? page}`}/>
+    <canvas ref={canvas} hidden={!rendered || focused && !crop} aria-hidden={focused || undefined} aria-label={`Original syllabus page ${rendered?.number ?? page}`}/>
     {mark&&<span className="syllabus-page-mark" aria-hidden="true" style={mark}/>}
    </div>
    {(drawing||failedHere)&&<span className="syllabus-page-status" role="status">

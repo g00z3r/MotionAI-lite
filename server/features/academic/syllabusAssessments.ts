@@ -16,11 +16,84 @@ export const tentativeDate=/\b(?:tentative(?:ly)?|provisional(?:ly)?|subject to 
 export const gradingPolicy=/\b(?:alternat(?:e|ive) (?:grading|weighting)|(?:scheme|option)\s+[AB12](?=\s*:)|better of (?:the |these )?(?:two|both|schemes)|whichever (?:is higher|gives (?:the )?higher)|drop(?:ped|ping)?\s+(?:the\s+)?lowest|lowest\s+\w+\s+(?:will be|is)\s+dropped|(?:weight|marks?)\b.{0,95}\b(?:transfer(?:red)?|reallocat\w*|redistribut\w*|replaced)|(?:transfer\w*|redistribut\w*|reallocat\w*)\b.{0,60}\bweight|optional project\b.{0,90}\bweight)\b/i;
 export const assessmentFragment=/^(?:allowed\b|permitted\b|responsible\b|calculated\b|except\b|and\b|or\b|(?:the\s+)?(?:tentative\s+)?(?:test|exam|assessment|quiz) dates?\s+(?:are|is|will be)\b)|\b(?:are|is)\s+(?:allowed|permitted)\b/i;
 
+const release = /\b(?:releas(?:e|ed|es)(?:\s+(?:date|on))?|opens?(?:\s+on)?|(?:made |will be )?available\s+(?:on|from)|posted\s+on)\b/i;
+export const hasReleaseLabel = (text:string) => release.test(text);
+export function statedDeadline(text:string) {
+  const due = text.match(/\b(?:due(?: date)?|deadline|submission date|closes)\b\s*:?\s*(.*)/i)?.[1];
+  if(due!==undefined)return due.split(release)[0].trim();
+  return release.test(text)?'':undefined;
+}
+
+// A complete, explicit grade summary supplies named weights. Only combine
+// aligned source cells within the same paragraph and keep each line as evidence.
+export function gradingSummaries(rows:PdfRow[]) {
+  const assessments:DraftAssessment[]=[];
+  const consumed=new Set<number>();
+  const aliases:{alias:string;assessment:DraftAssessment}[]=[];
+  const intro=/^\s*(?:the |your )?(?:final |course )?(?:grade|mark)\s+(?:will be |is )?(?:based on|made up of|composed of|consists of)\s+/i;
+  for(let i=0;i<rows.length;i++){
+    const lead=rows[i];
+    if(!intro.test(lead.cells[0]?.text??''))continue;
+    const aligned=rows.slice(i,i+9).map((row,j)=>({row,index:i+j})).filter(({row})=>
+      row.page===lead.page&&row.heading===lead.heading&&row.column===lead.column&&lead.box.y-row.box.y<=65&&Math.abs(row.box.x-lead.box.x)<=18);
+    const block:typeof aligned=[];
+    for(const part of aligned){
+      if(block.length&&!nextTo(block.at(-1)!.row,part.row))break;
+      block.push(part);
+    }
+    const text=block.map(({row})=>row.cells[0]?.text??'').join(' ').replace(intro,'');
+    const sentence=text.split(/\.\s+(?=[A-Z])/)[0];
+    if(gradingPolicy.test(sentence))continue;
+    const entries=[...sentence.matchAll(/(?:^|,\s*|\band\s+)(?:and\s+)?([^%(),.;]{2,80}?)\s*\(\s*(\d{1,3}(?:\.\d+)?)\s*%[^)]*\)/gi)];
+    const components=entries.map(([passage,label,weight])=>({label:label.trim().replace(/^(?:a|an|the|\d+|two|three|four|five|six|seven|eight|nine|ten)\s+/i,'').replace(/^final\s+(?=\w+\s+final\b)/i,''),weight:Number(weight),note:passage.match(/\bnote\s*(\d+)\b/i)?.[1]}));
+    if(components.length<2||components.some(({label})=>!gradedName.test(label)||label.split(/\s+/).length>9)||
+      Math.abs(components.reduce((sum,entry)=>sum+entry.weight,0)-100)>.01)continue;
+    const end=entries.at(-1)!.index!+entries.at(-1)![0].length;
+    let offset=0;
+    const source=block.filter(({row},j)=>{
+      const keep=offset<end;
+      offset+=(row.cells[0]?.text??'').replace(j===0?intro:/^$/,'').length+1;
+      return keep;
+    });
+    for(const {index} of source)consumed.add(index);
+    for(const {label,weight,note} of components){
+      const parent:DraftAssessment={title:titleText(label),dueDate:null,weightPercent:weight,
+        aggregate:/\b(?:assignments|quizzes|labs|papers|reports|presentations|exercises|tests|homework|participation)\b/i.test(label),
+        deadlineStatus:'unknown',evidence:source.map(({row})=>rowEvidence(row)),quality:{status:'uncertain',reasons:['The grading summary states a weight. It gives no deadline.']}};
+      assessments.push(parent);
+      if(!parent.aggregate||!note||components.filter(entry=>entry.note===note).length!==1)continue;
+      const anchors=rows.flatMap((row,index)=>/^\s*note\s*(\d+)\s*:/i.exec(row.text)?.[1]===note?[index]:[]);
+      if(anchors.length!==1)continue;
+      const anchor=anchors[0];
+      const noteRows=rows.slice(anchor+1,anchor+25);
+      const list=noteRows.findIndex(row=>/^\s*1\s*[-–.)]\s+[^%]+\(\s*\d/i.test(row.text));
+      if(list<0||!noteRows.slice(0,list).some(row=>row.text.trim().replace(/:$/,'').toLowerCase()===label.toLowerCase()))continue;
+      const parts:{title:string;weight:number;row:PdfRow}[]=[];
+      for(const part of noteRows.slice(list,list+12)){
+        const parsed=part.text.match(/^\s*(\d+)\s*[-–.)]\s+(.{2,130}?)\s*\(\s*(\d{1,3}(?:\.\d+)?)\s*%\s*\)\s*\.?\s*$/);
+        if(!parsed||Number(parsed[1])!==parts.length+1||part.page!==rows[anchor].page||part.column!==rows[anchor].column)break;
+        parts.push({title:titleText(parsed[2]),weight:Number(parsed[3]),row:part});
+      }
+      if(parts.length<2||Math.abs(parts.reduce((sum,part)=>sum+part.weight,0)-weight)>.01)continue;
+      const single=label.replace(/quizzes$/i,'quiz').replace(/s$/i,'');
+      parts.forEach((part,j)=>{
+        const assessment:DraftAssessment={title:part.title,dueDate:null,weightPercent:part.weight,parentTitle:parent.title,
+          deadlineStatus:'unknown',evidence:[rowEvidence(part.row),rowEvidence(rows[anchor]),...parent.evidence??[]]};
+        assessments.push(assessment);
+        aliases.push({alias:`${single} ${j+1}`,assessment});
+        consumed.add(anchor+1+list+j);
+      });
+    }
+  }
+  return { assessments, consumed, aliases };
+}
+
 export function assessmentFromEvidence(title:string, weightPercent:number|null, when:string, parseDates:ParseDates, evidence:SourceEvidence[], aggregate=false):DraftAssessment {
-  const parsed=parseDates(when);
+  const timing=statedDeadline(when)??when;
+  const parsed=parseDates(timing);
   const options=[...new Set([...parsed.dates,...parsed.options])].slice(0,20);
-  const dueDate=!aggregate&&parsed.dates.length===1&&!parsed.options.length&&!unannounced.test(when)?parsed.dates[0]:null;
-  const deadlineStatus=dueDate?(tentativeDate.test(when)?'tentative':'stated'):unannounced.test(when)?'unannounced':options.length?'ambiguous':'unknown';
+  const dueDate=!aggregate&&parsed.dates.length===1&&!parsed.options.length&&!unannounced.test(timing)?parsed.dates[0]:null;
+  const deadlineStatus=dueDate?(tentativeDate.test(when)?'tentative':'stated'):unannounced.test(timing)?'unannounced':options.length?'ambiguous':'unknown';
   return {title,weightPercent,dueDate,aggregate,evidence,deadlineStatus,dateOptions:dueDate?undefined:options,
     quality:{status:dueDate&&weightPercent!==null?'confident':options.length&&!aggregate?'uncertain':'missing',reasons:parsed.reasons}};
 }
@@ -98,7 +171,8 @@ export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, time
     const following=rows[i+1];
     const continuation=following&&nextTo(row,following)&&/^(?:and\s+)?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+\d/i.test(following.text);
     const statement=(explicit[3]+(continuation?' '+following.text:'')).replace(/^\s*\([^)]{0,120}\)/,'');
-    const timing=statement.split(/\bvia\b|[.!?]\s+(?=[A-Z])/i)[0];
+    const clause=statement.split(/\bvia\b|[.!?]\s+(?=[A-Z])/i)[0];
+    const timing=statedDeadline(clause)??clause;
     const assessmentEvidence=[rowEvidence(row),...(continuation?[rowEvidence(following)]:[])];
     const dates=parseDates(timing).dates;
     const repeating=explicit[3].match(/\(\s*(\d+)\s+([\p{L} -]+?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*%/iu);

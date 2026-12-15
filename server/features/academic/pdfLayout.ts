@@ -3,11 +3,11 @@ import { ServiceError } from '../../core/errors';
 
 export interface PdfCell {text:string;x:number;y:number;width:number;height:number;font?:string}
 export interface PdfRow {
-  page:number;text:string;originalText?:string;cells:PdfCell[];box:NonNullable<SourceEvidence['box']>;
+  page:number;text:string;originalText?:string;originalBox?:SourceEvidence['box'];cells:PdfCell[];box:NonNullable<SourceEvidence['box']>;
   heading?:string;locator?:string;method:SourceEvidence['method'];column?:number;tableColumns?:TableColumn[];
 }
 export interface PdfLayout {text:string;rows:PdfRow[];pages:number;tables:number;milliseconds:number}
-type TableRole='title'|'date'|'weight'|'scheduleDate'|'other';
+type TableRole='title'|'date'|'weight'|'scheduleDate'|'releaseDate'|'other';
 type TableColumn={x:number;role:TableRole};
 const pageLimit=100,textLimit=120000;
 
@@ -23,7 +23,7 @@ function toRow(page:number,cells:PdfCell[],column?:number):PdfRow {
   return {page,text:cells.map(c=>c.text).join('\t'),cells,column,box:{x,y,width:right-x,height:Math.max(...cells.map(c=>c.y+c.height))-y},method:'row'};
 }
 
-export const rowEvidence = (row:PdfRow):SourceEvidence=>({page:row.page,text:(row.originalText??row.text).slice(0,6000),box:row.locator?undefined:row.box,locator:row.locator,heading:row.heading,method:row.method});
+export const rowEvidence = (row:PdfRow):SourceEvidence=>({page:row.page,text:(row.originalText??row.text).slice(0,6000),box:row.locator?undefined:{...(row.originalBox??row.box)},locator:row.locator,heading:row.heading,method:row.method});
 
 export function tableCellRole(row:PdfRow,cell:PdfCell):TableRole|undefined {
   return row.tableColumns?.reduce((best,column)=>Math.abs(column.x-cell.x)<Math.abs(best.x-cell.x)?column:best).role;
@@ -35,9 +35,10 @@ export function columnsFromHeader(row:PdfRow):TableColumn[]|undefined {
     const title=/^(?:(?:method of |graded )?(?:assessment|evaluation)(?: (?:task|type|item|method))?s?|assignments?|tasks?|components?|items?(?: graded)?|grade components?)$/i.test(text);
     const weight=/^(?:%|(?:grade )?weight(?:ing)?s?(?:\s*\(?%\)?)?|% of (?:final )?grade|percentage|value)$/i.test(text);
     const deadline=/^(?:due(?: date)?s?|deadlines?|submission date|assessment date)$/i.test(text);
-    return {x:x+width/2,role:title?'title':weight?'weight':deadline?'date':/^(?:week|date|week of|topic)$/i.test(text)?'scheduleDate':'other'};
+    const release=/^(?:releas(?:e|ed|es)(?: (?:on|date))?|opens?(?: on| date)?|available(?: on| from)?|posted(?: on| date)?)$/i.test(text);
+    return {x:x+width/2,role:title?'title':weight?'weight':deadline?'date':release?'releaseDate':/^(?:week|date|week of|topic)$/i.test(text)?'scheduleDate':'other'};
   });
-  if(cols.some(c=>c.role==='title')&&cols.some(c=>c.role==='weight'||c.role==='date'||c.role==='scheduleDate'))return cols;
+  if(cols.some(c=>c.role==='title')&&cols.some(c=>c.role==='weight'||c.role==='date'||c.role==='scheduleDate'||c.role==='releaseDate'))return cols;
 }
 
 function readingOrder(rows:PdfRow[],width:number):PdfRow[] {

@@ -340,13 +340,13 @@ export function Settings({ editor, createSemester }: {
 
   return <section className="workspace-page settings-page">
     <div className="page-heading">
-      <div><h1 tabIndex={-1}>Settings</h1><p>Customize how Motion looks and adapts to your schedule.</p></div>
+      <h1 tabIndex={-1}>Settings</h1>
     </div>
 
-    <section className="settings-section">
-      <fieldset className="theme-fieldset">
-        <legend>Theme</legend>
-        <p className="settings-lead">Applies immediately on this browser across all semesters.</p>
+    <details className="settings-disclosure">
+      <summary>Appearance <small>{themeOptions.find(option=>option.id===theme)?.label}</small></summary>
+      <fieldset className="theme-fieldset disclosure-body">
+        <legend className="sr-only">Theme</legend>
         <div className="theme-choices">
           {themeOptions.map(option => (
             <label key={option.id} className="theme-choice">
@@ -368,7 +368,7 @@ export function Settings({ editor, createSemester }: {
           ))}
         </div>
       </fieldset>
-    </section>
+    </details>
 
     <Profile {...editor}/>
 

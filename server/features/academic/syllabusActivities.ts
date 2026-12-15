@@ -12,7 +12,7 @@ export function syllabusWeekdays(text:string):number[]{
 }
 
 const ranges=/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi;
-const normalizeClock=(text:string)=>text.replace(/[–—−]/g,'-').replace(/\b([ap])\.?m\.?/gi,'$1m');
+const normalizeClock=(text:string)=>text.replace(/[–—−]/g,'-').replace(/\b(\d{1,2})h(\d{2})\b/gi,'$1:$2').replace(/\b([ap])\.?m\.?/gi,'$1m');
 export function syllabusClock(text:string):{startTime:string;endTime:string}|null {
   for(const match of normalizeClock(text).matchAll(ranges)){
     const [,left,m1,mer1,right,m2,mer2]=match;
@@ -51,7 +51,7 @@ export function extractActivities(rows:PdfRow[],state:StudentContext,parseDates:
     const row=rows[i],raw=row.text.replace(/\s+/g,' ').trim(),next=rows[i+1];
     if ([teachingRow,firstClass,lastClass].includes(row)&&!meetingWindows(raw).length) continue;
     const owner=raw.match(/^(?:professor|instructor(?: information)?|teaching assistants?|TAs?)(?:\s*:\s*(.*)|\s*)$/i);
-    if(owner){person=personName(owner[1]?.split(/[,|]|\b(?:email|office)\s*:/i)[0]||next?.text);personAt=i;}
+    if(owner){person=personName(owner[1]?.replace(/\s+[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}.*$/,'').split(/[,|]|\b(?:email|office)\s*:/i)[0]||next?.text);personAt=i;}
     if(/^(?:office hours|lectures?|tutorials?|lab(?:s|oratories)?|seminars?)\s*:?$/i.test(raw)){heading=raw;continue;}
     if(heading&&row.heading&&row.heading!==heading&&!/^(?:office hours|lectures?|tutorials?|labs?|seminars?)\b/i.test(row.heading))heading='';
     if(/\b(?:reading week|no (?:class(?:es)?|lectures?|tutorials?|seminars?|labs?)|cancel(?:led|lation)|late work|prerequisites?|recorded lectures?|academic integrity)\b/i.test(raw+' '+(row.heading||'')))continue;

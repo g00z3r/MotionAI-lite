@@ -37,15 +37,30 @@ function paragraphs(rows: DocxParagraph[], active?: string) {
   return elements;
 }
 
-export function DocxSourcePreview({blocks, locator}: {blocks: DocxBlock[]; locator?: string}) {
+export function focusedDocxBlocks(blocks: DocxBlock[], locator: string): DocxBlock[] {
+  const index = blocks.findIndex(block => block.kind === 'paragraph' ? block.paragraph.locator === locator :
+    block.rows.some(row => row.locator === locator));
+  if (index < 0) return [];
+  const block = blocks[index];
+  const heading = blocks.slice(0, index).reverse().find(entry => entry.kind === 'paragraph' && entry.paragraph.heading);
+  if (block.kind === 'table') {
+    const rowIndex = block.rows.findIndex(row => row.locator === locator);
+    const rows = block.rows.filter((row, i) => i >= rowIndex - 1 && i <= rowIndex + 1 || i < rowIndex && row.header);
+    return [...(heading ? [heading] : []), { ...block, rows }];
+  }
+  const excerpt = blocks.slice(Math.max(0, index - 1), index + 2).filter(entry => entry.kind === 'paragraph');
+  return heading && !excerpt.some(entry => entry === heading) ? [heading, ...excerpt] : excerpt;
+}
+
+export function DocxSourcePreview({blocks, locator, focused}: {blocks: DocxBlock[]; locator?: string; focused?: boolean}) {
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const pane = scroller.current;
     const target = pane?.querySelector('.docx-source-highlight');
-    if (pane && target) {
+    if (pane && target && !focused) {
       pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
     }
-  }, [blocks, locator]);
+  }, [blocks, locator, focused]);
 
   const content: ReactNode[] = [];
   for (let index = 0; index < blocks.length;) {
@@ -71,6 +86,6 @@ export function DocxSourcePreview({blocks, locator}: {blocks: DocxBlock[]; locat
       content.push(...paragraphs(rows, locator));
     }
   }
-  return <div className="syllabus-page-scroll docx-source-preview" ref={scroller}
-    role="region" aria-label="Formatted syllabus document" tabIndex={0}>{content}</div>;
+  return <div className={`${focused ? 'docx-source-excerpt' : 'syllabus-page-scroll'} docx-source-preview`} ref={scroller}
+    role="region" aria-label={focused ? 'Formatted syllabus excerpt' : 'Formatted syllabus document'} tabIndex={0}>{content}</div>;
 }
