@@ -46,12 +46,10 @@ export function extractActivities(rows:PdfRow[],state:StudentContext,parseDates:
   const lastClass=rows.find(r=>/\b(?:classes|lectures)\s+(?:end|finish)\b/i.test(r.text)&&!meetingWindows(r.text).length&&parseDates(r.text).dates.length===1);
   const teachingBounds=teachingRow?parseDates(teachingRow.text).dates:
     [firstClass&&parseDates(firstClass.text).dates[0],lastClass&&parseDates(lastClass.text).dates[0]];
-  let heading='',person:string|undefined,personAt=-100;
+  let heading='';
   for(let i=0;i<rows.length;i++){
     const row=rows[i],raw=row.text.replace(/\s+/g,' ').trim(),next=rows[i+1];
     if ([teachingRow,firstClass,lastClass].includes(row)&&!meetingWindows(raw).length) continue;
-    const owner=raw.match(/^(?:professor|instructor(?: information)?|teaching assistants?|TAs?)(?:\s*:\s*(.*)|\s*)$/i);
-    if(owner){person=personName(owner[1]?.replace(/\s+[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}.*$/,'').split(/[,|]|\b(?:email|office)\s*:/i)[0]||next?.text);personAt=i;}
     if(/^(?:office hours|lectures?|tutorials?|lab(?:s|oratories)?|seminars?)\s*:?$/i.test(raw)){heading=raw;continue;}
     if(heading&&row.heading&&row.heading!==heading&&!/^(?:office hours|lectures?|tutorials?|labs?|seminars?)\b/i.test(row.heading))heading='';
     if(/\b(?:reading week|no (?:class(?:es)?|lectures?|tutorials?|seminars?|labs?)|cancel(?:led|lation)|late work|prerequisites?|recorded lectures?|academic integrity)\b/i.test(raw+' '+(row.heading||'')))continue;
@@ -70,18 +68,20 @@ export function extractActivities(rows:PdfRow[],state:StudentContext,parseDates:
     const explicitDate=dates.length===1&&datePattern.test(combined)?dates[0]:undefined;
     const windows=meetingWindows(combined);
     const optional=['officeHours','review','help'].includes(kind)||/\boptional\b/i.test(combined);
-    if(!days.length&&!explicitDate&&!appointment&&!unannounced.test(combined)&&!section&&!incompleteClass)continue;
+    const availabilityElsewhere=kind==='officeHours'&&/\b(?:posted|published|listed|announced)\s+(?:on|in|via)\b/i.test(combined);
+    if(!days.length&&!explicitDate&&!appointment&&!unannounced.test(combined)&&!section&&!incompleteClass&&!availabilityElsewhere)continue;
     handled.add(i);
     if(wrapped)handled.add(i+1);
     const allAssigned=windows.length>1&&windows.every(window=>window.weekdays.length);
     const choices=windows.length>1?(allAssigned?windows:[]):windows.map(window=>({...window,weekdays:days.length?days:explicitDate?[calendarWeekday(explicitDate)]:[]}));
     const boundaries=dates.length===2&&/\b(?:from|until|through|to)\b|[–—]/i.test(combined)?dates:optional?[]:teachingBounds;
     const occurrence=explicitDate&&(!days.length||days.includes(calendarWeekday(explicitDate)))?explicitDate:undefined;
-    const boundsValid=!parsed.options.length&&(dates.length<2||boundaries===dates)&&(!explicitDate||!!occurrence);
+    const irregular = /\b(?:most|some|selected)\s+(?:weeks?|Mondays?|Tuesdays?|Wednesdays?|Thursdays?|Fridays?|Saturdays?|Sundays?)\b/i.test(combined);
+    const boundsValid=!irregular&&!parsed.options.length&&(dates.length<2||boundaries===dates)&&(!explicitDate||!!occurrence);
     const evidence=[rowEvidence(row),...(wrapped?[rowEvidence(next)]:[]),...(boundaries===teachingBounds?
       (teachingRow?[teachingRow]:[firstClass,lastClass].filter((item):item is PdfRow=>!!item)).map(rowEvidence):[])];
     const role=kind==='officeHours'?combined.match(/^\s*(TA|teaching assistant|instructor|professor)\s+office hours/i)?.[1]:undefined;
-    const officePerson=kind==='officeHours'?personName(combined.match(/\boffice hours\s*(?:for|with|[-–—])\s*([^,;:\d]+)/i)?.[1])??(i-personAt<=9&&rows[personAt]?.page===row.page?person:undefined):undefined;
+    const officePerson=kind==='officeHours'?personName(combined.match(/\boffice hours\s*(?:for|with|[-–—])\s*([^,;:\d]+)/i)?.[1]):undefined;
     const name=kind==='officeHours'?(role?`${/^TA$|teaching assistant/i.test(role)?'TA':'Instructor'} office hours`:'Office hours'):kind.charAt(0).toUpperCase()+kind.slice(1);
     const location=combined.match(/(?:\b(?:in|room|location:)\s+|,\s*)([A-Z]{2,7}\s+[A-Z]?\d[\w-]*)\b/)?.[1];
     const occurrences=choices.length?choices:[undefined];
@@ -94,6 +94,8 @@ export function extractActivities(rows:PdfRow[],state:StudentContext,parseDates:
           ...(windows.length>1&&!allAssigned?['Several different time ranges could not be assigned to weekdays.']:[]),
           ...(!windows.length&&days.length?['Start/end time or AM/PM needs review.']:[]),
           ...(incompleteClass&&!schedule?['The syllabus gives class frequency. Enter the days and times from your timetable.']:[]),
+          ...(availabilityElsewhere?['The source says where office hours will be posted.']:[]),
+          ...(irregular?['The source describes selected dates without naming them.']:[]),
           ...(appointment?['Appointments are available by arrangement.']:[]),
           ...parsed.reasons,...(schedule&&!occurrence&&(!boundaries[0]||!boundaries[1])?['The semester supplies any teaching dates the syllabus does not state.']:[]),
         ]}});

@@ -50,6 +50,7 @@ try {
   await geography.getByText('Ready', { exact: true }).waitFor();
   await click(geography.getByLabel(/Add class times/));
   await click(button('Save 1 course & continue'));
+  await click(button('Skip timetable'));
   await click(button('Skip for now'));
   await page.getByRole('heading', { name: 'Calendar', exact: true }).waitFor();
   const geographyState = await call('getStudentContext');
@@ -68,6 +69,7 @@ try {
     await page.locator('input[type=file]').first().setInputFiles(resolve(`data/syllabus-corpus/pass10-mcgill-${name}.pdf`));
     await page.locator('.import-course-card').filter({ hasText: code }).getByText('Ready', { exact: true }).waitFor();
     await click(button('Save 1 course & continue'));
+    await click(button('Skip timetable'));
     await click(button('Skip for now'));
     await page.getByRole('heading', { name: 'Calendar', exact: true }).waitFor();
     const state=await call('getStudentContext');
@@ -134,6 +136,7 @@ try {
   await click(button('Use this answer'));
   await click(button('← Back to uploaded syllabi'));
   await click(button('Save 3 courses & continue'));
+  await click(button('Skip timetable'));
   await click(button('Skip for now'));
   await page.getByRole('heading',{name:'Calendar',exact:true}).waitFor();
   const current=await call('getStudentContext');
@@ -159,6 +162,49 @@ try {
   await page.getByText('Independent research',{exact:true}).first().waitFor();
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({ settingsThemeSurvivesReload:true, manualCourseSaved:true, browserErrors:errors.length }));
+  const interpretationTerm = await call('createSemester', {label:'Interpretation review', start:'2026-09-01', end:'2026-12-22'});
+  await call('selectSemester', {id: interpretationTerm.id});
+  await page.reload();
+  const disputedFile = {
+    name: 'ARCH 203 Fall 2026.pdf', mimeType: 'application/pdf',
+    buffer: Buffer.from(positionedPdf([
+      {text:'ARCH 202 - Design Workshop'},{text:'Instructor Information'},{text:'Alex Rivera'},
+      {text:'Email: tutorial4@example.edu'},{text:'Office: North Hall 203'},{text:'Office Hours: Wednesday 12:30-1:30'},
+      {text:'Late Assignments / Policy'},{text:'Late work loses 5% per day unless'},
+      {text:'an extension has been arranged with the instructor.'},
+    ]), 'base64'),
+  };
+  await page.locator('input[type=file]').first().setInputFiles(disputedFile);
+  await review(disputedFile.name);
+  await page.getByRole('heading', {name:'Which course code should be used?'}).waitFor();
+  const choices = page.getByLabel('Choices from the review');
+  assert.deepEqual(await choices.locator('option').allTextContents(), [
+    'Choose a value', 'ARCH 202 · syllabus', 'ARCH 203 · filename',
+  ]);
+  await choices.selectOption({label:'ARCH 202 · syllabus'});
+  await page.locator('.syllabus-region canvas:visible').waitFor();
+  assert.match(await page.locator('.resolution-quote').innerText(), /ARCH 202 - Design Workshop/);
+  await click(button('Use this answer'));
+  await click(button('← Back to uploaded syllabi'));
+  await click(button('Save 1 course & continue'));
+  await click(button('Skip timetable'));
+  await click(button('Skip for now'));
+  await page.getByRole('heading', {name:'Calendar', exact:true}).waitFor();
+  const imported = await call('getStudentContext');
+  assert.equal(imported.courses[0].code, 'ARCH 202');
+  assert.equal(imported.courses[0].details.term, 'Fall 2026');
+  const contacts = imported.courses[0].details.people;
+  assert.deepEqual(contacts.map(({name, email, office})=>[name, email, office]), [
+    ['Alex Rivera', 'tutorial4@example.edu', 'North Hall 203'],
+  ]);
+  assert.ok(imported.academicActivities.some(activity =>
+    activity.kind === 'officeHours' && activity.contactId === contacts[0].id && activity.optional && !activity.schedule));
+  assert.ok(imported.documents[0].knowledge.some(note => note.kind === 'policy' &&
+    note.text.includes('unless an extension has been arranged') && note.evidence.length === 2));
+  assert.equal(imported.sessions.length, 0);
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({session:'mobile course-code evidence and academic notes', contacts:contacts.length,
+    sourceOptions:2, persistedPolicy:true, studySessions:imported.sessions.length, browserErrors:errors.length}));
 } finally {
   await browser?.close();
   if (server.exitCode === null) {

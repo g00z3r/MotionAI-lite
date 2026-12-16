@@ -12,6 +12,9 @@ export async function callService<K extends ServiceName>(name: K, input: Service
   return result.data;
 }
 export const services: ApplicationServices = {
+  extractTimetable:input=>callService('extractTimetable',input),
+  previewTimetable:input=>callService('previewTimetable',input),
+  confirmTimetable:input=>callService('confirmTimetable',input),
   inspectDocument:input=>callService('inspectDocument',input),
   saveAssessmentGroup:input=>callService('saveAssessmentGroup',input),reportFlexibleAssessment:input=>callService('reportFlexibleAssessment',input),saveTeachingException:input=>callService('saveTeachingException',input),
   confirmSyllabus:i=>callService('confirmSyllabus',i),saveAcademicActivity:i=>callService('saveAcademicActivity',i),editAcademicActivity:i=>callService('editAcademicActivity',i),attendAcademicOpportunity:i=>callService('attendAcademicOpportunity',i),

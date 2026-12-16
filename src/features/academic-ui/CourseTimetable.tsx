@@ -7,7 +7,7 @@ import { classWeekdays, RecurrenceFields } from './RecurrenceFields';
 import { Evidence } from './SyllabusReview';
 
 const formId='timetable-draft';
-type ClassDraft=Pick<AcademicActivity,'id'|'location'|'title'> & {
+type ClassDraft=Pick<AcademicActivity,'id'|'location'|'title'|'section'|'delivery'> & {
   kind:typeof classKinds[number]; schedule:ActivitySchedule;
 };
 const editFrom=(s:StudentContext)=>s.today<s.semester.start?s.semester.start:s.today;
@@ -16,6 +16,7 @@ const classesFor=(s:StudentContext,courseId:string)=>
 
 export function timetableNeedsTimes(s:StudentContext,courseId:string){
   const classes=classesFor(s,courseId).map(row=>seriesAt(row,editFrom(s))).filter(row=>!row.cancelled&&!row.optional);
+  if (!classes.length && /\basynchronous\b/i.test(s.courses.find(course=>course.id===courseId)?.details?.delivery||'')) return false;
   return !classes.length||classes.some(row=>!row.schedule||!row.confirmed);
 }
 
@@ -37,7 +38,7 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
     setDraft(row);setBaseline(row);setNotice('');setCancelling('');
   }
   function change(row:ClassDraft){
-    const values=(draft:ClassDraft|null)=>draft&&[draft.kind,draft.title.trim(),draft.location?.trim()||'',draft.schedule.startDate,
+    const values=(draft:ClassDraft|null)=>draft&&[draft.kind,draft.title.trim(),draft.location?.trim()||'',draft.section?.trim()||'',draft.delivery?.trim()||'',draft.schedule.startDate,
       draft.schedule.endDate,draft.schedule.startTime,draft.schedule.endTime,draft.schedule.intervalWeeks??1,[...draft.schedule.weekdays].sort()];
     setDraft(row);dirty(JSON.stringify(values(row))!==JSON.stringify(values(baseline)),formId);
   }
@@ -94,6 +95,8 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
             onChange={event=>change({...draft,title:event.target.value})}/></label>
           <label>Location or link (optional)<input maxLength={300} value={draft.location||''}
             onChange={event=>change({...draft,location:event.target.value})}/></label>
+          <label>Section<input maxLength={80} value={draft.section||''} onChange={event=>change({...draft,section:event.target.value})}/></label>
+          <label>Delivery<input maxLength={100} value={draft.delivery||''} onChange={event=>change({...draft,delivery:event.target.value})}/></label>
         </div>
         <RecurrenceFields semester={s.semester} schedule={draft.schedule} onChange={schedule=>change({...draft,schedule})}/>
         <div className="syllabus-actions">
@@ -110,11 +113,11 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
         <p>{activityLabels[current.kind]} · {current.cancelled?'Removed from remaining timetable':!schedule?'Class times missing':current.optional?'Optional':current.confirmed?'Confirmed':'Times need confirmation'}</p>
         {schedule&&<p>{schedule.weekdays.map(day=>classWeekdays[day-1]).join(', ')} · {schedule.startTime}–{schedule.endTime}
           {' · '}{schedule.startDate} to {schedule.endDate}{schedule.intervalWeeks&&schedule.intervalWeeks>1?' · Every '+schedule.intervalWeeks+' weeks':''}
-          {current.location?' · '+current.location:''}</p>}
+          {current.location?' · '+current.location:''}{current.delivery?' · '+current.delivery:''}</p>}
         <Evidence evidence={row.evidence}/>
         <div className="syllabus-actions">
           <button className="secondary" disabled={!!draft||busy||termEnded} onClick={()=>begin({
-            id:row.id,kind:current.kind as ClassDraft['kind'],title:current.title,location:current.location,schedule:schedule||defaultSchedule
+            id:row.id,kind:current.kind as ClassDraft['kind'],title:current.title,location:current.location,section:current.section,delivery:current.delivery,schedule:schedule||defaultSchedule
           })}>{current.cancelled?'Restore class':schedule?'Edit class':'Add missing times'}</button>
           {!current.cancelled&&<button className="text-button" disabled={!!draft||busy||termEnded}
             onClick={()=>{if(window.confirm('Remove remaining classes for '+current.title+'?'))cancelClass(row.id,'all',date);}}>Remove class</button>}

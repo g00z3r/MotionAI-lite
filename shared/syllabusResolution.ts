@@ -24,6 +24,15 @@ type Term = Pick<StudentContext['semester'], 'start' | 'end'>;
 const has = (options?: unknown[]) => !!options?.length;
 const evidenceKey = (e: SourceEvidence) => JSON.stringify([e.page, e.locator, e.box?.x, e.box?.y, e.text]);
 export const uniqueSourceEvidence = (entries: SourceEvidence[]) => [...new Map(entries.map(e => [evidenceKey(e), e])).values()];
+function matchingDateEvidence(value: string, entries: SourceEvidence[]) {
+  const date = new Date(value + 'T00:00:00Z');
+  if (!Number.isFinite(date.getTime())) return [];
+  const month = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(date);
+  const day = date.getUTCDate();
+  const named = new RegExp(`\\b${month.slice(0, 3)}\\w*\\.?\\s+0?${day}(?:st|nd|rd|th)?\\b|\\b0?${day}(?:st|nd|rd|th)?\\s+${month.slice(0, 3)}\\w*\\b`, 'i');
+  return entries.filter(entry => entry.text.includes(value) || named.test(entry.text));
+}
+
 const groupKey = (a: DraftAssessment) => academicTitleKey(a.title);
 
 export function surroundingSource(evidence: SourceEvidence, rows: SyllabusSourceRow[] = []) {
@@ -39,7 +48,7 @@ export function surroundingSource(evidence: SourceEvidence, rows: SyllabusSource
   return { before, after, anchor };
 }
 
-export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: string[] = []): ResolutionTask[] {
+export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: string[] = [], includeOptionalContacts = false): ResolutionTask[] {
   const tasks: ResolutionTask[] = [];
   const groups = draft.assessments.filter(a => a.aggregate && a.include !== false);
   const firstByKey = new Map<string, DraftAssessment>();
@@ -48,9 +57,9 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
     const code = field === 'courseCode';
     const value = draft[field]?.trim();
     if (value && !(code && duplicateCode(value))) continue;
-    tasks.push({ id: field, field, entity: 'Course', question: code ? 'What is the course code?' : 'What is the course name?',
+    tasks.push({ id: field, field, entity: 'Course', question: code ? draft.courseCodeOptions?.length ? 'Which course code should be used?' : 'What is the course code?' : 'What is the course name?',
       evidence: draft.details?.evidence ?? [], context: code ? draft.warnings.filter(w => w.startsWith('Course code evidence')) : [],
-      candidates: [], response: 'text', validation: code ? 'Enter a unique course code, up to 30 characters.' : 'Enter a course name, up to 100 characters.',
+      candidates: code ? (draft.courseCodeOptions ?? []).filter(candidate => !duplicateCode(candidate.value)) : [], response: 'text', validation: code ? 'Enter a unique course code, up to 30 characters.' : 'Enter a course name, up to 100 characters.',
       unresolved: 'Keep the draft for later', required: true, value });
   }
   draft.assessments.forEach((row, index) => {
@@ -77,7 +86,7 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
     const dates = !row.aggregate && (has(row.dateOptions) || outside || row.deadlineStatus === 'tentative' || row.deadlineStatus === 'conflicting');
     const weights = has(row.weightOptions);
     if (dates || row.aggregate && (row.dueDate || row.start || row.end)) {
-      const candidates: Candidate[] = [...new Set(row.dateOptions ?? [])].map(value => ({ value, label: value }));
+      const candidates: Candidate[] = [...new Set(row.dateOptions ?? [])].map(value => ({ value, label: value, evidence: matchingDateEvidence(value, base.evidence) }));
       if (row.dueDate && row.deadlineStatus === 'tentative' && !outside) {
         candidates.unshift({ value: row.dueDate, label: `Keep ${row.dueDate} as tentative`, tentative: true });
       }
@@ -87,7 +96,8 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
         unresolved: 'Leave deadline unknown', required: outside || !!row.aggregate || row.quality?.status === 'conflicting', value: row.dueDate ?? undefined });
     }
     if (weights) tasks.push({ ...base, id: `weight:${index}`, field: 'weight', question: 'What percentage is this worth?',
-      candidates: [...new Set(row.weightOptions)].map(value => ({ value: String(value), label: `${value}%` })), response: 'percentage',
+      candidates: [...new Set(row.weightOptions)].map(value => ({ value: String(value), label: `${value}%`, evidence: base.evidence.filter(entry =>
+        [...entry.text.matchAll(/\b(\d+(?:\.\d+)?)\s*(?:%|percent\b)/gi)].some(match => Number(match[1]) === value)) })), response: 'percentage',
       validation: 'Enter a percentage from 0 to 100.', unresolved: 'Leave weight unknown', required: row.quality?.status === 'conflicting' });
     if (!dates && !weights && row.quality?.status === 'conflicting') tasks.push({ ...base, id: `conflict:${index}`, field: 'conflict',
       question: 'Keep these details for later review?', candidates: [], response: 'acknowledge', validation: 'Review the source before confirming the import.',
@@ -96,7 +106,7 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
       candidates: groups.filter(g => g !== row).map(g => ({ value: g.title, label: g.title, evidence: g.evidence?.slice(0, 1) })), response: 'choice',
       validation: 'Choose an included group, or keep the assessment on its own.', unresolved: 'Keep as standalone', required: true });
   });
-  draft.details?.people?.forEach((person, index) => {
+  if (includeOptionalContacts) draft.details?.people?.forEach((person, index) => {
     if (!person.email || person.name) return;
     tasks.push({ id: `contact:${index}`, index, field: 'contact', entity: person.email, question: 'Whose email address is this?',
       evidence: person.evidence ?? [], context: [], candidates: [], response: 'text', validation: 'Enter a name, up to 150 characters.',
@@ -107,7 +117,7 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
 
 /** Applies only a current task. Completion still goes through the normal import validator and Store. */
 export function applyResolution(draft: SyllabusDraft, term: Term, id: string, answer: ResolutionAnswer, usedCodes: string[] = []): SyllabusDraft {
-  const task = resolutionTasks(draft, term, usedCodes).find(entry => entry.id === id);
+  const task = resolutionTasks(draft, term, usedCodes, true).find(entry => entry.id === id);
   if (!task) throw new Error('This question has changed. Review the current details.');
   if (answer.kind === 'unresolved' && !task.unresolved) throw new Error(task.validation);
   if (answer.kind === 'unresolved' && (task.field === 'courseCode' || task.field === 'courseName' || task.field === 'contact')) return draft;

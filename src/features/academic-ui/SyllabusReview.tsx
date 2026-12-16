@@ -402,7 +402,8 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
     </>}
     {section==='Notes'&&<>
      <p>Grading conditions and other source notes will be saved with the document.</p>
-     {(draft.knowledge||[]).map((fact,i)=><details key={i} className="syllabus-row"><summary><strong>{fact.kind}</strong><span>{fact.text.slice(0,100)}</span></summary>
+     {(draft.knowledge||[]).map((fact,i)=><details key={i} className="syllabus-row"><summary><strong>{fact.kind}</strong><span>{fact.label ? fact.label + ' · ' : ''}{fact.text.slice(0,100)}</span></summary>
+      {fact.completeness === 'partial' && <p className="quiet">This excerpt may be incomplete. Check the source for the full passage.</p>}
       <label><input type="checkbox" checked={fact.include!==false} onChange={event=>update({...draft,knowledge:draft.knowledge?.map((f,n)=>i===n?{...f,include:event.target.checked}:f)})}/>Keep source note</label>
       <label>Note<textarea rows={3} maxLength={6000} value={fact.text} onChange={event=>update({...draft,knowledge:draft.knowledge?.map((f,n)=>i===n?{...f,text:event.target.value}:f)})}/></label>
       <Evidence evidence={fact.evidence} onOpen={chooseEvidence}/>

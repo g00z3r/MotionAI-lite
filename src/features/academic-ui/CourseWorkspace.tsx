@@ -18,8 +18,9 @@ const sections = ['Assessments', 'Timetable', 'Documents', 'Course info', 'Study
 export type CourseSection = typeof sections[number];
 export type CourseSelection = { id: string; section: CourseSection; assessmentId?: string; adding?: boolean };
 
-export function CourseWorkspace({ selection, select, grade, openWorkload, ...editor }: EditorProps & {
+export function CourseWorkspace({ selection, select, grade, openWorkload, openTimetableImport, ...editor }: EditorProps & {
   selection: CourseSelection; select: (selection: CourseSelection) => void; grade: (id: string) => void; openWorkload: (id: string) => void;
+  openTimetableImport: () => void;
 }) {
   const { s, openImport } = editor;
   const course = s.courses.find(item => item.id === selection.id) || s.courses[0];
@@ -27,6 +28,7 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, ...edi
   return <section className="workspace-page course-page">
     <div className="page-heading"><h1 tabIndex={-1}>Courses</h1>
       <div className="form-actions"><button onClick={openImport}>Import syllabi</button>
+        <button className="secondary" onClick={openTimetableImport}>Import timetable</button>
         <button className="secondary" onClick={() => select({ id: course?.id || '', section: 'Course info', adding: true })}>Add manually</button></div>
     </div>
     {!course && !selection.adding && <p className="empty-line">Upload your syllabi or add a course manually to get started.</p>}
@@ -69,6 +71,13 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, ...edi
 function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
   const [editing, setEditing] = useState(false);
   const people = editableContacts(course.details);
+  const statedHours = (contactId: string) => [...new Set(editor.s.academicActivities?.filter(activity =>
+    activity.kind === 'officeHours' && activity.courseId === course.id && activity.contactId === contactId &&
+    !activity.schedule && !activity.appointmentOnly).flatMap(activity => {
+      const source = activity.evidence?.[0]?.text.trim();
+      return source && /^(?:office|consultation|student) hours\s*[:–-]?\s*\S/i.test(source)
+        ? [source.replace(/\s+/g, ' ')] : [];
+    }))];
   return editing ? <CourseForm {...editor} course={course} done={() => setEditing(false)} cancel={() => setEditing(false)}/> : <>
     <div className="section-heading"><h3>Details</h3><button className="secondary" onClick={() => setEditing(true)}>Edit course</button></div>
     <p>{[deliveryLabel(course.details?.delivery), course.details?.section, course.details?.location].filter(Boolean).join(' · ') || 'No classroom details saved.'}</p>
@@ -77,6 +86,7 @@ function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
       <strong>{person.name || person.email || 'Course contact'}</strong>
       {person.name && person.email && <a href={'mailto:' + person.email}>{person.email}</a>}
       {(person.office || person.other) && <span>{[person.office, person.other].filter(Boolean).join(' · ')}</span>}
+      {statedHours(person.id).map(hours => <span key={hours}>{hours}</span>)}
     </li>)}</ul> : <p>No contacts saved.</p>}
   </>;
 }

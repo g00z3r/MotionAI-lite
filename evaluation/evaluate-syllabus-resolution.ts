@@ -34,7 +34,11 @@ const challengeOutlines = [
 
 if (!process.argv.includes('--micro-only')) {
   const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
-  const importers = baseline ? [['baseline', (await import(baseline)).importSyllabus], ['current', importSyllabus]] as const : [['current', importSyllabus]] as const;
+  const current = {version: 'current', importer: importSyllabus, tasks: resolutionTasks, issues: reviewIssues};
+  const baselineRoot = baseline && /^(.*)[/\\]server[/\\]/.exec(baseline)?.[1];
+  const importers = baseline ? [{version: 'baseline', importer: (await import(baseline)).importSyllabus,
+    tasks: baselineRoot ? (await import(baselineRoot + '/shared/syllabusResolution.ts')).resolutionTasks : resolutionTasks,
+    issues: baselineRoot ? (await import(baselineRoot + '/shared/syllabusReview.ts')).reviewIssues : reviewIssues}, current] : [current];
   for (const outline of process.argv.includes('--challenge') ? challengeOutlines : publicOutlines) {
     const filename = `pass10-mcgill-${outline.id}.pdf`;
     const bytes = await readFile(`data/syllabus-corpus/${filename}`);
@@ -44,10 +48,10 @@ if (!process.argv.includes('--micro-only')) {
     const state = createSeed();
     state.semester = { id: outline.id, label: outline.id, start, end };
     state.courses = [];
-    for (const [version, importer] of importers) {
+    for (const {version, importer, tasks: deriveTasks, issues} of importers) {
       const result = await importer({ filename, pdfBase64: bytes.toString('base64'), useSemesterYear: true }, state) as Awaited<ReturnType<typeof importSyllabus>>;
       const draft = result.draft!;
-      const tasks = resolutionTasks(draft, state.semester);
+      const tasks = deriveTasks(draft, state.semester);
       console.log(JSON.stringify({ version, id: outline.id,
         correctCode: draft.courseCode === outline.code, correctName: draft.courseName === outline.name,
         annotatedWeights: outline.weights.map(([label, weight, group]) => ({ label: label.source,
@@ -57,7 +61,7 @@ if (!process.argv.includes('--micro-only')) {
         annotatedChildren: outline.id==='psyc305' ? namedChildren.filter(([label,weight])=>draft.assessments.some(row=>
           label.test(row.title)&&row.weightPercent===weight&&/^assignments$/i.test(row.parentTitle??''))).length : undefined,
         requiredQuestions: tasks.filter(task => task.required).length, optionalQuestions: tasks.filter(task => !task.required).length,
-        blockingValidation: reviewIssues(draft,state).filter(issue=>issue.blocking).length,
+        blockingValidation: issues(draft,state).filter(issue=>issue.blocking).length,
         tasksWithAnySource: tasks.filter(task => task.evidence.length).length,
         resolvedTasksWithContext: tasks.filter(task => task.evidence.some(e => surroundingSource(e, result.sourceRows).before.length)).length,
         proposedAssessments: draft.assessments.map(row => [row.title, row.dueDate, row.weightPercent, row.parentTitle]),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ServiceName } from '../../shared/services';
+import { timetableFileSchema,timetableSelectionSchema } from '../features/academic/timetableImport';
 import { activitySchema, confirmSyllabusSchema, editActivitySchema, detailsSchema, syllabusFileSchema, groupInput, completionInput, exceptionInput } from '../features/academic/academicSchema';
 const date = z.iso.date();
 const id = z.string().min(1).max(200);
@@ -48,6 +49,7 @@ export const saveWorkloadSchema=z.object({remainingMinutes:minutes.min(1).nullab
       .refine(w=>(!w.source && !w.minutesPerPage)||w.activity==='reading','Select reading for source and pace.')
   }).strict();
 export const schemas: Record<ServiceName, z.ZodType> = {
+  extractTimetable:timetableFileSchema,previewTimetable:timetableSelectionSchema,confirmTimetable:timetableSelectionSchema,
   inspectDocument:z.object({id,search:z.string().trim().max(200).optional(),offset:z.number().int().min(0).max(120000).optional()}).strict(),
   confirmSyllabus:confirmSyllabusSchema,
   saveAssessmentGroup:groupInput,reportFlexibleAssessment:completionInput,saveTeachingException:exceptionInput,

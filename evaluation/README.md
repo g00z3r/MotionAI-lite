@@ -56,3 +56,13 @@ The eight cached outlines matched all 75 annotated assessments and nine timetabl
 ## Pass 10 verification
 
 `evaluate-syllabus-resolution.ts` checks the manually annotated public development and challenge papers. It also runs a 12-case constrained correction comparison, where abstention can be the correct answer. `evaluate-syllabus-onboarding.mjs` uses Playwright and an isolated production server to exercise the three public onboarding runs and a multi-format mobile correction and reload. The [Pass 10 report](../docs/PASS_10_SYLLABUS_RESOLUTION.md) gives the source downloads, fixture filenames, comparison commands and measured limits.
+
+## Pass 11 verification
+
+`evaluate-syllabus-reliability.ts` compares annotated contact fields, office-hours relationships, policy and weekly passage completeness, review questions, and warmed import wall time. It loads the importer and resolver from each revision. Use the cached source names and checksums embedded in the evaluator. The optional UBC outline is scored separately with `--holdout`. The [Pass 11 report](../docs/PASS_11_IMPORT_RELIABILITY.md) records the result, scope, and reproduction commands.
+
+## Pass 12 timetable verification
+
+Run `node --import tsx evaluation/evaluate-timetable.ts <private-screenshot.png>` with Tesseract 5 and English data available locally. The evaluator creates transformed variants in memory and scores complete meeting records against `data/timetable-eval/mcmaster-expected.json` or the path in `MOTION_TIMETABLE_ANNOTATIONS`. Each annotation is a JSON array containing weekday (Monday is 1), course code, section, meeting type, start, end and location. Three optional path arguments add the Grand Valley State grid, UC San Diego grid and Missouri State holdout in that order. Keep the supplied screenshot and its annotations in ignored storage. The [Pass 12 report](../docs/PASS_12_TIMETABLE_IMPORT.md) has public fixture details and observed limits.
+
+`node --import tsx evaluation/evaluate-timetable-browser.mjs <private-screenshot.png>` runs actual keyboard image paste, ordinary file selection, and end-to-end confirmation against an isolated built server. Set `MOTION_EVAL_PLAYWRIGHT` and `MOTION_EVAL_BROWSER` when using a Playwright installation and browser outside this checkout. The test grants clipboard access to seed the browser's clipboard. Motion consumes a regular paste event.

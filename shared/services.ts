@@ -1,5 +1,9 @@
 import type { AcademicGoal, AcademicProgress, Assessment, Availability, CheckInInput, CheckInResult, DailyBriefing, LocalDate, Schedule, ScheduleChangeProposal, StudentContext, StudentProfile, StudyLog, StudyReport, SyllabusImport, SyllabusResult } from './types';
+import type { TimetableExtraction, TimetableFile, TimetablePlan, TimetableSelection } from './timetable';
 export interface ApplicationServices {
+  extractTimetable(input:TimetableFile):Promise<TimetableExtraction>;
+  previewTimetable(input:TimetableSelection):Promise<TimetablePlan>;
+  confirmTimetable(input:TimetableSelection):Promise<{changed:number;courses:number}>;
   saveAssessmentGroup(input:{id?:string;courseId:string;title:string;weightPercent:number|null;componentIds:string[];mergeFromId?:string;flexible?:import('./types').FlexibleAssessment;optional?:boolean}):Promise<import('./types').AcademicActivity>;
   reportFlexibleAssessment(input:{id:string;date:string;completed:boolean}):Promise<import('./types').AcademicActivity>;
   saveTeachingException(input:{removeId:string;courseId?:string}|{courseId?:string;exception:Pick<import('./types').AcademicException,'title'|'startDate'|'endDate'> & {kind:NonNullable<import('./types').AcademicException['kind']>}}):Promise<import('./types').AcademicException[]>;

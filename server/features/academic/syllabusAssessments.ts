@@ -1,15 +1,16 @@
-import type { AcademicDocumentFact, DraftAssessment, SourceEvidence } from '../../../shared/types';
+import type { DraftAssessment, SourceEvidence } from '../../../shared/types';
 import { instant } from '../../../shared/calendarTime';
-import { rowEvidence, tableCellRole, type PdfRow } from './pdfLayout';
+import { columnsFromHeader, rowEvidence, tableCellRole, type PdfRow } from './pdfLayout';
 import { datePattern, syllabusDates, unannounced } from './syllabusDates';
 import { syllabusClock } from './syllabusActivities';
+import { cleanText } from './syllabusContext';
 
 type ParseDates = (text:string)=>ReturnType<typeof syllabusDates>;
 const weightPattern=/\b(\d{1,3}(?:\.\d+)?)\s*(?:%|percent\b)/gi;
 export const readWeights=(text:string)=>[...new Set([...text.matchAll(weightPattern)].map(match=>Number(match[1])).filter(value=>value<=100))];
 const isBullet=(text:string)=>/^\s*[-–—•▪◦·⁃]\s+/u.test(text);
 const titleText=(text:string)=>text.replace(/^\s*(?:\d+[.)]\s+|[-–—•▪◦·⁃]\s+)/u,'').replace(/[,:.\s]+$/,'').trim().slice(0,150);
-const assessmentSection=/\b(?:assessment|evaluation|grading|grade components?|course requirements)\b/i;
+const assessmentSection=/\b(?:assessments?|evaluations?|grading|grade components?|course requirements)\b/i;
 const gradedName=/\b(?:quizzes|assignments?|labs?|papers?|exams?|essays?|participation|homework|exercises|projects?|test|midterm|reports?|presentations?|blueprint|portfolios?)\b/i;
 const nextTo=(a:PdfRow,b:PdfRow)=>a.page===b.page&&a.column===b.column&&a.box.y-b.box.y<=Math.max(24,a.box.height*2.2)&&a.box.y>=b.box.y;
 export const tentativeDate=/\b(?:tentative(?:ly)?|provisional(?:ly)?|subject to change)\b/i;
@@ -98,13 +99,117 @@ export function assessmentFromEvidence(title:string, weightPercent:number|null, 
     quality:{status:dueDate&&weightPercent!==null?'confident':options.length&&!aggregate?'uncertain':'missing',reasons:parsed.reasons}};
 }
 
+/**
+ * Recover rows whose title, weight and deadline cells use different vertical
+ * alignment. Limit the fallback to an explicit header and a complete set of
+ * separate percentages. Leave ordinary and nested tables to their parser.
+ */
+function offsetGradingTable(rows: PdfRow[], index: number, parseDates: ParseDates) {
+  const header = rows[index], columns = columnsFromHeader(header);
+  const weightColumn = columns?.find(column => column.role === 'weight');
+  if (!columns || !weightColumn || !columns.some(column => column.role === 'date')) return;
+  const slashHeader = header.cells.some(cell => /^(?:assignment|assessment)s?\s*\//i.test(cell.text));
+  const table: {row: PdfRow; index: number; title?: string; weights: number[]; date: string}[] = [];
+  for (let i = index + 1; i < Math.min(rows.length, index + 100); i++) {
+    const row = rows[i];
+    if (row.tableColumns !== columns && row.tableColumns !== header.tableColumns || row.page !== header.page ||
+        columnsFromHeader(row) || /^\s*(?:total\b|\*\s*the\b)/i.test(row.text)) break;
+    const title = row.cells.find(cell => tableCellRole(row, cell) === 'title')?.text;
+    const weights = row.cells.filter(cell => tableCellRole(row, cell) === 'weight' && /^\s*\d+(?:\.\d+)?\s*%\s*$/.test(cell.text))
+      .flatMap(cell => readWeights(cell.text));
+    const date = row.cells.filter(cell => tableCellRole(row, cell) === 'date').map(cell => cell.text).join(' ');
+    table.push({row, index: i, title, weights, date});
+  }
+  const weighted = table.filter(entry => entry.weights.length);
+  if (weighted.length < 2 || weighted.some(entry => entry.weights.length !== 1) ||
+      Math.abs(weighted.reduce((sum, entry) => sum + entry.weights[0], 0) - 100) > 0.01 ||
+      !slashHeader && weighted.every(entry => entry.title && /^[\p{Lu}\d]/u.test(entry.title))) return;
+  const starts: number[] = [];
+  for (const [i, row] of weighted.entries()) {
+    const previous = weighted[i - 1]?.index ?? index;
+    const title = table.find(entry => entry.index > previous && entry.index <= row.index && entry.title &&
+      /^[\p{Lu}\d]/u.test(entry.title) && !isBullet(entry.title));
+    if (!title) return;
+    starts.push(title.index);
+  }
+  const assessments: DraftAssessment[] = [];
+  for (const [i, weightRow] of weighted.entries()) {
+    const start = starts[i], end = starts[i + 1] ?? table.at(-1)!.index + 1;
+    const lines = table.filter(entry => entry.index >= start && entry.index < end);
+    const titles = lines.filter(entry => entry.title);
+    if (!titles.length || titles.slice(1).some(entry => /^[\p{Lu}]/u.test(entry.title!) && !/\)$/.test(entry.title!))) return;
+    const label = cleanText(titles.map(entry => entry.title).join(' '));
+    const title = titleText(label.split(/\s+\(\s*\d+(?:\.\d+)?\s*%|\s+\*\*/)[0]);
+    if (title.length > 125 || !title) return;
+    const timing = weightRow.date && (datePattern.test(weightRow.date) || unannounced.test(weightRow.date))
+      ? weightRow.date : lines.map(entry => entry.date).filter(Boolean).join(' ');
+    const shares = [...label.matchAll(/(\d+(?:\.\d+)?)\s*%\s+for\s+(?:the\s+)?([\p{L}][\p{L}\d -]+?)(?=\s+and\s+\d|[.,;)]|$)/giu)];
+    const aggregate = /\b(?:quizzes|questions|workshops|assignments|exercises|reports|presentations|components)\b/i.test(title) ||
+      shares.length > 1 || /\d\s*%\s+for\b/i.test(label) && readWeights(label).length > 1;
+    const evidence = lines.slice(0, 30).map(entry => rowEvidence(entry.row));
+    assessments.push(assessmentFromEvidence(title, weightRow.weights[0], timing, parseDates, evidence, aggregate));
+    if (aggregate && shares.length >= 2 && Math.abs(shares.reduce((sum, match) => sum + Number(match[1]), 0) - weightRow.weights[0]) < 0.01) {
+      for (const [, weight, name] of shares) assessments.push({
+        ...assessmentFromEvidence(titleText(name.split(/\b(?:which|that|where|submitted|uploaded|presented)\b/i)[0]), Number(weight), '', parseDates, evidence), parentTitle: title,
+      });
+    }
+  }
+  return { assessments, consumed: table.map(entry => entry.index) };
+}
+
+function alignedGradeList(rows: PdfRow[], index: number, parseDates: ParseDates) {
+  const read = (row: PdfRow) => {
+    if (row.cells.length !== 3 || !/^\d+[.)]$/.test(row.cells[0].text) ||
+        !/^\d+(?:\.\d+)?\s*%$/.test(row.cells[2].text)) return;
+    return { ordinal: parseInt(row.cells[0].text), label: row.cells[1].text, weight: readWeights(row.cells[2].text)[0] };
+  };
+  if (read(rows[index])?.ordinal !== 1 || rows[index].tableColumns) return;
+  const scope = rows.slice(Math.max(0, index - 5), index).filter(row => row.page === rows[index].page && row.column === rows[index].column);
+  const heading = scope.reverse().find(row => assessmentSection.test(row.text));
+  if (!heading && !assessmentSection.test(rows[index].heading ?? '')) return;
+  const entries = [];
+  let i = index;
+  while (i < Math.min(index + 35, rows.length)) {
+    const row = rows[i], entry = read(row);
+    if (!entry || entry.ordinal !== entries.length + 1 || entry.weight === undefined ||
+        !nearbyGradeRows(rows[index], rows[Math.max(index, i - 1)], row)) break;
+    const lines = [row];
+    const next = rows[i + 1];
+    if (next && nearbyGradeRows(rows[index], row, next) && next.cells.length === 1 &&
+        Math.abs(next.cells[0].x - row.cells[1].x) <= 12 && /^\([^%]+\)$/.test(next.text)) {
+      entry.label += ' ' + next.text;
+      lines.push(next);
+      i++;
+    }
+    entries.push({ ...entry, lines });
+    i++;
+  }
+  if (entries.length < 2 || Math.abs(entries.reduce((sum, entry) => sum + entry.weight, 0) - 100) > 0.01) return;
+  return { assessments: entries.map(entry => assessmentFromEvidence(titleText(entry.label), entry.weight, '', parseDates, [...entry.lines, ...(heading ? [heading] : [])].map(rowEvidence))),
+    consumed: entries.flatMap(entry => entry.lines).map((_, offset) => index + offset) };
+}
+
+function nearbyGradeRows(first: PdfRow, previous: PdfRow, row: PdfRow) {
+  return first.page === row.page && first.column === row.column &&
+    previous.box.y - row.box.y >= 0 && previous.box.y - row.box.y <= 42 &&
+    (row.cells.length === 1 || [0, 1, 2].every(i => Math.abs(first.cells[i].x - row.cells[i].x) < 16));
+}
+
+
 export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, timezone:string) {
   const assessments:DraftAssessment[]=[], consumed=new Set<number>();
   for(let i=0;i<rows.length;i++){
     if(consumed.has(i))continue;
+    const interpreted = offsetGradingTable(rows, i, parseDates) ?? alignedGradeList(rows, i, parseDates);
+    if (interpreted) {
+      assessments.push(...interpreted.assessments);
+      for (const index of interpreted.consumed) consumed.add(index);
+      consumed.add(i);
+      continue;
+    }
     const row=rows[i],roles=row.tableColumns?.map(c=>c.role);
     if(gradingPolicy.test(row.text)||assessmentFragment.test(row.text))continue;
-    if(roles?.includes('date')&&roles.includes('weight')){
+    if(roles?.includes('title') && (roles.includes('date') || roles.includes('weight'))){
       const title=row.cells.find(cell=>tableCellRole(row,cell)==='title')?.text;
       const date=row.cells.filter(cell=>tableCellRole(row,cell)==='date').map(cell=>cell.text).join(' ');
       const weights=readWeights(row.cells.filter(cell=>tableCellRole(row,cell)==='weight').map(cell=>cell.text).join(' '));
@@ -206,25 +311,3 @@ export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, time
 }
 
 export const gradeFormula=/\b(?:grade|score|total)\s*[:=]\s*(?:min|max)\s*\(|\b(?:grade|marks?|points?)\b.{0,60}\b(?:capped at|points? available across|whichever is higher)\b/i;
-
-export function extractSourceNotes(rows:PdfRow[]):AcademicDocumentFact[] {
-  const facts:AcademicDocumentFact[]=[];
-  for(let i=0;i<rows.length;i++){
-    const row=rows[i],text=row.text;
-    const grading=gradingPolicy.test(text)||gradingPolicy.test(row.heading||'')||/\b(?:pass\s*[/–-]\s*fail|best\s+(?:\d+|of)|drop(?:ped)?\s+(?:the\s+)?lowest|lowest\s+\w+\s+(?:will be|is)\s+dropped|bonus\s+(?:marks?|points?|grades?|credit)|extra credit|grading (?:schemes?|options?)|(?:alternative|alternate)\s+(?:grading|weighting|assessment)|(?:weight|marks?)\b.{0,65}\b(?:transfer|reallocat|redistribut)|\d+\s+[\p{L} -]+?\s*[x×]\s*\d+(?:\.\d+)?\s*%)\b/iu.test(text)
-      ||/\b(?:participation|attendance)\b.{0,50}\b(?:mandatory|required)\b/i.test(text)||gradeFormula.test(text)
-      ||/\b(?:points|marks)\b/i.test(row.heading||'')&&/\[\s*0\s*,\s*\d+(?:\.\d+)?\s*\]/.test(text);
-    const repeated=/\d+\s+[\p{L} -]+?\s*[x×]\s*\d+(?:\.\d+)?\s*%/iu.test(text);
-    const policy=/^\s*(?:late (?:assignments?|work|submissions?)|submission policy|attendance policy)\b/i.test(text);
-    const reading=/^\s*(?:assigned|required) readings?\s*:/i.test(text);
-    const topic=/^\s*week\s+\d+\s*[|:–-]/i.test(text)&&!(/reading week|no class/i.test(text));
-    const cancellation=/\b(?:no (?:class(?:es)?|lectures?|tutorials?|labs?)|cancelled)\b/i.test(text)&&datePattern.test(text);
-    if(!grading&&!repeated&&!policy&&!reading&&!topic&&!cancellation)continue;
-    const evidence=[rowEvidence(row)];
-    const next=rows[i+1];
-    if((grading||repeated||policy)&&next&&next.heading===row.heading&&nextTo(row,next)&&!/^\s*\d+[.)]/.test(next.text))evidence.push(rowEvidence(next));
-    facts.push({kind:grading||repeated?'grading':policy?'policy':reading?'reading':topic?'topic':'cancellation',text:evidence.map(e=>e.text).join(' ').slice(0,6000),evidence});
-    if(facts.length>=60)break;
-  }
-  return facts;
-}

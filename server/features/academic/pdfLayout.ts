@@ -3,7 +3,7 @@ import { ServiceError } from '../../core/errors';
 
 export interface PdfCell {text:string;x:number;y:number;width:number;height:number;font?:string}
 export interface PdfRow {
-  page:number;text:string;originalText?:string;originalBox?:SourceEvidence['box'];cells:PdfCell[];box:NonNullable<SourceEvidence['box']>;
+  page:number;pageHeight?:number;furniture?:boolean;text:string;originalText?:string;originalBox?:SourceEvidence['box'];cells:PdfCell[];box:NonNullable<SourceEvidence['box']>;
   heading?:string;locator?:string;method:SourceEvidence['method'];column?:number;tableColumns?:TableColumn[];
 }
 export interface PdfLayout {text:string;rows:PdfRow[];pages:number;tables:number;milliseconds:number}
@@ -32,7 +32,7 @@ export function tableCellRole(row:PdfRow,cell:PdfCell):TableRole|undefined {
 export function columnsFromHeader(row:PdfRow):TableColumn[]|undefined {
   if(row.cells.length<2)return;
   const cols=row.cells.map(({text,x,width}):TableColumn=>{
-    const title=/^(?:(?:method of |graded )?(?:assessment|evaluation)(?: (?:task|type|item|method))?s?|assignments?|tasks?|components?|items?(?: graded)?|grade components?)$/i.test(text);
+    const title=/^(?:assignments?\s*\/\s*evaluations?|assessments?\s*\/\s*(?:assignments?|evaluations?))$/i.test(text) || /^(?:(?:method of |graded )?(?:assessment|evaluation)(?: (?:task|type|item|method))?s?|assignments?|tasks?|components?|items?(?: graded)?|grade components?)$/i.test(text);
     const weight=/^(?:%|(?:grade )?weight(?:ing)?s?(?:\s*\(?%\)?)?|% of (?:final )?grade|percentage|value)$/i.test(text);
     const deadline=/^(?:due(?: date)?s?|deadlines?|submission date|assessment date)$/i.test(text);
     const release=/^(?:releas(?:e|ed|es)(?: (?:on|date))?|opens?(?: on| date)?|available(?: on| from)?|posted(?: on| date)?)$/i.test(text);
@@ -67,12 +67,13 @@ function markStructure(rows:PdfRow[], heights:Map<number,number>) {
     const pages=margins.get(key)||new Set<number>();pages.add(row.page);margins.set(key,pages);
   }
   for(const row of rows){
-    if(isMargin(row)&&(/^\s*(?:page )?\d+(?: of \d+)?\s*$/i.test(row.text)||(margins.get(repeatKey(row.text))?.size||0)>1))continue;
+    row.pageHeight = heights.get(row.page);
+    if(isMargin(row)&&(/^\s*(?:page )?\d+(?: of \d+)?\s*$/i.test(row.text)||(margins.get(repeatKey(row.text))?.size||0)>1)){row.furniture=true;continue;}
     if(previous&&row.column!==previous.column)heading='';
     if(previous&&row.page!==previous.page&&row.box.y<(heights.get(row.page)||792)*0.68)table=undefined;
     const header=columnsFromHeader(row);
     const shortHeading=row.text.length<110&&row.cells.length===1&&!/\d\s*%|\d{1,2}:\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+\d/i.test(row.text)&&
-      (/^[A-Z\s&\d.:–-]+$/.test(row.text)||/^(?:[IVX\d.]+\s+)?(?:course (?:requirements|evaluation|information|description)|grading|assessments?|evaluation|office hours|lectures?|tutorials?|laborator\w*|schedule|polic\w*|academic integrity|required readings|references|textbooks|late assignments)\b(?:\s+\w+){0,4}\s*:?$/i.test(row.text));
+      (/^[A-Z\s&\d.:–\/-]+$/.test(row.text)||/^(?:[IVX\d.]+\s+)?(?:course (?:requirements|evaluation|information|description)|grading|assessments?|evaluation|office hours|lectures?|tutorials?|laborator\w*|schedule|polic\w*|academic integrity|required readings|references|textbooks|late assignments)\b(?:\s+\w+){0,4}\s*:?$/i.test(row.text));
     if(header){table=header;tables++;if(header.some(c=>c.role==='scheduleDate'))heading='Week schedule';}
     else if(shortHeading){heading=row.text.slice(0,300);table=undefined;}
     else if(table&&previous?.page===row.page&&previous.box.y-row.box.y>Math.max(30,previous.box.height*2.6))table=undefined;
@@ -83,7 +84,7 @@ function markStructure(rows:PdfRow[], heights:Map<number,number>) {
   return tables;
 }
 
-export async function extractPdfLayout(input:SyllabusImport):Promise<PdfLayout>{
+export async function extractPdfLayout(input:SyllabusImport,{allowImageOnly=false}={}):Promise<PdfLayout>{
   const started=performance.now(),bytes=pdfBytes(input);
   const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
   const loading=getDocument({data:new Uint8Array(bytes),isEvalSupported:false,verbosity:0,stopAtErrors:true});
@@ -137,7 +138,7 @@ export async function extractPdfLayout(input:SyllabusImport):Promise<PdfLayout>{
     throw new ServiceError('INVALID_PDF',encrypted?'This PDF is password protected. Upload an unlocked copy.':'Could not read this PDF. Choose a valid text PDF or enter the course manually.');
   }finally{clearTimeout(timer);await loading.destroy().catch(()=>undefined);}
   const text=rows.map(row=>row.text).join('\n');
-  if(text.replace(/\s/g,'').length<20)throw new ServiceError('NO_PDF_TEXT','No readable text found. Scanned PDFs need OCR. You can open this PDF and enter the course details manually.');
+  if(!allowImageOnly&&text.replace(/\s/g,'').length<20)throw new ServiceError('NO_PDF_TEXT','No readable text found. Scanned PDFs need OCR. You can open this PDF and enter the course details manually.');
   const tables=markStructure(rows,heights);
   return {text,rows,pages,tables,milliseconds:performance.now()-started};
 }

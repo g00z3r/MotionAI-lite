@@ -22,7 +22,7 @@ export function DocumentText({ id, close }: { id: string; close: () => void }) {
     {result.isError && <p role="alert">{result.error.message}</p>}
     {result.data && <>
       {result.data.knowledge.length > 0 && <details><summary>Previously saved source notes</summary>
-        <ul>{result.data.knowledge.map((note, index) => <li key={index}>{note.text} {note.evidence.map(e => e.locator||'p. ' + e.page).join(', ')}</li>)}</ul>
+        <ul>{result.data.knowledge.map((note, index) => <li key={index}>{note.label && <strong>{note.label} · </strong>}{note.text} {note.completeness === 'partial' && <em>Excerpt may be incomplete. </em>}{note.evidence.map(e => e.locator||'p. ' + e.page).join(', ')}</li>)}</ul>
       </details>}
       {result.data.passages.length ? <ol start={criteria.offset + 1}>{result.data.passages.map((passage, index) =>
         <li key={index}><small>{passage.locator||'Page '+passage.page}</small> {passage.text}</li>)}</ol> : <p>No rows match this phrase.</p>}

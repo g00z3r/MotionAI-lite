@@ -6,6 +6,7 @@ import { CourseWorkspace, type CourseSelection } from './CourseWorkspace';
 import { SetupUpload, type EditorProps } from './Editors';
 import { EventDetails } from './EventDetails';
 import { OnboardingFlow } from './OnboardingFlow';
+import { TimetableImport } from './TimetableImport';
 import { Planner, type EventStart } from './Planner';
 import { StudySessionControls, useStudySession } from './StudySession';
 import { syncLegacySystemTheme } from './theme';
@@ -15,7 +16,7 @@ import type { CalendarEntry } from './calendarLayout';
 import { clockValue } from './workspaceDates';
 
 const pages = ['Today', 'Calendar', 'Courses', 'Progress', 'Settings'] as const;
-type Page = typeof pages[number] | 'Import' | 'Onboarding';
+type Page = typeof pages[number] | 'Import' | 'Timetable import' | 'Onboarding';
 type Dialog =
   | { kind: 'quick' }
   | { kind: 'event'; entry: CalendarEntry }
@@ -293,7 +294,7 @@ export default function App() {
       <nav className="primary-nav" aria-label="Main navigation">
         {pages.map(item => <button
           key={item}
-          aria-current={(item === page || (page === 'Import' && item === 'Courses') || (isOnboardingView && item === 'Today')) ? 'page' : undefined}
+          aria-current={(item === page || ((page === 'Import' || page === 'Timetable import') && item === 'Courses') || (isOnboardingView && item === 'Today')) ? 'page' : undefined}
           onClick={() => {
             if (s && item !== 'Today' && (s.courses.length === 0 || activeOnboarding[s.semester.id])) {
               setActiveOnboarding(prev => ({ ...prev, [s.semester.id]: false }));
@@ -384,7 +385,13 @@ export default function App() {
           select={openCourse}
           grade={openGrade}
           openWorkload={id => openWorkflow({ view: 'workload', id })}
+          openTimetableImport={() => go('Timetable import')}
         />}
+
+        {page === 'Timetable import' && <section className="workspace-page import-page">
+          <div className="page-heading"><h1 tabIndex={-1}>Import timetable</h1><button className="secondary" onClick={()=>go('Courses')}>Back to courses</button></div>
+          <TimetableImport s={s} save={save} onDone={()=>{setCalendarDate(s.today);go('Calendar');}}/>
+        </section>}
 
         {page === 'Progress' && <Progress
           s={s}

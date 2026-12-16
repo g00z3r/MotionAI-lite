@@ -10,6 +10,7 @@ import { classWeekdays } from './RecurrenceFields';
 import { SyllabusReview } from './SyllabusReview';
 import { discardCourseSetup, loadCourseSetup, loadImportQueue, readCourseSource, saveImportQueue, type SavedCourseSetup, type SetupProgress } from './syllabusDraftStorage';
 import { monthDay } from './workspaceDates';
+import { TimetableImport } from './TimetableImport';
 
 type QueueStatus = 'reading' | 'ready' | 'attention' | 'error' | 'saving' | 'saved';
 
@@ -112,7 +113,7 @@ export function OnboardingFlow({
   onSkip: () => void;
 }) {
   const { s, save, dirty, refresh } = editor;
-  const [step, setStep] = useState<'upload' | 'review' | 'preferences'>('upload');
+  const [step, setStep] = useState<'upload' | 'review' | 'timetable' | 'preferences'>('upload');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [useSemesterYear, setUseSemesterYear] = useState(false);
@@ -323,7 +324,7 @@ export function OnboardingFlow({
     if (failedCount === 0 && queue.every(item => item.status === 'saved' || candidates.some(c => c.id === item.id))) {
       dirty(false, 'bulk-onboarding');
       if (mode === 'onboarding') {
-        setStep('preferences');
+        setStep('timetable');
       } else {
         onComplete(combinedSaved);
       }
@@ -423,6 +424,7 @@ export function OnboardingFlow({
     ? [
         { id: 'upload', label: 'Upload syllabi' },
         { id: 'review', label: 'Review courses' },
+        { id: 'timetable', label: 'Timetable' },
         { id: 'preferences', label: 'Optional preferences' },
         { id: 'calendar', label: 'Semester calendar' }
       ]
@@ -546,6 +548,7 @@ export function OnboardingFlow({
       <div className="onboarding-footer">
         <div className="form-actions">
           <button type="button" className="secondary" onClick={onAddManual}>Add a course manually</button>
+          {mode === 'onboarding' && <button type="button" className="secondary" onClick={()=>setStep('timetable')}>Import a timetable</button>}
           {mode === 'onboarding' && (
             <button type="button" className="text-button" onClick={onSkip}>Skip to empty calendar</button>
           )}
@@ -646,7 +649,7 @@ export function OnboardingFlow({
 
               {item.error && <p className="syllabus-issue" role="alert">{item.error}</p>}
               {!includedAssessments.length&&<p className="quiet">No assessments were extracted. Review this syllabus to add them.</p>}
-              {item.draft.warnings.filter(warning=>warning.startsWith('Document term')).map(warning=><p key={warning} className="quiet">{warning}</p>)}
+              {item.draft.warnings.filter(warning=>/^(?:Document term|Term inferred|The syllabus gives)/.test(warning)).map(warning=><p key={warning} className="quiet">{warning}</p>)}
 
               {timedClasses.length > 0 && (
                 <label>
@@ -720,7 +723,7 @@ export function OnboardingFlow({
           )}
           {readyCount === 0 && savedCount > 0 && (
             <button type="button" disabled={batchSaving} onClick={() => {
-              if (mode === 'onboarding') setStep('preferences');
+              if (mode === 'onboarding') setStep('timetable');
               else onComplete(savedIds);
             }}>
               {mode === 'onboarding' ? 'Continue' : 'Done'}
@@ -736,6 +739,11 @@ export function OnboardingFlow({
           </button>
         )}
       </div>
+    </div>}
+
+    {step === 'timetable' && <div className="settings-stack">
+      <p>Your syllabi tell us what you’re studying. Upload your timetable so Motion knows when you’re in class.</p>
+      <TimetableImport s={s} save={save} onDone={()=>setStep('preferences')} onBack={()=>setStep('preferences')}/>
     </div>}
 
     {step === 'preferences' && <div className="settings-stack">

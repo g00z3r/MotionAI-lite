@@ -5,10 +5,10 @@ const dayMs=86400000;
 export const calendarDay=(date:string,n:number)=>new Date(Date.parse(`${date}T12:00:00Z`)+n*dayMs).toISOString().slice(0,10);
 export const calendarWeekday=(date:string)=>(new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7+1;
 const minute=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
-export const activityLabels:Record<AcademicActivity['kind'],string>={lecture:'Lecture',tutorial:'Tutorial',lab:'Lab',seminar:'Seminar',officeHours:'Office hours',review:'Review session',help:'Help session',reading:'Reading',preparation:'Preparation',assessment:'Assessment'};
-export const classKinds=['lecture','tutorial','lab','seminar'] as const;
+export const activityLabels:Record<AcademicActivity['kind'],string>={lecture:'Lecture',tutorial:'Tutorial',lab:'Lab',seminar:'Seminar',workshop:'Workshop',class:'Class',officeHours:'Office hours',review:'Review session',help:'Help session',reading:'Reading',preparation:'Preparation',assessment:'Assessment'};
+export const classKinds=['lecture','tutorial','lab','seminar','workshop','class'] as const;
 export const isClassKind=(kind: AcademicActivity['kind']):kind is typeof classKinds[number]=>
- kind==='lecture'||kind==='tutorial'||kind==='lab'||kind==='seminar';
+ classKinds.some(value=>value===kind);
 export const eventLabels = {personal:'Personal',work:'Work shift',appointment:'Appointment',timeOff:'Time off'} as const;
 export function deliveryLabel(value?:string|null) {
  const key=value?.trim().toLowerCase().replace(/[.\s&_-]+/g,' ')?.trim();

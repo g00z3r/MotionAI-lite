@@ -44,7 +44,7 @@ function viewportBox(viewport: RenderedPage['viewport'], {x,y,width,height}: Non
  return {left:Math.min(x1,x2),top:Math.min(y1,y2),right:Math.max(x1,x2),bottom:Math.max(y1,y2)};
 }
 
-export function SyllabusSourcePage({file,page,onPage,evidence,region}:{file:File;page:number;onPage?:(page:number)=>void;evidence?:SourceEvidence;region?:SourceEvidence['box']}){
+export function SyllabusSourcePage({file,page,onPage,evidence,region,relativeBox=false,sourceLabel='syllabus'}:{file:File;page:number;onPage?:(page:number)=>void;evidence?:SourceEvidence;region?:SourceEvidence['box'];relativeBox?:boolean;sourceLabel?:string}){
  const canvas = useRef<HTMLCanvasElement>(null);
  const scroll = useRef<HTMLDivElement>(null);
  const [source, setSource] = useState<{file:File; document:PDFDocumentProxy; cache:ReturnType<typeof createSyllabusPageCache>}>();
@@ -56,7 +56,10 @@ export function SyllabusSourcePage({file,page,onPage,evidence,region}:{file:File
  const failedHere = failed?.file === file && (failed.page === undefined || failed.page === page);
  const drawing = !failedHere && rendered?.number !== page;
  const focused = !!region;
- const box = rendered && rendered.number === evidence?.page && evidence.box ? viewportBox(rendered.viewport,evidence.box) : undefined;
+ const box = rendered && rendered.number === evidence?.page && evidence.box ? relativeBox ? {
+  left:evidence.box.x*rendered.canvas.width,top:evidence.box.y*rendered.canvas.height,
+  right:(evidence.box.x+evidence.box.width)*rendered.canvas.width,bottom:(evidence.box.y+evidence.box.height)*rendered.canvas.height
+ } : viewportBox(rendered.viewport,evidence.box) : undefined;
  const crop = rendered && rendered.number === page && region ? viewportBox(rendered.viewport,region) : undefined;
  const left = crop && rendered ? Math.max(0,Math.min(rendered.canvas.width-1,Math.floor(crop.left))) : 0;
  const top = crop && rendered ? Math.max(0,Math.min(rendered.canvas.height-1,Math.floor(crop.top))) : 0;
@@ -117,7 +120,7 @@ export function SyllabusSourcePage({file,page,onPage,evidence,region}:{file:File
   </div>}
   <div className={focused?'syllabus-region':'syllabus-page-scroll'} ref={scroll} aria-busy={drawing}>
    <div className="syllabus-page">
-    <canvas ref={canvas} hidden={!rendered || focused && !crop} aria-hidden={focused || undefined} aria-label={`Original syllabus page ${rendered?.number ?? page}`}/>
+    <canvas ref={canvas} hidden={!rendered || focused && !crop} aria-hidden={focused || undefined} aria-label={`Original ${sourceLabel} page ${rendered?.number ?? page}`}/>
     {mark&&<span className="syllabus-page-mark" aria-hidden="true" style={mark}/>}
    </div>
    {(drawing||failedHere)&&<span className="syllabus-page-status" role="status">
