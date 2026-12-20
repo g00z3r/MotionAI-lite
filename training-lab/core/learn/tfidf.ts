@@ -1,0 +1,56 @@
+// TF-IDF vectorizer with appended standardized numeric features. Pure and
+// deterministic: vocabulary order is lexicographic, so artifacts are reproducible.
+import type { Featurized } from '../tasks/common';
+
+export interface Vectorizer {
+  vocab: string[];
+  idf: number[];
+  numericNames: string[];
+  numericMean: number[];
+  numericStd: number[];
+  numericWeight: number;
+}
+export interface SparseVector { indices: number[]; values: number[] }
+
+export function fitVectorizer(examples: Featurized[], numericNames: string[], minDf = 2, numericWeight = 0.5): Vectorizer {
+  const df = new Map<string, number>();
+  for (const ex of examples) for (const token of new Set(ex.tokens)) df.set(token, (df.get(token) ?? 0) + 1);
+  const vocab = [...df.entries()].filter(([, count]) => count >= minDf).map(([token]) => token).sort();
+  const n = examples.length;
+  const idf = vocab.map(token => Math.log((1 + n) / (1 + df.get(token)!)) + 1);
+  const dims = numericNames.length;
+  const numericMean = new Array(dims).fill(0), numericStd = new Array(dims).fill(0);
+  for (const ex of examples) ex.numeric.forEach((v, i) => { numericMean[i] += v / Math.max(1, n); });
+  for (const ex of examples) ex.numeric.forEach((v, i) => { numericStd[i] += (v - numericMean[i]) ** 2 / Math.max(1, n); });
+  return { vocab, idf, numericNames, numericMean, numericStd: numericStd.map(s => Math.sqrt(s) || 1), numericWeight };
+}
+
+export function vectorDimension(v: Vectorizer) { return v.vocab.length + v.numericNames.length; }
+
+/** Binary search over the sorted vocabulary (no Map needed after reload). */
+function indexOf(vocab: string[], token: string) {
+  let lo = 0, hi = vocab.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const cmp = vocab[mid] < token ? -1 : vocab[mid] > token ? 1 : 0;
+    if (cmp === 0) return mid;
+    if (cmp < 0) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+
+export function transform(v: Vectorizer, ex: Featurized): SparseVector {
+  const counts = new Map<number, number>();
+  for (const token of ex.tokens) {
+    const i = indexOf(v.vocab, token);
+    if (i >= 0) counts.set(i, (counts.get(i) ?? 0) + 1);
+  }
+  const entries = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([i, tf]) => [i, (1 + Math.log(tf)) * v.idf[i]] as [number, number]);
+  const norm = Math.sqrt(entries.reduce((s, [, x]) => s + x * x, 0)) || 1;
+  const indices = entries.map(([i]) => i), values = entries.map(([, x]) => x / norm);
+  ex.numeric.forEach((x, k) => {
+    const scaled = ((x - v.numericMean[k]) / v.numericStd[k]) * v.numericWeight;
+    if (scaled !== 0) { indices.push(v.vocab.length + k); values.push(Math.max(-5, Math.min(5, scaled))); }
+  });
+  return { indices, values };
+}

@@ -12,7 +12,11 @@
     "start": "node --import tsx server/index.ts",
     "test": "tsx --test tests/*.test.ts",
     "eval:syllabus": "tsx evaluation/evaluate-syllabus.ts --all",
-    "probe:syllabus": "tsx evaluation/probe-syllabus.ts --all"
+    "probe:syllabus": "tsx evaluation/probe-syllabus.ts --all",
+    "lab": "node --import tsx training-lab/cli.ts",
+    "lab:start": "node training-lab/launch.mjs",
+    "lab:build": "vite build --config training-lab/vite.config.ts",
+    "lab:collect": "node --import tsx training-lab/collect/collect.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.80",

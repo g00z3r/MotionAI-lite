@@ -187,3 +187,39 @@ Pass 1 uses the existing simulated workspace date. The allocator still reports u
 - Integrated a quiet "Worth a few minutes" section into Today with Done, Later, Not useful and Undo, plus prefilled Add to calendar and Update what's left. Focus lines appear in Today rows and `EventDetails`. The simplicity audit fixed the blank Today "Add block" form and hid the optional-review target jargon in Progress unless optional review is on. It also recorded reviewed-and-kept decisions for the Today header, the summary and the Calendar toolbar.
 - Verified the production build, 117 application tests (`tests/learning-guidance-pass14-3.test.ts`) and adaptation smoke (4/4). Scheduling and workload evaluators were byte-identical to baseline apart from timing; the shared Fall 2026 fixture was extracted to `evaluation/fall2026-fixture.ts`. The new `evaluation/evaluate-learning.ts` passed: ≤3 items per day, ≤1 in crunch, 0 duplicates, 0 expired, 80/80 topic accuracy against annotated week numbering, 0 topics named without syllabus evidence, and workload and allocation unchanged by responses on 4/4 dates. Headless Edge passed at `1440×900` and `390×844` (`tests/browser-learning-pass14-3.ts`, plus the 14.2, 14.1 and 14 browser scripts re-run), and a live in-app walkthrough covered quiet, crunch and full days. See the [Pass 14.3 report](docs/PASS_14_3_CONTEXTUAL_GUIDANCE.md).
 - Remaining: measuring the topic hit rate on real imported syllabi (orientation weeks and alternating schedules stay generic), real-student usefulness and pressure studies, screen-reader and real-device touch checks, and the separate Pass 13C/13D importer work.
+
+## Pass 15A — Autonomous Syllabus Training Lab
+
+Delivered `training-lab/`, a standalone, local-first development environment, plus the operator-independence addendum:
+- One core library with CLI (`npm run lab`), HTTP API and React GUI (`npm run lab:start`, `Start Training Lab.bat`, `start-lab.command`).
+- Corpus import with sha256 dedupe, facets and provenance, and a persistent, resumable queue.
+- Source-linked review with derived verification levels (human/agent verify; automatic, external-AI and legacy fixtures cannot) and a revision log.
+- Prioritized review with random audits, and an AI batch review workflow that only proposes.
+- Versioned datasets, and leakage-safe stratified splits with a locked test split.
+- TF-IDF/logistic models for `date-role` and `section-kind`, document-level interpreter metrics, a promotion gate with rollback, export, and byte-identical `reproduce`.
+- A robots-aware collector. Approved run: 10 public McMaster outlines imported, 3 duplicates, and 2 skipped because robots.txt disallows them.
+
+The importer and student app are unchanged.
+
+Evidence (15 real syllabi, agent-verified):
+- Interpreter on test: records P/R 0.92/0.82, fields 0.88/0.74, parent links 0.41, complete-document correctness 0/4.
+- `date-role` model on test: macro-F1 0.659 against baseline 0.288.
+- `section-kind` on test: 0.509 against 0.503.
+- The gate refused both models on class-recall regressions.
+- `npm test` 128/128. Details: [docs/PASS_15A_TRAINING_LAB.md](docs/PASS_15A_TRAINING_LAB.md). Guide: [docs/TRAINING_LAB_GUIDE.md](docs/TRAINING_LAB_GUIDE.md).
+
+**Follow-up 15B.1 (importer course-code recognition).** The Lab found that 8 of 10 collected outlines had no course code. `syllabusIdentity.ts` now recognizes:
+- two-word subjects
+- letter-prefixed course numbers
+- abbreviated and full subjects for the same number
+- bare cover numbers paired with a filename code
+- a term trailing the title row, which no longer ends up in the course name
+
+Filename evidence ignores document words and years. Results:
+- Collected outlines: course codes went from 2/10 to 10/10, and course names from 4/10 to 10/10.
+- No change on the 15 reviewed documents, the Lab validation metrics or the four syllabus evaluators.
+
+`importerVersion` is now `15B.1`. `npm test` passes 135/135, including 6 identity tests and 1 Lab test.
+
+Remaining: review the 10 collected outlines; human re-verification of agent labels; more verified `other` and `course-info` examples; adopting a model in the importer only after it passes the gate on a larger corpus.
+

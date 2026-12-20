@@ -1,0 +1,201 @@
+// Evaluation: task-level (model vs interpreter baseline) and document-level
+// (interpreter output vs fully reviewed gold documents). Every run is saved.
+import { join } from 'node:path';
+import { latestDataset, readExamples, readGoldDocuments, readManifest } from './dataset';
+import type { GoldDocument } from './examples';
+import { readMeta, readSource, sourcePath } from './corpus';
+import { classification, ratio } from './metrics';
+import { taskDefinitions } from './learn/predict';
+import { alignRecords, draftRecords, sameValue, type DraftRecord } from './records';
+import { recordFields, recordKinds, type SplitName, type TaskName } from './schemas';
+import { LabError, codeCommit, labPath, now, readJson, writeJson } from './storage';
+import { loadModel, predictLabels } from './train';
+import { surfaceIndex } from './tasks/dateRole';
+import { getInterpreter, readInterpretation } from './interpreters';
+
+const runsDir = () => labPath('evaluations');
+async function saveRun<T extends object>(kind: string, run: T): Promise<T & { id: string; kind: string; at: string; testPeeks?: number }> {
+  const id = `${now().replace(/[:.]/g, '-')}-${kind}`;
+  const testPeeks = (run as { split?: string }).split === 'test' ? (await listRuns()).filter(r => r.split === 'test').length + 1 : undefined;
+  const record = { id, kind, at: now(), codeCommit: codeCommit(), command: process.argv.slice(2).join(' '), ...(testPeeks ? { testPeeks } : {}), ...run };
+  await writeJson(join(runsDir(), `${id}.json`), record);
+  return record;
+}
+export async function listRuns() {
+  const { readdir } = await import('node:fs/promises');
+  const files = await readdir(runsDir()).catch(() => [] as string[]);
+  const runs = [];
+  for (const f of files.filter(f => f.endsWith('.json')).sort().reverse()) runs.push(await readJson<Record<string, unknown> & { id: string; split?: string; kind: string }>(join(runsDir(), f)));
+  return runs;
+}
+
+function requireTestFlag(split: SplitName, allowTest?: boolean) {
+  if (split === 'test' && !allowTest) throw new LabError('TEST_SPLIT', 'The test split is held out. Pass --split test explicitly (it is logged as a test peek).');
+}
+
+/** Model vs interpreter baseline on the same examples. */
+export async function evaluateModel(options: { task: TaskName; version: string; datasetVersion?: string; split?: SplitName; allowTest?: boolean; save?: boolean }) {
+  const split = options.split ?? 'validation';
+  requireTestFlag(split, options.allowTest);
+  const datasetVersion = options.datasetVersion ?? (await latestDataset()).version;
+  const examples = (await readExamples(datasetVersion, options.task)).filter(e => e.split === split);
+  if (!examples.length) throw new LabError('NO_EXAMPLES', `No ${options.task} examples in the ${split} split of ${datasetVersion}.`);
+  const heapBefore = process.memoryUsage().heapUsed;
+  const loadStart = performance.now();
+  const artifact = await loadModel(options.task, options.version);
+  const loadMs = performance.now() - loadStart;
+  const start = performance.now();
+  const predicted = predictLabels(artifact, examples);
+  const inferMs = performance.now() - start;
+  const classes = taskDefinitions[options.task].classes;
+  const gold = examples.map(e => e.label);
+  const disagreements = examples.map((e, i) => ({ id: e.id, gold: e.label, model: predicted[i], baseline: e.baseline, text: (e.input as { text?: string; heading?: string }).text?.slice(0, 160) ?? (e.input as { heading?: string }).heading }))
+    .filter(d => d.model !== d.gold || d.baseline !== d.gold).slice(0, 60);
+  const result = {
+    task: options.task, model: options.version, datasetVersion, split, documents: new Set(examples.map(e => e.docId)).size,
+    modelMetrics: classification(gold, predicted, classes), baselineMetrics: classification(gold, examples.map(e => e.baseline), classes),
+    performance: { loadMs: Math.round(loadMs * 10) / 10, perExampleMs: Math.round(inferMs / examples.length * 1000) / 1000, heapDeltaMb: Math.round((process.memoryUsage().heapUsed - heapBefore) / 1e5) / 10, rssMb: Math.round(process.memoryUsage().rss / 1e5) / 10, artifactFeatures: artifact.vectorizer.vocab.length },
+    errors: disagreements,
+  };
+  return options.save === false ? result : saveRun(`model-${options.task}`, result);
+}
+
+interface FieldCount { tp: number; fp: number; fn: number }
+const addCount = (map: Record<string, FieldCount>, key: string, part: keyof FieldCount) => { (map[key] ??= { tp: 0, fp: 0, fn: 0 })[part]++; };
+const present = (v: unknown) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length);
+
+function supported(field: string, value: unknown, evidence: { text: string }[]) {
+  const text = evidence.map(e => e.text).join('\n');
+  if (!text) return false;
+  if (field === 'weightPercent' || field === 'itemWeight') return new RegExp(`(?<![\\d.])${String(value).replace('.', '\\.')}(?:\\.0+)?\\s*(?:%|percent|marks|points)`, 'i').test(text) || new RegExp(`(?<![\\d.])${value}(?![\\d.])`).test(text);
+  if (field.endsWith('Date')) return text.includes(String(value)) || surfaceIndex(text, String(value)) >= 0;
+  return true;
+}
+
+/** Compare one interpreter draft with one gold document. */
+export function compareDocument(predicted: DraftRecord[], gold: GoldDocument, questions: { field: string; index?: number; required: boolean }[] = []) {
+  const goldLive = gold.records.filter(r => !r.deleted);
+  const fields: Record<string, FieldCount> = {};
+  const { matches, unmatchedPredicted, unmatchedGold } = alignRecords(predicted, goldLive);
+  const matchOf = new Map(matches.map(([p, g]) => [p, g]));
+  const goldMatchOf = new Map(matches.map(([p, g]) => [g, p]));
+  let deadlineChecked = 0, deadlineCorrect = 0, releaseChecked = 0, releaseCorrect = 0, roleSwaps = 0;
+  let relationsChecked = 0, relationsCorrect = 0, unsupported = 0, valuesChecked = 0;
+  for (const [pi, gi] of matches) {
+    const p = predicted[pi], g = goldLive[gi];
+    for (const f of recordFields[g.kind]) {
+      if (g.fields[f] === 'ambiguous') continue;
+      const key = `${g.kind}.${f}`, gv = g.value[f], pv = p.value[f];
+      if (present(gv)) { if (sameValue(f, gv, pv)) addCount(fields, key, 'tp'); else { addCount(fields, key, 'fn'); if (present(pv)) addCount(fields, key, 'fp'); } }
+      else if (present(pv)) addCount(fields, key, 'fp');
+    }
+    if (g.kind === 'assessment') {
+      if (present(g.value.dueDate) && g.fields.dueDate !== 'ambiguous') { deadlineChecked++; if (p.value.dueDate === g.value.dueDate) deadlineCorrect++; }
+      if (present(g.value.releaseDate) && g.fields.releaseDate !== 'ambiguous') { releaseChecked++; if (p.value.releaseDate === g.value.releaseDate) releaseCorrect++; }
+      if (present(p.value.dueDate) && p.value.dueDate === g.value.releaseDate && p.value.dueDate !== g.value.dueDate) roleSwaps++;
+      if (g.parentRecordId || p.parentRecordId) {
+        relationsChecked++;
+        const goldParent = g.parentRecordId ? goldLive.findIndex(r => r.id === g.parentRecordId) : -1;
+        const predictedParent = p.parentRecordId ? predicted.findIndex(r => r.id === p.parentRecordId) : -1;
+        if ((goldParent < 0 && predictedParent < 0) || (goldParent >= 0 && goldMatchOf.get(goldParent) === predictedParent)) relationsCorrect++;
+      }
+    }
+  }
+  for (const pi of unmatchedPredicted) for (const f of recordFields[predicted[pi].kind]) if (present(predicted[pi].value[f])) addCount(fields, `${predicted[pi].kind}.${f}`, 'fp');
+  for (const gi of unmatchedGold) for (const f of recordFields[goldLive[gi].kind]) if (present(goldLive[gi].value[f]) && goldLive[gi].fields[f] !== 'ambiguous') addCount(fields, `${goldLive[gi].kind}.${f}`, 'fn');
+  for (const p of predicted) for (const f of ['dueDate', 'releaseDate', 'weightPercent', 'itemWeight']) {
+    if (!present(p.value[f])) continue;
+    valuesChecked++;
+    if (!supported(f, p.value[f], p.evidence)) unsupported++;
+  }
+  const goldPolicy = goldLive.find(r => r.kind === 'gradingPolicy'), predictedPolicy = predicted.find(r => r.kind === 'gradingPolicy');
+  const policyChecked = !!goldPolicy || !!predictedPolicy;
+  const policyCorrect = policyChecked && !!goldPolicy && !!predictedPolicy && goldPolicy.value.mode === predictedPolicy.value.mode && goldPolicy.value.executable === predictedPolicy.value.executable;
+  // A question is unnecessary when it targets a record whose gold value equals the interpreter's value and was approved unchanged.
+  let unnecessary = 0;
+  for (const q of questions) {
+    const id = q.field === 'courseCode' || q.field === 'courseName' ? 'identity' : q.index !== undefined ? (q.field === 'group' ? `group-${q.index}` : q.field === 'contact' ? `contact-${q.index}` : `assessment-${q.index}`) : undefined;
+    const pi = id ? predicted.findIndex(r => r.id === id) : -1;
+    const gi = pi >= 0 ? matchOf.get(pi) : undefined;
+    if (gi === undefined) continue;
+    const g = goldLive[gi];
+    const field = q.field === 'date' ? 'dueDate' : q.field === 'weight' ? 'weightPercent' : q.field === 'courseCode' ? 'courseCode' : q.field === 'courseName' ? 'courseName' : undefined;
+    const approvedUnchanged = field ? g.fields[field] === 'approved' && sameValue(field, g.value[field], predicted[pi].value[field])
+      : Object.values(g.fields).every(s => s === 'approved');
+    if (approvedUnchanged) unnecessary++;
+  }
+  const fieldErrors = Object.values(fields).reduce((s, c) => s + c.fp + c.fn, 0);
+  const missingByKind = Object.fromEntries(recordKinds.map(k => [k, unmatchedGold.filter(i => goldLive[i].kind === k).length]).filter(([, n]) => n));
+  const fabricatedByKind = Object.fromEntries(recordKinds.map(k => [k, unmatchedPredicted.filter(i => predicted[i].kind === k).length]).filter(([, n]) => n));
+  return {
+    docId: gold.docId, goldRecords: goldLive.length, predictedRecords: predicted.length, matched: matches.length,
+    missing: unmatchedGold.length, fabricated: unmatchedPredicted.length, missingByKind, fabricatedByKind,
+    missingTitles: unmatchedGold.map(i => `${goldLive[i].kind}: ${goldLive[i].value.title ?? goldLive[i].value.name ?? goldLive[i].value.courseCode ?? goldLive[i].id}`),
+    fabricatedTitles: unmatchedPredicted.map(i => `${predicted[i].kind}: ${predicted[i].value.title ?? predicted[i].value.name ?? predicted[i].id}`),
+    fields, fieldErrors, deadlineChecked, deadlineCorrect, releaseChecked, releaseCorrect, roleSwaps, relationsChecked, relationsCorrect,
+    policyChecked, policyCorrect, unsupported, valuesChecked, questions: questions.length, unnecessaryQuestions: unnecessary,
+    correct: unmatchedGold.length === 0 && unmatchedPredicted.length === 0 && fieldErrors === 0 && relationsCorrect === relationsChecked && (!policyChecked || policyCorrect),
+  };
+}
+
+/** Interpreter vs fully reviewed documents of one split. Reruns the interpreter to measure the current code. */
+export async function evaluateInterpreter(options: { split?: SplitName | 'all'; datasetVersion?: string; interpreter?: string; allowTest?: boolean; rerun?: boolean; save?: boolean }) {
+  const split = options.split ?? 'validation';
+  if (split !== 'all') requireTestFlag(split, options.allowTest);
+  if (split === 'all' && !options.allowTest) throw new LabError('TEST_SPLIT', '--split all includes the held-out test split; pass --allow-test to confirm.');
+  const datasetVersion = options.datasetVersion ?? (await latestDataset()).version;
+  const manifest = await readManifest(datasetVersion);
+  const golds = (await readGoldDocuments(datasetVersion)).filter(d => split === 'all' || d.split === split);
+  const usable = golds.filter(d => d.usable);
+  const interpreter = getInterpreter(options.interpreter);
+  const perDocument: (ReturnType<typeof compareDocument> & { milliseconds: number })[] = [];
+  const latencies: number[] = [];
+  let peakRss = process.memoryUsage().rss;
+  const heapBefore = process.memoryUsage().heapUsed;
+  for (const gold of usable) {
+    const meta = await readMeta(gold.docId);
+    const stored = await readInterpretation(gold.docId, interpreter.id, interpreter.version);
+    let output = stored;
+    let ms = stored?.milliseconds ?? 0;
+    if (options.rerun !== false || !stored) {
+      const start = performance.now();
+      const fresh = await interpreter.interpret({ filename: meta.filename, bytes: await readSource(meta), period: stored?.period ?? meta.academicPeriod!.value, sourcePath: sourcePath(meta) });
+      ms = performance.now() - start;
+      output = { ...(stored ?? {} as never), ...fresh };
+    }
+    latencies.push(ms);
+    peakRss = Math.max(peakRss, process.memoryUsage().rss);
+    const predicted = draftRecords(output!.draft, []);
+    perDocument.push({ ...compareDocument(predicted, gold, output!.resolutionTasks), milliseconds: Math.round(ms) });
+  }
+  const sum = (key: keyof typeof perDocument[number]) => perDocument.reduce((s, d) => s + (Number(d[key]) || 0), 0);
+  const fieldTotals: Record<string, { tp: number; fp: number; fn: number; precision: number | null; recall: number | null }> = {};
+  for (const doc of perDocument) for (const [key, c] of Object.entries(doc.fields)) {
+    const t = fieldTotals[key] ??= { tp: 0, fp: 0, fn: 0, precision: null, recall: null };
+    t.tp += c.tp; t.fp += c.fp; t.fn += c.fn;
+  }
+  for (const t of Object.values(fieldTotals)) { t.precision = ratio(t.tp, t.tp + t.fp); t.recall = ratio(t.tp, t.tp + t.fn); }
+  const micro = Object.values(fieldTotals).reduce((a, t) => ({ tp: a.tp + t.tp, fp: a.fp + t.fp, fn: a.fn + t.fn }), { tp: 0, fp: 0, fn: 0 });
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const result = {
+    interpreter: `${interpreter.id}@${interpreter.version}`, datasetVersion, split,
+    coverage: {
+      fullyReviewedInSplit: usable.length, documentsInSplit: split === 'all' ? manifest.documents.length : manifest.documents.filter(d => d.split === split).length,
+      documentsInDataset: manifest.documents.length,
+      note: 'Document-level metrics use only fully reviewed (complete) documents whose records meet the label policy.',
+    },
+    records: { gold: sum('goldRecords'), predicted: sum('predictedRecords'), matched: sum('matched'), precision: ratio(sum('matched'), sum('predictedRecords')), recall: ratio(sum('matched'), sum('goldRecords')), missing: sum('missing'), fabricatedOrDuplicate: sum('fabricated') },
+    fields: { micro: { ...micro, precision: ratio(micro.tp, micro.tp + micro.fp), recall: ratio(micro.tp, micro.tp + micro.fn) }, byField: fieldTotals },
+    deadlines: { accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), checked: sum('deadlineChecked') },
+    releaseDates: { accuracy: ratio(sum('releaseCorrect'), sum('releaseChecked')), checked: sum('releaseChecked'), releaseReportedAsDeadline: sum('roleSwaps') },
+    relationships: { accuracy: ratio(sum('relationsCorrect'), sum('relationsChecked')), checked: sum('relationsChecked') },
+    gradingPolicy: { accuracy: ratio(perDocument.filter(d => d.policyCorrect).length, perDocument.filter(d => d.policyChecked).length), checked: perDocument.filter(d => d.policyChecked).length },
+    unsupportedValues: { count: sum('unsupported'), checked: sum('valuesChecked'), rate: ratio(sum('unsupported'), sum('valuesChecked')) },
+    reviewQuestions: { total: sum('questions'), unnecessary: sum('unnecessaryQuestions'), rate: ratio(sum('unnecessaryQuestions'), sum('questions')) },
+    completeDocumentCorrectness: { correct: perDocument.filter(d => d.correct).length, of: perDocument.length, rate: ratio(perDocument.filter(d => d.correct).length, perDocument.length) },
+    performance: { medianMs: sorted.length ? Math.round(sorted[Math.floor(sorted.length / 2)]) : null, maxMs: sorted.length ? Math.round(sorted[sorted.length - 1]) : null, heapDeltaMb: Math.round((process.memoryUsage().heapUsed - heapBefore) / 1e5) / 10, peakRssMb: Math.round(peakRss / 1e5) / 10 },
+    perDocument: perDocument.map(({ fields: _fields, ...rest }) => rest),
+  };
+  return options.save === false ? result : saveRun('interpreter', result);
+}
+

@@ -1,0 +1,104 @@
+// Derives task examples and gold document records from one reviewed document.
+// Shared by dataset builds, the review view and prioritization.
+import { readAnnotation, readMeta } from './corpus';
+import { readInterpretation, readLayout, type InterpretationFile, type LayoutFile, type Period } from './interpreters';
+import { draftRecords, type DraftRecord } from './records';
+import { verificationOf, verificationRank } from './review';
+import { actorKey, type Annotation, type DateRole, type DocumentMeta, type SectionKind, type Verification } from './schemas';
+import { baselineDateRole, dateMentions, deriveDateRole, mentionInput, type DateMention, type DateRoleInput } from './tasks/dateRole';
+import { ruleSectionKind, sectionBlocks, sectionInput, type SectionBlock, type SectionInput } from './tasks/sectionKind';
+import { verificationFromStamps, type LabelSource } from './tasks/common';
+
+export interface LabelPolicy { minVerification: 'verified' | 'independently-validated'; requireHuman: boolean }
+export const defaultPolicy: LabelPolicy = { minVerification: 'verified', requireHuman: false };
+
+export interface Example<I> { id: string; docId: string; task: string; label: string; baseline: string; labelSource: LabelSource; input: I; failureCategory?: string[] }
+
+export interface LoadedDocument {
+  meta: DocumentMeta; annotation?: Annotation; layout?: LayoutFile; interpretation?: InterpretationFile; period?: Period;
+}
+export async function loadDocument(docId: string): Promise<LoadedDocument> {
+  const meta = await readMeta(docId);
+  const annotation = await readAnnotation(docId);
+  const layout = await readLayout(docId);
+  const interpretation = await readInterpretation(docId)
+    ?? (annotation?.baseInterpretation ? await readInterpretation(docId, annotation.baseInterpretation.interpreter, annotation.baseInterpretation.version) : undefined);
+  return { meta, annotation, layout, interpretation, period: interpretation?.period ?? meta.academicPeriod?.value };
+}
+
+const passes = (source: LabelSource, policy: LabelPolicy) =>
+  verificationRank[source.verification] >= verificationRank[policy.minVerification]
+  && (!policy.requireHuman || source.actors.some(a => a.startsWith('human:')));
+
+const minVerification = (levels: Verification[]): Verification =>
+  levels.length ? levels.reduce((a, b) => verificationRank[a] <= verificationRank[b] ? a : b) : 'verified';
+
+export interface MentionView extends DateMention { gold?: { label: DateRole; source: LabelSource }; baseline: DateRole }
+export interface SectionView extends SectionBlock { gold?: { label: SectionKind; source: LabelSource }; proposed: SectionKind }
+
+/** Date mentions with derived/explicit gold labels and the interpreter baseline. */
+export function mentionViews(doc: LoadedDocument): MentionView[] {
+  if (!doc.layout || !doc.period) return [];
+  const mentions = dateMentions(doc.layout, doc.period, doc.interpretation?.draft.details?.term ?? doc.meta.term?.value);
+  const draft: DraftRecord[] = doc.interpretation ? draftRecords(doc.interpretation.draft, doc.layout.rows) : [];
+  const annotation = doc.annotation;
+  const live = annotation?.records.filter(r => !r.deleted) ?? [];
+  const dated = live.filter(r => r.kind === 'assessment' || r.kind === 'activity' || r.kind === 'exception');
+  const complete = !!annotation && ['assessment', 'activity', 'exception', 'group'].every(k => annotation.coverage[k as 'assessment'])
+    && dated.every(r => verificationRank[verificationOf(r)] >= 1);
+  const verified = live.filter(r => verificationRank[verificationOf(r)] >= 1);
+  return mentions.map(mention => {
+    const baseline = baselineDateRole(mention, draft);
+    const explicit = annotation?.dateMentions.find(d => d.id === mention.id);
+    if (explicit) {
+      return { ...mention, baseline, gold: { label: explicit.label, source: { kind: 'explicit', verification: verificationFromStamps(explicit.verifiedBy), actors: [...new Set(explicit.verifiedBy.map(s => actorKey(s.actor)))] } } };
+    }
+    const derived = annotation ? deriveDateRole(mention, verified, complete) : undefined;
+    if (!derived) return { ...mention, baseline };
+    const contributing = derived.records.length ? verified.filter(r => derived.records.includes(r.id)) : dated;
+    const ambiguous = contributing.some(r => ['dueDate', 'releaseDate', 'startDate', 'endDate'].some(f => r.fields[f] === 'ambiguous'));
+    if (ambiguous) return { ...mention, baseline };
+    const source: LabelSource = {
+      kind: 'derived', verification: minVerification(contributing.map(verificationOf)), records: derived.records,
+      actors: [...new Set(contributing.flatMap(r => r.verifiedBy.map(s => actorKey(s.actor))))],
+    };
+    return { ...mention, baseline, gold: { label: derived.label, source } };
+  });
+}
+
+export function sectionViews(doc: LoadedDocument): SectionView[] {
+  if (!doc.layout) return [];
+  return sectionBlocks(doc.layout).map(block => {
+    const proposed = ruleSectionKind(block);
+    const explicit = doc.annotation?.sections.find(s => s.id === block.id);
+    return explicit
+      ? { ...block, proposed, gold: { label: explicit.label, source: { kind: 'explicit' as const, verification: verificationFromStamps(explicit.verifiedBy), actors: [...new Set(explicit.verifiedBy.map(s => actorKey(s.actor)))] } } }
+      : { ...block, proposed };
+  });
+}
+
+export function documentExamples(doc: LoadedDocument, policy: LabelPolicy = defaultPolicy) {
+  const dateRole: Example<DateRoleInput>[] = mentionViews(doc).filter(m => m.gold && passes(m.gold.source, policy)).map(m => ({
+    id: `${doc.meta.docId}:${m.id}`, docId: doc.meta.docId, task: 'date-role', label: m.gold!.label, baseline: m.baseline,
+    labelSource: m.gold!.source, input: mentionInput(m),
+  }));
+  const sectionKind: Example<SectionInput>[] = sectionViews(doc).filter(s => s.gold && passes(s.gold.source, policy)).map(s => ({
+    id: `${doc.meta.docId}:${s.id}`, docId: doc.meta.docId, task: 'section-kind', label: s.gold!.label, baseline: s.proposed,
+    labelSource: s.gold!.source, input: sectionInput(s),
+  }));
+  return { dateRole, sectionKind };
+}
+
+/** Gold records of a complete document, for document-level interpreter evaluation. */
+export function goldDocument(doc: LoadedDocument, policy: LabelPolicy = defaultPolicy) {
+  const annotation = doc.annotation;
+  if (!annotation) return undefined;
+  const records = annotation.records.map(r => ({
+    id: r.id, kind: r.kind, origin: r.origin, deleted: r.deleted?.reason ?? null, value: r.value, fields: r.fields,
+    parentRecordId: r.parentRecordId ?? null, evidence: r.evidence, verification: verificationOf(r),
+    actors: [...new Set(r.verifiedBy.map(s => actorKey(s.actor)))], failureCategory: r.failureCategory ?? [],
+  }));
+  const allPass = records.every(r => passes({ kind: 'derived', verification: r.verification, actors: r.actors }, policy));
+  return { docId: annotation.docId, status: annotation.status, coverage: annotation.coverage, usable: annotation.status === 'complete' && allPass, records };
+}
+export type GoldDocument = NonNullable<ReturnType<typeof goldDocument>>;

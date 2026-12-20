@@ -4,11 +4,10 @@
 
 ## Current status
 
-- **Status** `IDLE`
-- **Last completed pass** Pass 14.3 (Contextual academic intelligence: read-only learning guidance engine and services, a quiet Today "Worth a few minutes" section with Done/Later/Not useful/Undo and prefilled Add to calendar, focus lines attached to existing study blocks, zero workload or calendar effect, and a targeted simplicity audit). See the [Pass 14.3 report](docs/PASS_14_3_CONTEXTUAL_GUIDANCE.md), [contracts](CONTRACTS.md), and [roadmap](ROADMAP.md). Passes 14.2 and 14.3 remain **uncommitted** in the working tree.
-- **Last verified baseline** Production build, 117 tests (including `tests/learning-guidance-pass14-3.test.ts`), adaptation smoke (4/4), scheduling and workload evaluators (byte-identical to the pre-14.3 baseline apart from timing), `evaluation/evaluate-learning.ts` PASS, headless Edge `tests/browser-learning-pass14-3.ts` plus the 14.2/14.1/14 browser scripts at `1440×900` and `390×844` (0 errors, 0 overflow).
-- **Known limits** Syllabus topic naming is validated on annotated fixtures, not yet on real imported syllabi; orientation-week numbering and alternating schedules stay generic. Guidance respects remaining configured availability, so it is absent outside stated study hours. A learning response advances the revision and can stale a pending proposal (existing refresh flow applies). Earlier limits remain: two-date `Release | Due` columns, unverified physical touch drag-resize, and non-executable grading rules.
-- **Next action** Await the next authorized pass. Inspect Git state and read [AGENTS.md](AGENTS.md), [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md), and [CONTRACTS.md](CONTRACTS.md) before modifying the repository.
+- **Status** `IDLE`. Pass 15A (Autonomous Syllabus Training Lab plus operator independence) is complete and recorded in [ROADMAP.md](ROADMAP.md) and [docs/PASS_15A_TRAINING_LAB.md](docs/PASS_15A_TRAINING_LAB.md).
+- **Collector** Ran with user approval. 10 outlines imported and interpreted, all still `unreviewed`; 2 skipped by robots.txt. Candidate index pages have not been run.
+- **Follow-up 15B.1** Course-code recognition fixed in `syllabusIdentity.ts`; `importerVersion` is `15B.1`. Recorded in ROADMAP and the Pass 15A report.
+- **Last verification** `npm run build` passes; `npm test` 135/135; `tests/adaptation-smoke.ts` 4/4; the four syllabus evaluators are unchanged apart from timings; Lab validation metrics are unchanged.
 
 ---
 

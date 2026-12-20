@@ -53,6 +53,16 @@ npm start
 
 Open [Fall 2026 Demo](http://127.0.0.1:3002). To reopen the saved demo, reuse the same environment settings and start command.
 
+## Syllabus Training Lab (developer tool)
+
+`training-lab/` is a separate, local-first development tool for improving syllabus interpretation with measured evidence. It is not part of the student app and never changes the app's database or importer. In it you can import syllabi, review and correct interpretations against the source, build versioned datasets, train small TF-IDF/logistic-regression models, evaluate them on held-out documents and manage model versions. Its store is `data/training-lab/`, which is gitignored and must stay out of Git.
+
+- GUI: double-click `training-lab/Start Training Lab.bat` (Windows) or `training-lab/start-lab.command` (macOS), or run `npm run lab:start`. It opens http://127.0.0.1:3101.
+- CLI (same operations, with machine-readable `--json` output): `npm run lab -- help`
+- Optional permitted-source collector: `npm run lab:collect` prints its plan and downloads nothing without `--run`.
+
+See [docs/TRAINING_LAB_GUIDE.md](docs/TRAINING_LAB_GUIDE.md) for every command, schema and procedure.
+
 ## Verification
 
 ```sh
