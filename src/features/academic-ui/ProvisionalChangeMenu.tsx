@@ -13,6 +13,8 @@ export function ProvisionalChangeMenu({
   date,
   durationMinutes,
   isGeneral,
+  alignLeft,
+  openUpward,
   onSelect,
   onDismiss,
   onClose
@@ -22,6 +24,8 @@ export function ProvisionalChangeMenu({
   date: string;
   durationMinutes: number;
   isGeneral: boolean;
+  alignLeft?: boolean;
+  openUpward?: boolean;
   onSelect: (selection: ChangeSelection) => void;
   onDismiss: () => void;
   onClose: () => void;
@@ -61,7 +65,7 @@ export function ProvisionalChangeMenu({
   return (
     <div
       ref={menuRef}
-      className="provisional-menu"
+      className={'provisional-menu' + (alignLeft ? ' align-left' : '') + (openUpward ? ' open-upward' : '')}
       role="menu"
       aria-label="Alternative study options"
       onClick={e => e.stopPropagation()}

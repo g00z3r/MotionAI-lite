@@ -26,7 +26,7 @@ type Timed = Extract<StudySession,{mode:'timed'}>;
 type Workload = typeof defaultStudyWorkload & { flexiblePlan?: boolean; breakRule?: 'none' | 'minimum' };
 type Day = {
   date: string; weekday: number; midnight: number; cutoff: number; preferred: number;
-  workShift: boolean; provisional: boolean;
+  workShift: boolean; provisional: boolean; busyMinutes: number;
   capacity: ReturnType<typeof capacity>; fixed: Slot[]; slots: Slot[];
   limit: number; used: number; flexible: number; timed: {start: number; end: number; durationMinutes:number; courseId:string}[];
   sessions: StudySession[]; existing: StudySession[]; freeByBreak: Map<string,Slot[]>;
@@ -122,8 +122,10 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
 function makeDay(state: StudentContext, date: string, rule: Workload, existing: StudySession[], kept: StudySession[], actual: Map<string, number>): Day {
   const weekday = calendarWeekday(date), zone = state.profile.timezone;
   const {midnight,dayEnd,cutoff,available,fixed,limit} = sustainableDay(state,date,rule);
+  const open = fixed.reduce((free,s)=>subtract(free,s.start,s.end),[{start:midnight,end:dayEnd}]);
+  const busyMinutes = Math.round((dayEnd-midnight-open.reduce((ms,s)=>ms+s.end-s.start,0))/MINUTE);
   const preferred = instant(date, state.profile.studyPreference === 'morning' ? 600 : state.profile.studyPreference === 'afternoon' ? 870 : 1110, zone);
-  const day: Day = { date, weekday, midnight, cutoff, preferred, capacity: available, fixed, slots: available.slots,
+  const day: Day = { date, weekday, midnight, cutoff, preferred, busyMinutes, capacity: available, fixed, slots: available.slots,
     used: 0, flexible: 0, timed: [], sessions: [], existing, limit, freeByBreak:new Map(),
     provisional:provisionalStudy(state.profile,date),workShift:state.commitments.some(c=>c.category==='work'&&Date.parse(c.start)<dayEnd&&Date.parse(c.end)>midnight) };
   for (const session of kept) {
@@ -177,14 +179,34 @@ function purposeFor(task: StudyTask, nearLecture: boolean, encounters: string[],
   return encounters.length >= 2 ? 'cumulative-review' : 'active-recall';
 }
 
+function consecutiveStreakWith(timed: Day['timed'], start: number, end: number): number {
+  const all = [...timed, { start, end, durationMinutes: Math.round((end - start) / MINUTE), courseId: '' }]
+    .sort((a, b) => a.start - b.start);
+  let best = 0;
+  let streak = 0;
+  for (let i = 0; i < all.length; i++) {
+    const prev = all[i - 1];
+    const gap = prev ? (all[i].start - prev.end) / MINUTE : Infinity;
+    streak = gap < 10 ? streak + all[i].durationMinutes + Math.max(0, gap) : all[i].durationMinutes;
+    if (streak > best) best = streak;
+  }
+  return best;
+}
+
 function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: number, preferredLength: number,
   rule: Workload, encounters: string[], seenStarts: Map<number,number>, recentReading: boolean, avoidNewDate?: string) {
   let best: Candidate | undefined;
+  const substantialTask = !!task.assessment && ((task.assessment.estimatedStudyMinutes ?? task.remaining) >= 45 || task.remaining >= 45);
+  const meaningfulMin = substantialTask && task.remaining >= Math.min(preferredLength, 30)
+    ? Math.min(preferredLength, Math.max(minimum, 30))
+    : minimum;
+
   for (const day of days) {
     const available = Math.min(limit, day.limit-day.used, dayMinutes(day)-day.flexible, task.remaining);
     if (day.date < task.start || day.date > task.end || available < minimum) continue;
     const sameCourse = day.sessions.filter(s => s.courseId === task.courseId).length;
     const sameTask = task.assessment ? day.sessions.some(s => s.assessmentId === task.assessment?.id) : sameCourse > 0;
+    const distinctCourses = new Set(day.sessions.map(s => s.courseId)).size;
     const nearDays = encounters.filter(date => Math.abs(daysBetween(date,day.date)) === 1).length;
     const deadline = task.assessment?.dueDate === day.date && task.assessment.start ? Date.parse(task.assessment.start) : Infinity;
     const classWindows = day.capacity.classes.filter(c => c.courseId === task.courseId);
@@ -195,28 +217,55 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
     const forecastRoom = (task.forecastDays?.[day.date]??0)-allocatedHere;
     const pace=task.assessment?.workload?.pacing;
     const position=daysBetween(task.start,day.date)/Math.max(1,daysBetween(task.start,task.end));
-    const dayScore = task.score + (forecastRoom>=minimum ? 9 : 0)
+    // Prefer spreading study across lighter academic/commitment days rather than clustering onto busy days.
+    const commitmentLoadPenalty = 3.2 * Math.min(1.5, day.busyMinutes / 240);
+    const subjectSpreadPenalty = sameCourse === 0
+      ? (distinctCourses >= 2 ? 4.5 * (distinctCourses - 1) : distinctCourses === 1 ? 1.6 : 0)
+      : 0;
+    const dayScore = task.score
+      + (forecastRoom >= minimum ? 4.5 : 0)
       + (pace==='early' ? -6*position : pace==='late' ? 6*position : 0)
-      - (task.assessment?.workload?.finishDaysEarly && day.date>addDays(task.assessment.dueDate,-task.assessment.workload.finishDaysEarly) ? 18 : 0) - task.placed/55 - 8*day.used/Math.max(1,day.limit) - (sameTask ? 12 : sameCourse ? 5 : 0)
-      - Math.min(3,nearDays) - (sameCourse === 0 && day.sessions.length > 1 ? 1.5 : 0)
-      + (weekend ? (rule.preferWeekends ? 6 : task.assessment ? -9 : -17) - (day.workShift ? 5 : 0) : 0)
+      - (task.assessment?.workload?.finishDaysEarly && day.date>addDays(task.assessment.dueDate,-task.assessment.workload.finishDaysEarly) ? 18 : 0)
+      - task.placed/55
+      - 10 * day.used / Math.max(1, day.limit)
+      - commitmentLoadPenalty
+      - (sameTask ? 18 : sameCourse ? 5 : 0)
+      - Math.min(3, nearDays)
+      - subjectSpreadPenalty
+      + (weekend ? (rule.preferWeekends ? 6 : task.assessment ? -12 : -18) - (day.workShift ? 6 : 0) : 0)
       - (day.provisional ? 3 : 0)
-      + (day.sessions.length && !sameTask ? 2 : 0)
-      + (task.assessment ? Math.max(0,2-.4*daysBetween(task.start,day.date)) : 0);
+      + (task.assessment ? Math.max(0, 1.0 - 0.2 * daysBetween(task.start, day.date)) : 0);
+
     const consider = (duration: number, purpose: StudyPurpose, start?: number, existing?: StudySession) => {
       if (start !== undefined && day.flexible &&
           !flexibleFits(day,undefined,subtract(studySlots(day),start,start+duration*MINUTE))) return;
       const clock = start === undefined ? 0 : Math.round((start-day.midnight)/MINUTE/15);
       const end = start === undefined ? 0 : start+duration*MINUTE;
-      const gap = start !== undefined && day.capacity.derived.some(s=>s.start<=start && s.end>=end);
-      const switching = start !== undefined && day.timed.some(s=>s.courseId!==task.courseId &&
-        Math.min(Math.abs(s.end-start),Math.abs(s.start-end))<30*MINUTE);
+      const gap = start !== undefined && duration >= meaningfulMin && day.capacity.derived.some(s=>s.start<=start && s.end>=end);
+      let adjacentSwitchPenalty = 0;
+      let breatherPenalty = 0;
+      let consecutivePenalty = 0;
+      if (start !== undefined && day.timed.length > 0) {
+        let nearestSame = Infinity;
+        let nearestOther = Infinity;
+        for (const t of day.timed) {
+          const dist = Math.min(Math.abs(t.end - start), Math.abs(t.start - end)) / MINUTE;
+          if (t.courseId === task.courseId) nearestSame = Math.min(nearestSame, dist);
+          else nearestOther = Math.min(nearestOther, dist);
+        }
+        if (nearestOther < 15) adjacentSwitchPenalty = 5.5;
+        else if (nearestOther < 30) adjacentSwitchPenalty = 2.5;
+        const nearestAny = Math.min(nearestSame, nearestOther);
+        if (nearestAny < 10) breatherPenalty = nearestSame < 10 ? 5.0 : 3.0;
+        const streak = consecutiveStreakWith(day.timed, start, end);
+        if (streak > 90) consecutivePenalty = Math.min(10, (streak - 90) * 0.08);
+      }
       const afterLecture = purpose === 'lecture-review';
-      const nearRelevantClass = start !== undefined && !afterLecture
+      const nearRelevantClass = start !== undefined && !afterLecture && duration >= meaningfulMin
         ? (classEnds.some(classEnd => start >= classEnd + CLASS_BUFFER && start <= classEnd + 90 * MINUTE)
-          ? 2.2
+          ? 2.0
           : classStarts.some(classStart => end <= classStart - CLASS_BUFFER && end >= classStart - 90 * MINUTE)
-            ? 1.4
+            ? 1.2
             : 0)
         : 0;
       const preference = start === undefined ? -1 : -Math.min(3, Math.max(0, Math.abs(start-day.preferred)/MINUTE-75)/85);
@@ -226,16 +275,39 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
         if (host) {
           const leftGap = (start - host.start) / MINUTE;
           const rightGap = (Math.min(host.end, day.cutoff) - end) / MINUTE;
-          if (leftGap > 0 && leftGap < minimum) fragmentation += 2.5;
-          if (rightGap > 0 && rightGap < minimum) fragmentation += 2.5;
+          const hostMin = Math.floor((Math.min(host.end, day.cutoff) - host.start) / MINUTE);
+          if (leftGap > 0 && leftGap < minimum) fragmentation += 2.2;
+          if (rightGap > 0 && rightGap < minimum && duration < preferredLength && duration < task.remaining && hostMin >= duration + minimum) {
+            fragmentation += 2.2;
+          }
         }
       }
+      // Convex daily load penalty when adding additional sessions to an already-loaded day.
+      const projectedRatio = (day.used + duration) / Math.max(1, day.limit);
+      const overloadPenalty = day.used > 0 && projectedRatio > 0.55 ? 18 * (projectedRatio - 0.55) * (projectedRatio - 0.55) : 0;
+      // Avoid tiny fragments when a meaningful session duration is warranted, and avoid leaving tiny stubs.
+      const shortFragmentPenalty = !existing && substantialTask && task.remaining >= meaningfulMin && duration < meaningfulMin ? 16 : 0;
+      const remainder = task.remaining - duration;
+      const stubPenalty = remainder > 0 && remainder < minimum
+        ? 14
+        : remainder > 0 && remainder < meaningfulMin
+          ? 9
+          : 0;
+      // Mild preference for clean 15-minute or 5-minute start times when everything else is equal.
+      const startMin = start === undefined ? 0 : Math.round((start - day.midnight) / MINUTE);
+      const clockNeatness = start === undefined ? 0 : startMin % 15 === 0 ? 0.45 : startMin % 5 === 0 ? 0.2 : 0;
       const exact = existing?.mode === 'flexible' || (existing?.mode === 'timed' && Date.parse(existing.start) === start);
       const continuity = exact ? 22 : existing?.mode === 'timed'
         ? 3 - Math.min(3,Math.abs(Date.parse(existing.start)-(start ?? 0))/(20*MINUTE)) : 0;
-      const stubPenalty = task.remaining - duration > 0 && task.remaining - duration < minimum ? 6 : 0;
-      const score = dayScore + continuity + (gap ? 2.0 : 0) + (afterLecture ? 3.5 : 0) + nearRelevantClass + preference - fragmentation - stubPenalty +
-        (task.assessment ? duration/12 : Math.min(3,duration/12)) - (switching ? 1.5 : 0) - Math.min(2.5, (seenStarts.get(clock)||0)*.75);
+      // Reward useful session length cleanly without inflating beyond the task's actual need.
+      const durationValue = task.assessment
+        ? Math.min(duration, preferredLength) / 10
+        : Math.min(3, duration / 12);
+      const score = dayScore + continuity + (gap ? 1.2 : 0) + (afterLecture ? 3.5 : 0) + nearRelevantClass
+        + preference + clockNeatness + durationValue
+        - fragmentation - overloadPenalty - shortFragmentPenalty - stubPenalty
+        - adjacentSwitchPenalty - breatherPenalty - consecutivePenalty
+        - Math.min(2.0, (seenStarts.get(clock)||0) * 0.6);
       if (!best || score > best.score) best = {day,duration,purpose,start,existing,score};
     };
 
@@ -263,15 +335,41 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
     const base = purposeFor(task,false,encounters,recentReading);
     const purposes: StudyPurpose[] = !task.assessment && !sameCourse && classEnds.length ? ['lecture-review',base] : [base];
     for (const purpose of new Set(purposes)) {
-      const desired = Math.min(available, preferredLength, studyPurpose[purpose].minutes);
-      // Consolidate a small remainder when the preferred length allows it.
-      const preferred = task.remaining > desired && task.remaining-desired < minimum
-        ? Math.min(available,preferredLength,task.remaining) : desired;
-      const smallestRemainder = task.remaining-preferred;
-      const largest = smallestRemainder>0 && smallestRemainder<minimum && task.remaining>=2*minimum
-        ? task.remaining-minimum : preferred;
-      const lengths = new Set([largest, Math.floor((largest-1)/5)*5, Math.max(minimum,Math.floor(largest*.65/5)*5), minimum]);
       const maxFit = Math.min(available, preferredLength);
+      const purposeCeiling = studyPurpose[purpose].minutes;
+      // Allow absorbing a small leftover stub (up to +20 min) into one clean session when within preferredLength.
+      const effectiveCeiling = task.assessment && task.remaining <= preferredLength && task.remaining <= purposeCeiling + 20
+        ? task.remaining
+        : purposeCeiling;
+      const desired = Math.min(maxFit, effectiveCeiling);
+      const preferred = task.remaining > desired && task.remaining - desired < meaningfulMin
+        ? Math.min(maxFit, task.remaining)
+        : desired;
+      const smallestRemainder = task.remaining - preferred;
+      const largest = smallestRemainder > 0 && smallestRemainder < meaningfulMin && task.remaining >= 2 * meaningfulMin
+        ? Math.min(maxFit, task.remaining - meaningfulMin)
+        : smallestRemainder > 0 && smallestRemainder < minimum && task.remaining >= 2 * minimum
+          ? Math.min(maxFit, task.remaining - minimum)
+          : preferred;
+
+      const lengths = new Set<number>([largest]);
+      // Offer balanced splits (e.g., 50+50 for 100m, 40+35 for 75m) so multi-session tasks avoid awkward stubs.
+      if (task.assessment && task.remaining > largest) {
+        const sessionsNeeded = Math.ceil(task.remaining / Math.max(meaningfulMin, largest));
+        const balanced = Math.round(task.remaining / sessionsNeeded / 5) * 5;
+        if (balanced >= meaningfulMin && balanced <= maxFit) lengths.add(balanced);
+        if (task.remaining >= 2 * meaningfulMin) {
+          const leaveMeaningful = task.remaining - meaningfulMin;
+          if (leaveMeaningful >= meaningfulMin && leaveMeaningful <= maxFit) lengths.add(leaveMeaningful);
+        }
+      }
+      const stepDown = Math.floor((largest - 1) / 5) * 5;
+      if (stepDown >= meaningfulMin) lengths.add(stepDown);
+      const midLen = Math.max(meaningfulMin, Math.floor(largest * 0.65 / 5) * 5);
+      if (midLen <= maxFit) lengths.add(midLen);
+      lengths.add(meaningfulMin);
+      lengths.add(minimum);
+
       if (rule.flexiblePlan) {
         for (const slot of studySlots(day)) lengths.add(Math.min(largest,Math.floor((slot.end-slot.start)/MINUTE)));
       } else {
@@ -300,8 +398,41 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
             const hi = Math.min(s.end-duration*MINUTE,purpose === 'lecture-review' ? lo+75*MINUTE : Infinity);
             if (lo > hi || (purpose === 'lecture-review' && !classEnds.some(end=>lo>=end+CLASS_BUFFER && lo<=end+90*MINUTE))) continue;
             const clamp = (time: number) => Math.max(lo,Math.min(time,hi));
-            const options = purpose === 'lecture-review' ? [lo] : [lo,hi,clamp(day.preferred),
-              clamp(day.preferred-45*MINUTE),clamp(day.preferred+45*MINUTE),Math.min(hi,lo+30*MINUTE)];
+            const snapUp15 = clamp(day.midnight + Math.ceil((lo - day.midnight) / (15 * MINUTE)) * 15 * MINUTE);
+            const snapDown15 = clamp(day.midnight + Math.floor((hi - day.midnight) / (15 * MINUTE)) * 15 * MINUTE);
+            const options: number[] = purpose === 'lecture-review'
+              ? [lo]
+              : [
+                  lo,
+                  hi,
+                  snapUp15,
+                  snapDown15,
+                  clamp(day.preferred),
+                  clamp(day.preferred - 45 * MINUTE),
+                  clamp(day.preferred + 45 * MINUTE),
+                  Math.min(hi, lo + 30 * MINUTE)
+                ];
+            if (purpose !== 'lecture-review') {
+              // Explicitly test campus-gap starts and class-adjacent starts so meaningful sessions can use them cleanly.
+              for (const d of day.capacity.derived) {
+                if (d.start >= lo && d.start <= hi && d.end >= d.start + duration * MINUTE) options.push(d.start);
+              }
+              for (const ce of classEnds) {
+                const after = ce + CLASS_BUFFER;
+                if (after >= lo && after <= hi) options.push(after);
+              }
+              for (const cs of classStarts) {
+                const before = cs - CLASS_BUFFER - duration * MINUTE;
+                if (before >= lo && before <= hi) options.push(before);
+              }
+              // Offer clean post-breather starts after existing timed sessions on the day.
+              for (const t of day.timed) {
+                const after15 = t.end + 15 * MINUTE;
+                if (after15 >= lo && after15 <= hi) options.push(after15);
+                const before15 = t.start - 15 * MINUTE - duration * MINUTE;
+                if (before15 >= lo && before15 <= hi) options.push(before15);
+              }
+            }
             for (const start of new Set(options)) consider(duration,purpose,start);
           }
         }
@@ -426,8 +557,11 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
       const assessment = session.assessmentId ? byId.get(session.assessmentId) : undefined;
       const starts = session.mode==='timed' ? Date.parse(session.start) : 0;
       const ends = session.mode==='timed' ? Date.parse(session.end) : 0;
-      const valid = day && allowed(session.courseId,session.date) && (!assessment || !atDeadline(session,assessment)) &&
+      const isGeneral = session.blockKind === 'general';
+      const isStudentPlaced = isGeneral || session.blockKind === 'dedicated' || !!session.userPlaced;
+      const valid = day && (isGeneral || allowed(session.courseId,session.date)) && (!assessment || !atDeadline(session,assessment)) &&
         (session.mode==='flexible' ? flexibleFits(day,session.durationMinutes) :
+          isStudentPlaced ? !day.capacity.occupied.some(o => starts < o.end && ends > o.start) :
           ends<=day.cutoff && fits(day.slots,starts,ends) && flexibleFits(day,undefined,subtract(studySlots(day),starts,ends)));
       if (!valid && repairDates.has(session.date)) { displaced.push(session); continue; }
       if (day) reserve(day,session);
@@ -563,9 +697,37 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     demand.recordWeek(tasks);
   }
 
+  // Consolidate adjacent same-assessment provisional timed blocks on the same day when combined length fits preferredSessionMinutes.
+  const mergedGenerated: StudySession[] = [];
+  const skipIds = new Set<string>();
+  const byGeneratedDate = new Map<string, StudySession[]>();
+  for (const s of generated) {
+    if (!byGeneratedDate.has(s.date)) byGeneratedDate.set(s.date, []);
+    byGeneratedDate.get(s.date)!.push(s);
+  }
+  for (const list of byGeneratedDate.values()) {
+    const timed = list
+      .filter((s): s is Timed => s.mode === 'timed' && !s.reserved && !s.userPlaced && !pinnedIds.has(s.id) && !!s.assessmentId)
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    for (let i = 0; i < timed.length - 1; i++) {
+      const a = timed[i];
+      const b = timed[i + 1];
+      if (skipIds.has(a.id) || skipIds.has(b.id)) continue;
+      if (a.courseId !== b.courseId || a.assessmentId !== b.assessmentId) continue;
+      const combined = a.durationMinutes + b.durationMinutes;
+      if (combined > state.profile.preferredSessionMinutes) continue;
+      if (Date.parse(a.end) === Date.parse(b.start)) {
+        a.end = b.end;
+        a.durationMinutes = combined;
+        skipIds.add(b.id);
+      }
+    }
+  }
+  for (const s of generated) if (!skipIds.has(s.id)) mergedGenerated.push(s);
+
   // When equivalent work needs a nearby new slot, retain its identity.
   const reusable = editable.filter(s=>!usedIds.has(s.id));
-  const sessions = generated.map(s=>{
+  const sessions = mergedGenerated.map(s=>{
     if (usedIds.has(s.id)) return s;
     const index = reusable.findIndex(old=>old.courseId===s.courseId && old.assessmentId===s.assessmentId &&
       old.title!=='Catch-up study' && (!old.purpose || old.purpose===s.purpose) && Math.abs(daysBetween(old.date,s.date))<=7);

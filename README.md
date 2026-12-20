@@ -61,6 +61,7 @@ npm test
 node --import tsx tests/adaptation-smoke.ts
 node --import tsx evaluation/evaluate-scheduling.ts
 node --import tsx evaluation/evaluate-workload.ts
+node --import tsx evaluation/evaluate-learning.ts
 ```
 
-The tests and smoke use isolated fixtures. Optional corpus evaluation and its download requirements are documented in [evaluation/README.md](evaluation/README.md). Read the [scheduling evaluation](docs/PASS_5_SCHEDULING.md), [workload evaluation](docs/PASS_8_WORKLOAD.md), [current contracts](CONTRACTS.md) and [roadmap](ROADMAP.md).
+The tests and smoke use isolated fixtures. The scheduling, workload and learning-guidance evaluators share the realistic Fall 2026 fixture in `evaluation/fall2026-fixture.ts`. Optional corpus evaluation and its download requirements are documented in [evaluation/README.md](evaluation/README.md). Read the [scheduling evaluation](docs/PASS_5_SCHEDULING.md), [workload evaluation](docs/PASS_8_WORKLOAD.md), [current contracts](CONTRACTS.md) and [roadmap](ROADMAP.md).

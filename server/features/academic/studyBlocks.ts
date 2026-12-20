@@ -221,7 +221,7 @@ export function studyBlockServices(
           durationMinutes,
           status: 'planned',
           title,
-          ...(isReserved ? { reserved: true } : {}),
+          ...(isReserved ? { reserved: true } : { userPlaced: true }),
           blockKind,
           ...(seriesId ? { seriesId } : {})
         };

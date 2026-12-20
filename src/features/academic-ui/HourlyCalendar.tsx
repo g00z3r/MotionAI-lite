@@ -65,6 +65,7 @@ export function HourlyCalendar({
   const now = useCurrentTime(s);
   const scroll = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const gridBody = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const selectDrag = useRef<{ date: string; anchor: number; moved: boolean } | null>(null);
   const [preview, setPreview] = useState<Drop | null>(null);
@@ -72,6 +73,7 @@ export function HourlyCalendar({
   const [dragSelection, setDragSelection] = useState<FocusedSlot | null>(null);
   const [untimedDate, setUntimedDate] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [colWidth, setColWidth] = useState<number>(() => (days.length > 1 ? 156 : 560));
 
   // Full 24-hour scrollable timeline with sensible initial positioning
   const firstMinute = 0;
@@ -133,6 +135,23 @@ export function HourlyCalendar({
     setFocusedSlot(null);
     setOpenMenuId(null);
   }, [first, week]);
+
+  useEffect(() => {
+    const el = gridBody.current;
+    if (!el) return;
+    const measure = () => {
+      const col = el.querySelector<HTMLElement>('.time-column');
+      if (col) {
+        const w = col.getBoundingClientRect().width;
+        if (w > 0) setColWidth(Math.round(w));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [days.length]);
 
   const editable = (date: string) => date >= s.today && date >= s.semester.start && date <= s.semester.end;
   const minuteFromEvent = (event: MouseEvent<HTMLDivElement>) => {
@@ -282,7 +301,7 @@ export function HourlyCalendar({
                   />
                 ))}
           </div>
-          <div className="time-grid time-grid-body">
+          <div className="time-grid time-grid-body" ref={gridBody}>
             <div className="tick-labels" aria-hidden="true">
               {tickMinutes.map(minute => (
                 <span key={minute} style={{ top: top(minute) }}>
@@ -404,14 +423,28 @@ export function HourlyCalendar({
                     localParts(Date.parse(commitment.start), zone).date === date &&
                     localParts(Date.parse(commitment.end) - 1, zone).date === date;
                   const canResize = canMoveStudy || canResizeCommitment;
-                  const title = entryTitle(entry, courses.get(entry.courseId || ''));
+                  const courseCode = courses.get(entry.courseId || '');
+                  const title = entryTitle(entry, courseCode);
+                  const compactTitle = courseCode && entry.title.length > 18 ? courseCode : entry.title;
                   const details = entry.label + ' · ' + entryTime(entry) + (entry.result ? ' · ' + entry.result : '');
-                  const blockHeight = Math.max(22, height(end - start) - 2);
+                  const blockHeight = Math.max(18, Math.round(height(end - start) - 2));
+                  const blockWidth = Math.max(40, colWidth / lanes - 4);
+                  const density: 'full' | 'compact' | 'micro' =
+                    blockHeight >= 46 && blockWidth >= 150
+                      ? 'full'
+                      : blockHeight >= 26 && blockWidth >= 82
+                        ? 'compact'
+                        : 'micro';
+                  const showTextChange = density === 'full';
+                  const showIconChange = density !== 'full' && blockWidth >= 68;
+                  const showInlineConfirm = blockWidth >= 56;
+                  const displayTitle = density === 'micro' && blockWidth < 115 ? compactTitle : title;
                   return (
                     <div
                       className={
                         'time-event ' +
                         entryClass(entry) +
+                        ' density-' + density +
                         (entry.result ? ' event-' + entry.result : '') +
                         (canMoveStudy ? ' is-movable' : '') +
                         (isJustConfirmed ? ' just-confirmed' : '') +
@@ -420,6 +453,7 @@ export function HourlyCalendar({
                       data-motion-id={entry.type + ':' + entry.id + (entry.block.event ? ':' + date : '')}
                       data-motion-version={[title, start, end, lane, lanes, entry.result, entry.provisional ? 'p' : 'c'].join(':')}
                       data-provisional={isProvisional ? 'true' : undefined}
+                      data-density={density}
                       key={entry.type + entry.id}
                       style={{
                         ...entryStyle(entry),
@@ -442,45 +476,50 @@ export function HourlyCalendar({
                         onDragStart={canMoveStudy ? event => { setOpenMenuId(null); begin(event, entry, 'move'); } : undefined}
                         onDragEnd={clear}
                       >
-                        <strong>{title}</strong>
-                        {!isProvisional && blockHeight >= 36 && (
+                        <strong>{displayTitle}</strong>
+                        {!isProvisional && blockHeight >= 38 && blockWidth >= 96 && (
                           <small>
                             {entry.label} · {clockLabel(start)}
                             {entry.result && ' · ' + entry.result}
                           </small>
                         )}
-                        {isProvisional && blockHeight >= 46 && (
+                        {isProvisional && density === 'full' && (
                           <small>{clockLabel(start)}</small>
                         )}
                       </button>
-                      {isProvisional && (
+                      {isProvisional && (showInlineConfirm || showTextChange || showIconChange) && (
                         <div className="provisional-controls" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="provisional-change"
-                            aria-label={'Change ' + title}
-                            aria-expanded={menuOpen}
-                            aria-haspopup="menu"
-                            onClick={e => {
-                              e.stopPropagation();
-                              setOpenMenuId(menuOpen ? null : entry.id);
-                            }}
-                          >
-                            Change
-                          </button>
-                          <button
-                            type="button"
-                            className="provisional-confirm"
-                            aria-label={'Confirm ' + title}
-                            title="Confirm study session"
-                            onClick={e => {
-                              e.stopPropagation();
-                              setOpenMenuId(null);
-                              confirmStudy(entry.id);
-                            }}
-                          >
-                            ✓
-                          </button>
+                          {(showTextChange || showIconChange) && (
+                            <button
+                              type="button"
+                              className={'provisional-change' + (showTextChange ? '' : ' is-icon')}
+                              aria-label={'Change ' + title}
+                              title="Change suggestion"
+                              aria-expanded={menuOpen}
+                              aria-haspopup="menu"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setOpenMenuId(menuOpen ? null : entry.id);
+                              }}
+                            >
+                              {showTextChange ? 'Change' : <span aria-hidden="true">⇄</span>}
+                            </button>
+                          )}
+                          {showInlineConfirm && (
+                            <button
+                              type="button"
+                              className="provisional-confirm"
+                              aria-label={'Confirm ' + title}
+                              title="Confirm study session"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setOpenMenuId(null);
+                                confirmStudy(entry.id);
+                              }}
+                            >
+                              ✓
+                            </button>
+                          )}
                         </div>
                       )}
                       {menuOpen && (
@@ -490,6 +529,8 @@ export function HourlyCalendar({
                           date={date}
                           durationMinutes={end - start}
                           isGeneral={entry.studyKind === 'general'}
+                          alignLeft={week && index <= 1}
+                          openUpward={start >= 18 * 60}
                           onSelect={selection => {
                             setOpenMenuId(null);
                             changeStudy(entry.id, selection);
@@ -501,12 +542,12 @@ export function HourlyCalendar({
                           onClose={() => setOpenMenuId(null)}
                         />
                       )}
-                      {canResize && end - start >= 30 && (
+                      {canResize && (
                         <button
                           type="button"
                           className="resize-event"
                           aria-label={'Resize ' + entry.title}
-                          title="Drag to resize duration"
+                          title="Drag to resize duration (or click to edit)"
                           draggable
                           onDragStart={event => { setOpenMenuId(null); begin(event, entry, 'resize'); }}
                           onDragEnd={clear}

@@ -85,4 +85,8 @@ export interface ApplicationServices {
   }): Promise<import('./types').StudySession>;
   deleteStudyBlock(input: { sessionId: string; scope?: 'one' | 'series' }): Promise<{ removed: number }>;
   getBlockRecommendations(input: { date: LocalDate; durationMinutes: number; excludeSessionId?: string }): Promise<import('./types').BlockRecommendation[]>;
+  /** Read-only contextual learning guidance for the workspace day. Adds no workload and no calendar entries. */
+  getLearningGuidance(input: { date?: LocalDate }): Promise<import('./types').LearningGuidance>;
+  /** Records done, dismissed or later for a currently shown recommendation. Never changes sessions, logs or proposals. */
+  respondToLearning(input: { key: string; action: import('./types').LearningAction | 'restore' }): Promise<import('./types').LearningResponse>;
 }

@@ -15,8 +15,9 @@ import { structureServices } from '../features/academic/structures';
 import { timetableServices } from '../features/academic/timetableImport';
 import { semesterOnboardingServices } from '../features/academic/semesterOnboarding';
 import { studyBlockServices } from '../features/academic/studyBlocks';
+import { learningServices } from '../features/academic/learningGuidance';
 export function createServices(store: Store): ApplicationServices {
-  return { inspectDocument: input=>inspectDocument(store,input), setSimulatedClock: ({ now }) => store.setSimulatedClock(now), ...editingServices(store), ...workloadServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store), ...timetableServices(store), ...semesterOnboardingServices(store), ...studyBlockServices(store),
+  return { inspectDocument: input=>inspectDocument(store,input), setSimulatedClock: ({ now }) => store.setSimulatedClock(now), ...editingServices(store), ...workloadServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store), ...timetableServices(store), ...semesterOnboardingServices(store), ...studyBlockServices(store), ...learningServices(store),
     addCommitment: input => store.mutate(state => {
       const commitment = addCommitmentToDraft(state, input);
       previewAfterEdit(state, 'Commitment added: reconcile study time around fixed commitments',{repairDates:changedBlockDates(state,[],[commitment])});
@@ -32,7 +33,10 @@ export function createServices(store: Store): ApplicationServices {
     }),
     saveStudyPreferences: raw => store.mutate(state=>{
       const {profile,availability}=studyPreferencesSchema.parse(raw);
-      const changesStudy = !sameStudyPreferences({...state.profile,...profile,name:state.profile.name,workSchedule:state.profile.workSchedule},
+      const normalizedPlanning = profile.studyPlanning
+        ? { ...profile.studyPlanning, unscheduledSuggestions: state.profile.studyPlanning?.unscheduledSuggestions }
+        : profile.studyPlanning;
+      const changesStudy = !sameStudyPreferences({...state.profile,...profile,name:state.profile.name,workSchedule:state.profile.workSchedule,studyPlanning:normalizedPlanning},
         availability,state.profile,state.availability);
       Object.assign(state.profile,profile);
       savePlanningAvailability(state,{availability},false);

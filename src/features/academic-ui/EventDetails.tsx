@@ -12,6 +12,7 @@ import { entryTime } from './Planner';
 import type { EventStart } from './Planner';
 import { localTime } from './ProposalReview';
 import { longDate, monthDay } from './workspaceDates';
+import { focusBySession, useLearningGuidance } from './LearningGuidance';
 
 export function EventDetails({ s, entry, busy, save, close, workflow, editEvent, openCourse }: {
   s: StudentContext; entry: CalendarEntry; busy: boolean; save: Save; close: () => void;
@@ -20,6 +21,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
   const [postpone, setPostpone] = useState(false);
   const [editing, setEditing] = useState(false);
   const [dedicating, setDedicating] = useState(false);
+  const [changingContender, setChangingContender] = useState(false);
   const [pickCourseId, setPickCourseId] = useState(s.courses[0]?.id || '');
   const [pickAssessmentId, setPickAssessmentId] = useState('');
   const course = s.courses.find(c => c.id === entry.courseId);
@@ -36,11 +38,17 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
     ? academicOccurrences(s, entry.date, entry.date).find(item => item.id === entry.id) : undefined;
   const log = session && s.logs.find(item => item.sessionId === session.id);
   const zone = s.profile.timezone;
+  const guidance = useLearningGuidance(s, session?.status === 'planned' && session.date >= s.today);
+  const focus = session ? focusBySession(guidance.data?.items).get(session.id) : undefined;
 
   const blockRecs = useQuery({
-    queryKey: ['block-recs', s.semester.id, s.revision, session?.id, session?.date, session?.durationMinutes],
-    queryFn: () => services.getBlockRecommendations({ date: session!.date, durationMinutes: session!.durationMinutes }),
-    enabled: isGeneralBlock && session?.status === 'planned'
+    queryKey: ['block-recs', s.semester.id, s.revision, session?.id, session?.date, session?.durationMinutes, isProvisional ? 'contenders' : 'general'],
+    queryFn: () => services.getBlockRecommendations({
+      date: session!.date,
+      durationMinutes: session!.durationMinutes,
+      ...(isProvisional ? { excludeSessionId: session!.id } : {})
+    }),
+    enabled: session?.status === 'planned' && (isGeneralBlock || (isProvisional && changingContender))
   });
 
   if (editing && occurrence) return <ClassEdit s={s} occurrence={occurrence} busy={busy} save={save} close={close} back={() => setEditing(false)}/>;
@@ -83,7 +91,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
     ).then(close).catch(() => {});
   }
 
-  function dedicateTo(courseId: string, assessmentId?: string, title?: string) {
+  function dedicateTo(courseId: string, assessmentId?: string, title?: string, keepProvisional = false) {
     if (!session || session.mode !== 'timed') return;
     const prev = { ...session };
     void save(
@@ -92,9 +100,10 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
         blockKind: 'dedicated',
         courseId,
         assessmentId: assessmentId ?? null,
-        ...(title ? { title } : {})
+        ...(title ? { title } : {}),
+        ...(keepProvisional ? { reserved: false } : {})
       }),
-      'Study block dedicated.',
+      keepProvisional ? `Switched suggestion to ${title || 'another task'}.` : 'Study block dedicated.',
       {
         run: async () => {
           await services.updateStudyBlock({
@@ -102,7 +111,8 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
             blockKind: prev.blockKind ?? (prev.courseId ? 'dedicated' : 'general'),
             ...(prev.courseId ? { courseId: prev.courseId } : {}),
             assessmentId: prev.assessmentId ?? null,
-            title: prev.title
+            title: prev.title,
+            reserved: !!prev.reserved
           });
         }
       }
@@ -187,7 +197,9 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       </section>
     )}
 
-    {session?.purpose && (
+    {focus && <p className="block-focus"><strong>Focus</strong> {focus}</p>}
+
+    {session?.purpose && !focus && (
       <details className="workspace-disclosure">
         <summary>Study tip</summary>
         <p>{studyPurpose[session.purpose].approach}</p>
@@ -198,6 +210,16 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
     <div className="form-actions">
       {canEditBlock && isProvisional && (
         <button type="button" disabled={busy} onClick={confirmProvisional}>Confirm session</button>
+      )}
+      {canEditBlock && isProvisional && session.mode === 'timed' && (
+        <button
+          type="button"
+          className="secondary"
+          aria-expanded={changingContender}
+          onClick={() => setChangingContender(!changingContender)}
+        >
+          {changingContender ? 'Hide alternatives' : 'Change task'}
+        </button>
       )}
       {session?.status === 'planned' && session.date <= s.today && <button className={isProvisional ? 'secondary' : undefined} onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
       {canEditBlock && session.mode === 'flexible' && (
@@ -240,6 +262,36 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
         id: course.id, section: occurrence ? 'Timetable' : 'Assessments', assessmentId: deadline?.id || session?.assessmentId
       })}>{occurrence ? 'Open timetable' : deadline || session?.assessmentId ? 'Open assessment in course' : 'Open course'}</button>}
     </div>
+
+    {changingContender && isProvisional && canEditBlock && session?.mode === 'timed' && (
+      <section className="block-recommendations" aria-label="Alternative study tasks">
+        <h3>Switch this suggestion to</h3>
+        {blockRecs.isPending && <p className="quiet">Finding alternative tasks…</p>}
+        {blockRecs.data && blockRecs.data.length === 0 && (
+          <p className="quiet">No other tasks fit this window right now.</p>
+        )}
+        {blockRecs.data && blockRecs.data.length > 0 && (
+          <ul className="recommendation-list">
+            {blockRecs.data.map(rec => (
+              <li key={rec.courseId + ':' + (rec.assessmentId || 'general')} className="recommendation-item">
+                <div>
+                  <strong>{rec.courseCode} · {rec.title}</strong>
+                  <small>{rec.reason}</small>
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => dedicateTo(rec.courseId, rec.assessmentId, rec.title, true)}
+                >
+                  Choose
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )}
 
     {dedicating && isGeneralBlock && canEditBlock && (
       <form className="edit-form" onSubmit={e => {

@@ -8,7 +8,7 @@ import { clockLabel, dayDate, longDate, monthDay, shortDate } from './workspaceD
 import { provisionalStudy } from '../../../shared/studyWorkload';
 
 export type EventStart = { date?: string; minute?: number; category?: EventCategory; repeat?: boolean; commitmentId?: string; endMinute?: number };
-export type StudyBlockStart = { date?: string; minute?: number; endMinute?: number };
+export type StudyBlockStart = { date?: string; minute?: number; endMinute?: number; courseId?: string; assessmentId?: string; title?: string; minutes?: number };
 export type CalendarDay = { date: string; entries: CalendarEntry[] };
 type View = 'Day' | 'Week' | 'Month' | 'Agenda';
 const views: View[] = ['Day', 'Week', 'Month', 'Agenda'];
@@ -49,7 +49,8 @@ export function EntryRow({
   confirmStudy,
   changeStudy,
   dismissStudy,
-  justConfirmedId
+  justConfirmedId,
+  focus
 }: {
   entry: CalendarEntry;
   code?: string;
@@ -59,6 +60,8 @@ export function EntryRow({
   changeStudy?: (id: string, selection: ChangeSelection) => void;
   dismissStudy?: (id: string) => void;
   justConfirmedId?: string | null;
+  /** Contextual learning focus attached to this study block (Pass 14.3). */
+  focus?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const editable = !!s && entry.date >= s.today && entry.date >= s.semester.start && entry.date <= s.semester.end;
@@ -74,6 +77,7 @@ export function EntryRow({
         <span className="agenda-description">
           <strong>{title}</strong>
           <small>{entry.label}{entry.result && ' · ' + (entry.result === 'completed' ? 'Reported' : 'Missed')}</small>
+          {focus && <small className="entry-focus">Focus: {focus}</small>}
         </span>
         <span aria-hidden="true">›</span>
       </button>
@@ -87,6 +91,7 @@ export function EntryRow({
         <span className="agenda-description">
           <strong>{title}</strong>
           <small>Suggested</small>
+          {focus && <small className="entry-focus">Focus: {focus}</small>}
         </span>
       </button>
       <div className="agenda-provisional-actions">
@@ -261,10 +266,10 @@ export function Planner({
     {showStudyInvite && <div className="schedule-notice study-invite">
       <div>
         <strong>Your confirmed classes and deadlines are ready</strong>
-        <p>Want Motion to suggest when to prepare? Preview a flexible or scheduled study plan — nothing changes without your approval.</p>
+        <p>Want Motion to suggest tentative study times in your open hours? Preview recommendations anytime — nothing changes without your approval.</p>
       </div>
       <div className="form-actions">
-        <button onClick={explorePlanning}>Explore study planning</button>
+        <button onClick={explorePlanning}>Preview study recommendations</button>
         {dismissInvite && <button className="text-button" onClick={dismissInvite}>Keep calendar only</button>}
       </div>
     </div>}

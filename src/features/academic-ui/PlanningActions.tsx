@@ -3,7 +3,7 @@ import type { Availability, Commitment, EventCategory, ScheduleChangeProposal, S
 import { studyCapacity, subtract } from '../../../shared/studyCapacity';
 import { localParts } from '../../../shared/calendarTime';
 import { calendarDay, eventLabels } from '../../../shared/academicCalendar';
-import { defaultStudyPlanning, defaultStudyWorkload } from '../../../shared/studyWorkload';
+import { autoSchedulingEnabled, defaultStudyPlanning, defaultStudyWorkload, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import type { EventStart, StudyBlockStart } from './Planner';
@@ -210,14 +210,15 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
   const min = s.today > s.semester.start ? s.today : s.semester.start;
   const initialDate = start?.date && start.date >= min && start.date <= s.semester.end ? start.date : min;
   const startMin = start?.minute ?? 14 * 60;
-  const endMin = start?.endMinute ?? Math.min(1440, startMin + 60);
-  const [blockKind, setBlockKind] = useState<'general' | 'dedicated'>('general');
-  const [courseId, setCourseId] = useState(s.courses[0]?.id || '');
-  const [assessmentId, setAssessmentId] = useState('');
+  const endMin = start?.endMinute ?? Math.min(1440, startMin + (start?.minutes ?? 60));
+  const prefilledCourse = start?.courseId && s.courses.some(c => c.id === start.courseId) ? start.courseId : undefined;
+  const [blockKind, setBlockKind] = useState<'general' | 'dedicated'>(prefilledCourse ? 'dedicated' : 'general');
+  const [courseId, setCourseId] = useState(prefilledCourse || s.courses[0]?.id || '');
+  const [assessmentId, setAssessmentId] = useState(prefilledCourse && start?.assessmentId ? start.assessmentId : '');
   const [date, setDate] = useState(initialDate);
   const [fromTime, setFromTime] = useState(clockValue(startMin));
   const [toTime, setToTime] = useState(endMin >= 1440 ? '23:45' : clockValue(endMin));
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(start?.title ?? '');
   const [recurring, setRecurring] = useState(false);
   const [until, setUntil] = useState(s.semester.end);
   const [intervalWeeks, setIntervalWeeks] = useState(1);
@@ -349,7 +350,8 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
   const [simulation, setSimulation] = useState<ScheduleChangeProposal>();
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState('');
-  const [chosenMode, setChosenMode] = useState<StudyPlanning['mode']>(s.profile.studyPlanning?.mode ?? 'timed');
+  const [autoSchedule, setAutoSchedule] = useState(autoSchedulingEnabled(s.profile.studyPlanning));
+  const [showTodaySuggestions, setShowTodaySuggestions] = useState(todaySuggestionsEnabled(s.profile.studyPlanning));
   const [quickHours, setQuickHours] = useState<'none' | 'afternoons' | 'evenings' | 'mornings'>(
     s.availability.length ? 'none' : 'evenings'
   );
@@ -376,9 +378,14 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
     try {
       await save(async () => {
         const planningBase = s.profile.studyPlanning ?? defaultStudyPlanning;
+        const nextMode: StudyPlanning['mode'] = autoSchedule ? 'timed' : 'on-request';
         const nextAvailability = !s.availability.length && quickHours !== 'none'
           ? starterWindows(quickHours) : s.availability;
-        const needsPrefSave = planningBase.mode !== chosenMode || !s.profile.studyPlanning || nextAvailability !== s.availability;
+        const needsPrefSave =
+          planningBase.mode !== nextMode ||
+          !!planningBase.unscheduledSuggestions !== showTodaySuggestions ||
+          !s.profile.studyPlanning ||
+          nextAvailability !== s.availability;
         if (needsPrefSave) {
           await services.saveStudyPreferences({
             profile: {
@@ -387,7 +394,7 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
               studyPreference: s.profile.studyPreference,
               classGapStudy: s.profile.classGapStudy,
               studyWorkload: s.profile.studyWorkload ?? defaultStudyWorkload,
-              studyPlanning: { ...planningBase, mode: chosenMode },
+              studyPlanning: { ...planningBase, mode: nextMode, unscheduledSuggestions: showTodaySuggestions },
               workSchedule: s.profile.workSchedule
             },
             availability: nextAvailability
@@ -412,29 +419,25 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
   if (isFirstPlan) {
     return <div className="workflow">
       <p>
-        Motion can suggest when to work on your upcoming assessments based on your classes, deadlines, and available time.
-        You will review every suggested session before anything is added to your calendar.
+        Motion places tentative study recommendations into your open hours based on your classes, deadlines, and workload limits.
+        You can confirm any session with one click, switch tasks, drag it, or dismiss it—and nothing is added until you approve the preview.
       </p>
-      <fieldset>
-        <legend>Choose how study suggestions appear</legend>
-        <div className="mode-choices">
-          <label className="mode-choice">
-            <input type="radio" name="initial-plan-mode" value="flexible" checked={chosenMode === 'flexible'} onChange={() => setChosenMode('flexible')}/>
-            <strong>Daily suggestions</strong>
-            <small>Recommended. Groups suggested tasks by day so your hours stay flexible.</small>
-          </label>
-          <label className="mode-choice">
-            <input type="radio" name="initial-plan-mode" value="timed" checked={chosenMode === 'timed'} onChange={() => setChosenMode('timed')}/>
-            <strong>Scheduled blocks</strong>
-            <small>Places specific study blocks into open time on your calendar.</small>
-          </label>
-          <label className="mode-choice">
-            <input type="radio" name="initial-plan-mode" value="on-request" checked={chosenMode === 'on-request'} onChange={() => setChosenMode('on-request')}/>
-            <strong>Manual only</strong>
-            <small>Generates a one-time preview now without automatically updating later.</small>
-          </label>
-        </div>
-      </fieldset>
+      <div className="planning-toggles">
+        <label className="planning-toggle-card">
+          <input type="checkbox" checked={autoSchedule} onChange={e => setAutoSchedule(e.target.checked)} />
+          <span>
+            <strong>Keep updating study recommendations automatically</strong>
+            <small>Adjusts tentative recommendations when deadlines or commitments change. Confirmed blocks stay put.</small>
+          </span>
+        </label>
+        <label className="planning-toggle-card">
+          <input type="checkbox" checked={showTodaySuggestions} onChange={e => setShowTodaySuggestions(e.target.checked)} />
+          <span>
+            <strong>Also show unscheduled recommendations in Today</strong>
+            <small>Displays extra recommended tasks in Today without reserving extra calendar slots.</small>
+          </span>
+        </label>
+      </div>
       {!s.availability.length && (
         <fieldset>
           <legend>Study hours for this preview</legend>

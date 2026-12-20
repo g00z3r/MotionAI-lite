@@ -24,6 +24,7 @@ Use the kind and scope of the work, the student's estimate and comparable report
 - Keep a usable plan when a student takes time off, gets ahead, misses work or changes a goal. Reconcile routine changes automatically when they are small. Explain significant changes, capacity conflicts and work the planner cannot fit.
 - Let students report what they accomplished, where they struggled and how much time they spent. Reclaim time when students finish early. Keep unfinished work within remaining capacity and let optional review lapse. A timer supports reporting. Completion comes from a student's explicit report.
 - Let students add recurring and individual shifts through the calendar. Mark later study as provisional when shifts are still unknown, and keep established arrangements whenever a new shift only affects a few sessions.
+- Reinforce smaller learning actions outside the calendar: a few evidence-based suggestions, such as reviewing a recent class, preparing a listed reading, revisiting reported difficulty or a short spaced recall, appear in Today or inside an existing study block, lapse when ignored, and never add workload or appointments.
 - Give students a morning view of priorities and constraints, and an evening view of work reported and still outstanding. Suggestions should lead to relevant controls.
 
 ## Protect the student's decisions and records

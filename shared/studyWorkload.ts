@@ -32,6 +32,15 @@ export const defaultStudyPlanning: StudyPlanning = {
   mode: 'timed', optionalReview: false, preparationDays: { quiz: 3, test: 7, midterm: 14, final: 21 }
 };
 
+export function autoSchedulingEnabled(planning?: StudyPlanning): boolean {
+  return !planning || planning.mode !== 'on-request';
+}
+
+export function todaySuggestionsEnabled(planning?: StudyPlanning): boolean {
+  if (!planning) return false;
+  return planning.unscheduledSuggestions ?? planning.mode === 'flexible';
+}
+
 export const assessmentKindLabels: Record<AssessmentKind, string> = {
   assignment: 'Assignment', quiz: 'Quiz', test: 'Test', midterm: 'Midterm', final: 'Final exam'
 };
@@ -64,7 +73,7 @@ export function sameStudyPreferences(profile: StudentProfile, availability: Avai
       p.name.trim(), p.preferredSessionMinutes, p.studyPreference,
       gaps?.enabled ? [true, gaps.weekdays && sortDays(gaps.weekdays)] : [false],
       w.weeklyMinutes, w.dailyMinutes, w.latestFinish, w.minimumBreak, sortDays(w.restDays), sortDays(w.protectedEvenings),!!w.preferWeekends,
-      p.studyPlanning ? [p.studyPlanning.mode, p.studyPlanning.optionalReview, !!p.studyPlanning.requireBreaks,
+      p.studyPlanning ? [p.studyPlanning.mode, p.studyPlanning.optionalReview, !!p.studyPlanning.requireBreaks, !!p.studyPlanning.unscheduledSuggestions,
         ...Object.keys(defaultStudyPlanning.preparationDays).map(kind => p.studyPlanning!.preparationDays[kind as keyof StudyPlanning['preparationDays']])] : null,
       p.workSchedule ? [p.workSchedule.knownThrough,p.workSchedule.reminderOn] : null,
       rows.map(row=>[row.weekday,availabilityClock(row.startTime) ?? row.startTime,availabilityClock(row.endTime,true) ?? row.endTime]).sort()

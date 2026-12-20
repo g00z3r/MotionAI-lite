@@ -33,7 +33,8 @@ const studyPlanning = z.object({
   mode: z.enum(['flexible', 'timed', 'on-request']),
   optionalReview: z.boolean(),
   preparationDays: z.object({quiz: preparationDays, test: preparationDays, midterm: preparationDays, final: preparationDays}).strict(),
-  requireBreaks: z.boolean().optional()
+  requireBreaks: z.boolean().optional(),
+  unscheduledSuggestions: z.boolean().optional()
 }).strict();
 export const studyPreferencesSchema=z.object({profile:z.object({name:z.string().trim().min(1).max(100),preferredSessionMinutes:z.number().int().min(5).max(240),studyPreference:z.enum(['morning','afternoon','evening']),classGapStudy:classGapStudy.optional(),studyWorkload:studyWorkload.optional(),studyPlanning:studyPlanning.optional(),workSchedule:z.object({knownThrough:date.optional(),reminderOn:date.optional()}).strict().nullable().optional()}).strict(),availability:z.array(availabilityWindow).max(50)}).strict();
 const eventCategory=z.enum(['personal','work','appointment','timeOff']);
@@ -141,5 +142,7 @@ export const schemas: Record<ServiceName, z.ZodType> = {
     reserved: z.boolean().optional()
   }).strict(),
   deleteStudyBlock: z.object({ sessionId: id, scope: z.enum(['one', 'series']).optional() }).strict(),
-  getBlockRecommendations: z.object({ date, durationMinutes: z.number().int().min(15).max(720), excludeSessionId: id.optional() }).strict()
+  getBlockRecommendations: z.object({ date, durationMinutes: z.number().int().min(15).max(720), excludeSessionId: id.optional() }).strict(),
+  getLearningGuidance: z.object({ date: date.optional() }).strict(),
+  respondToLearning: z.object({ key: z.string().min(1).max(500), action: z.enum(['done', 'dismissed', 'later', 'restore']) }).strict()
 };

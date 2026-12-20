@@ -529,6 +529,13 @@ export default function App() {
           editAvailability={() => go('Settings')}
           inviteDismissed={!!dismissedInvite[s.semester.id]}
           dismissInvite={() => setDismissedInvite(prev => ({ ...prev, [s.semester.id]: true }))}
+          confirmStudy={confirmStudyDirect}
+          changeStudy={changeStudyDirect}
+          dismissStudy={dismissStudyDirect}
+          justConfirmedId={justConfirmedId}
+          addStudyBlock={addStudyBlock}
+          save={save}
+          busy={busy}
         />}
 
         {page === 'Calendar' && <>

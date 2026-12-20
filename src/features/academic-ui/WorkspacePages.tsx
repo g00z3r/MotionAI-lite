@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
 import type { Assessment, StudentContext } from '../../../shared/types';
-import { defaultStudyWorkload } from '../../../shared/studyWorkload';
+import { defaultStudyWorkload, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import { calendarEntries, type CalendarEntry, type CalendarType } from './calendarLayout';
-import { EntryRow } from './Planner';
+import { EntryRow, type StudyBlockStart } from './Planner';
+import type { ChangeSelection } from './ProvisionalChangeMenu';
 import { clockLabel, dateInput, longDate, monthDay, shortDate, timestamp } from './workspaceDates';
 import { resolveClock } from '../../../shared/clock';
 import { GradeButton, type Workflow } from './CommandCentre';
@@ -13,6 +14,8 @@ import { Profile, SemesterDetails, type EditorProps } from './Editors';
 import { WorkloadSummary } from './Workload';
 import { TeachingExceptions } from './TeachingExceptions';
 import { applyTheme, resolveStoredTheme, themeOptions, type ThemeChoice } from './theme';
+import { LearningGuidanceSection, focusBySession, useLearningGuidance } from './LearningGuidance';
+import type { Save } from './CommandCentre';
 
 const primaryTypes = new Set<CalendarType>(['study', 'class', 'work', 'personal']);
 
@@ -24,7 +27,7 @@ const durationLabel = (minutes: number) => {
 
 export function Today({
   s, selectEntry, openWorkflow, goCalendar, startOnboarding, addCourseManual, editAvailability,
-  inviteDismissed, dismissInvite
+  inviteDismissed, dismissInvite, confirmStudy, changeStudy, dismissStudy, justConfirmedId, addStudyBlock, save, busy = false
 }: {
   s: StudentContext;
   selectEntry: (entry: CalendarEntry) => void;
@@ -35,6 +38,13 @@ export function Today({
   editAvailability: () => void;
   inviteDismissed: boolean;
   dismissInvite: () => void;
+  confirmStudy?: (id: string) => void;
+  changeStudy?: (id: string, selection: ChangeSelection) => void;
+  dismissStudy?: (id: string) => void;
+  justConfirmedId?: string | null;
+  addStudyBlock?: (start: StudyBlockStart) => void;
+  save?: Save;
+  busy?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
@@ -43,6 +53,18 @@ export function Today({
   const recommendations = today.filter(item => item.type === 'study' && !item.block && !item.result)
     .sort((a, b) => Number(a.studyKind === 'review') - Number(b.studyKind === 'review'));
   const appointments = today.filter(item => item.type !== 'study' || !!item.block);
+  const showUnscheduledList = todaySuggestionsEnabled(s.profile.studyPlanning) && s.courses.length > 0 && s.today >= s.semester.start && s.today <= s.semester.end;
+  const scheduledAssessmentIdsToday = new Set(
+    s.sessions.filter(item => item.date === s.today && item.status !== 'missed' && item.assessmentId).map(item => item.assessmentId!)
+  );
+  const unscheduledRecs = useQuery({
+    queryKey: ['today-unscheduled-recs', s.semester.id, s.revision, s.today],
+    queryFn: () => services.getBlockRecommendations({ date: s.today, durationMinutes: s.profile.preferredSessionMinutes }),
+    enabled: showUnscheduledList
+  });
+  const extraSuggestions = (unscheduledRecs.data ?? []).filter(
+    rec => !rec.assessmentId || !scheduledAssessmentIdsToday.has(rec.assessmentId)
+  );
   const previouslyPostponed = s.sessions.find(item => item.mode === 'flexible' && item.date >= s.today &&
     item.status === 'planned' && !!item.assessmentId && (item.postponements ?? 0) >= 2);
   const deadlines = academicDeadlines(s).filter(item => item.dueDate >= s.today && item.gradePercent === null)
@@ -59,6 +81,8 @@ export function Today({
     enabled: briefingOpen
   });
   const code = (id?: string) => s.courses.find(course => course.id === id)?.code;
+  const guidance = useLearningGuidance(s);
+  const focus = focusBySession(guidance.data?.items);
 
   // Empty semester view when user explicitly skipped onboarding
   if (!s.courses.length) {
@@ -115,10 +139,10 @@ export function Today({
     {showStudyInvite && <div className="schedule-notice study-invite">
       <div>
         <strong>Want help pacing your study?</strong>
-        <p>Your classes and deadlines are in place. Preview daily suggestions or scheduled study blocks anytime — nothing is added without your approval.</p>
+        <p>Your classes and deadlines are in place. Preview tentative study recommendations anytime — nothing is added without your approval.</p>
       </div>
       <div className="form-actions">
-        <button onClick={() => openWorkflow({ view: 'plan' })}>Explore study planning</button>
+        <button onClick={() => openWorkflow({ view: 'plan' })}>Preview study recommendations</button>
         <button className="text-button" onClick={dismissInvite}>Not now</button>
       </div>
     </div>}
@@ -132,23 +156,62 @@ export function Today({
           <button className="text-button" onClick={goCalendar}>Open calendar →</button>
         </div>
         {appointments.length
-          ? appointments.map(entry => <EntryRow key={entry.type + entry.id} entry={entry} code={code(entry.courseId)} open={() => selectEntry(entry)}/>)
+          ? appointments.map(entry => (
+              <EntryRow
+                key={entry.type + entry.id}
+                entry={entry}
+                code={code(entry.courseId)}
+                open={() => selectEntry(entry)}
+                s={s}
+                confirmStudy={confirmStudy}
+                changeStudy={changeStudy}
+                dismissStudy={dismissStudy}
+                justConfirmedId={justConfirmedId}
+                focus={entry.type === 'study' ? focus.get(entry.id) : undefined}
+              />
+            ))
           : <p className="quiet">Nothing timed on your calendar today.</p>}
 
-        {!!recommendations.length && <div className="today-recommendations">
+        {(recommendations.length > 0 || (showUnscheduledList && extraSuggestions.length > 0)) && <div className="today-recommendations">
           <div className="section-heading">
             <h2>Suggested for today</h2>
-            <span className="quiet">{durationLabel(recommendations.reduce((sum, entry) => sum + (entry.duration ?? 0), 0))}</span>
+            {recommendations.length > 0 && (
+              <span className="quiet">{durationLabel(recommendations.reduce((sum, entry) => sum + (entry.duration ?? 0), 0))}</span>
+            )}
           </div>
           {(moreRecommendations ? recommendations : recommendations.slice(0, 3)).map(entry => (
-            <EntryRow key={entry.id} entry={entry} code={code(entry.courseId)} open={() => selectEntry(entry)}/>
+            <EntryRow key={entry.id} entry={entry} code={code(entry.courseId)} open={() => selectEntry(entry)} focus={focus.get(entry.id)}/>
           ))}
           {recommendations.length > 3 && (
             <button className="text-button" aria-expanded={moreRecommendations} onClick={() => setMoreRecommendations(!moreRecommendations)}>
               {moreRecommendations ? 'Show fewer suggestions' : `Show all ${recommendations.length} suggestions`}
             </button>
           )}
+          {showUnscheduledList && recommendations.length === 0 && extraSuggestions.slice(0, 4).map(rec => (
+            <div className="session today-unscheduled-row" key={rec.courseId + ':' + (rec.assessmentId || 'course')}>
+              <div>
+                <strong>{rec.courseCode} · {rec.title}</strong>
+                <p>{rec.reason} · ~{durationLabel(rec.suggestedMinutes)}</p>
+              </div>
+              <div className="form-actions">
+                {addStudyBlock && (
+                  <button type="button" className="secondary" onClick={() => addStudyBlock({
+                    date: s.today, courseId: rec.courseId, assessmentId: rec.assessmentId, title: rec.title, minutes: rec.suggestedMinutes
+                  })}>
+                    Add block
+                  </button>
+                )}
+                <button type="button" className="text-button" onClick={() => openWorkflow({ view: 'log' })}>
+                  Report
+                </button>
+              </div>
+            </div>
+          ))}
         </div>}
+
+        {save && guidance.data && <LearningGuidanceSection
+          s={s} items={guidance.data.items} save={save} busy={busy} addStudyBlock={addStudyBlock} openWorkflow={openWorkflow}
+        />}
 
         {previouslyPostponed && <p className="schedule-hint">
           {previouslyPostponed.title} has moved {previouslyPostponed.postponements} times. Would breaking it into a smaller step help?
@@ -212,6 +275,8 @@ export function Progress({ s, grade, report, openCourse }: {
   const grades = (courseId: string): Assessment[] => s.assessments.filter(a => a.courseId === courseId && a.gradePercent !== null)
     .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
   const flexible = useQuery({ queryKey: ['progress', s.semester.id, s.revision], queryFn: () => services.getAcademicProgress({}) });
+  // Course weekly targets only limit optional review, so show them only when optional review is on.
+  const reviewTargets = !!s.profile.studyPlanning?.optionalReview;
   const gradedCourses = s.courses.filter(c => (!c.details?.gradingMode || c.details.gradingMode === 'weighted') && (grades(c.id).length > 0 || c.currentGrade > 0));
   const avgGrade = gradedCourses.length
     ? Math.round(gradedCourses.reduce((sum, c) => sum + c.currentGrade, 0) / gradedCourses.length)
@@ -263,8 +328,8 @@ export function Progress({ s, grade, report, openCourse }: {
             return <div className="session progress-row" key={course.id}>
               <div>
                 <strong>{course.code}</strong>
-                <p>{durationLabel(minutes)} reported{goal && ` · ${durationLabel(goal.weeklyMinutes)} optional review cap`}</p>
-                {goal && goal.weeklyMinutes > 0 && (
+                <p>{durationLabel(minutes)} reported{reviewTargets && goal && goal.weeklyMinutes > 0 && ` of ${durationLabel(goal.weeklyMinutes)} weekly review`}</p>
+                {reviewTargets && goal && goal.weeklyMinutes > 0 && (
                   <progress aria-label={course.code + ' weekly study progress'} max={goal.weeklyMinutes} value={Math.min(minutes, goal.weeklyMinutes)}/>
                 )}
               </div>

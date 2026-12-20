@@ -18,6 +18,7 @@ export interface StudyPlanning {
   optionalReview: boolean;
   preparationDays: Record<PreparationKind, number>;
   requireBreaks?: boolean;
+  unscheduledSuggestions?: boolean;
 }
 export interface WorkSchedule { knownThrough?: LocalDate; reminderOn?: LocalDate }
 export interface StudentProfile { id: ID; name: string; timezone: string; semesterStart: LocalDate; semesterEnd: LocalDate; preferredSessionMinutes: number; studyPreference: 'morning' | 'afternoon' | 'evening'; classGapStudy?: ClassGapStudy; studyWorkload?: StudyWorkload; studyPlanning?: StudyPlanning; workSchedule?:WorkSchedule|null }
@@ -95,6 +96,33 @@ export interface BlockRecommendation {
   studyTip?: string;
   score: number;
 }
+/** Pass 14.3 contextual learning guidance. Guidance never adds study demand or calendar entries. */
+export type LearningKind = 'lecture-review' | 'class-prep' | 'assessment-practice' | 'assignment-checkin' | 'revisit-difficult' | 'spaced-review';
+/** necessary: focus inside existing assessment work; checkpoint: a brief progress check; opportunity: worthwhile learning; optional: enrichment/review. */
+export type LearningCategory = 'necessary' | 'checkpoint' | 'opportunity' | 'optional';
+export interface LearningRecommendation {
+  key: string;
+  kind: LearningKind;
+  category: LearningCategory;
+  courseId: ID;
+  courseCode: string;
+  assessmentId?: ID;
+  title: string;
+  reason: string;
+  /** One line shown inside an attached study block. */
+  focus: string;
+  /** Display only; never counted as workload. */
+  suggestedMinutes: number;
+  expires: LocalDate;
+  topicWeek?: number;
+  topic?: string;
+  evidence: { occurrenceId?: ID; assessmentId?: ID; documentId?: ID; week?: number; logId?: ID; responseKey?: string };
+  attachedSessionId?: ID;
+  score: number;
+}
+export interface LearningGuidance { date: LocalDate; mode: 'normal' | 'crunch' | 'full' | 'rest' | 'outside'; items: LearningRecommendation[] }
+export type LearningAction = 'done' | 'dismissed' | 'later';
+export interface LearningResponse { key: string; courseId: ID; kind: LearningKind; action: LearningAction; date: LocalDate; topicWeek?: number }
 export interface StudyReport { pagesRead?:number; remainingMinutes?:number; sessionId: ID; actualMinutes: number; status: 'completed' | 'missed'; confidence?: number; outcome?: StudyOutcome; courseId?: ID; assessmentId?: ID }
 export interface CheckInInput { date: LocalDate; confidence: Record<ID, number>; note: string; reports: StudyReport[] }
 export interface CheckInResult { checkIn: DailyCheckIn; proposal: ScheduleChangeProposal }
@@ -117,6 +145,7 @@ export interface SyllabusResult { course: Course; assessments: Assessment[]; sou
 export interface Semester { id: string; label: string; start: LocalDate; end: LocalDate }
 export interface CourseDocument { knowledge?:AcademicDocumentFact[]; id: string; courseId: string; title: string; filename: string; size: number; uploadedAt: Timestamp }
 export interface WorkspaceContext { semester: Semester; documents: CourseDocument[] }
+export interface StudentContext { learningResponses?:LearningResponse[] }
 export interface StudentContext { academicActivities?:AcademicActivity[]; academicExceptions?:AcademicException[]; syllabusImports?:{key:string;courseId:ID;documentId:ID}[]; academicVersion?:1 }
 export interface ConfirmSyllabusInput { importKey:string; sourceRevision:number; semesterId:ID; courseId?:ID; filename:string;pdfBase64:string;draft:SyllabusDraft; extendSemester?:{start:LocalDate;end:LocalDate} }
 export interface CourseContact { id:ID; name?:string; role?:'instructor'|'ta'|'other'; email?:string; office?:string; other?:string; evidence?:SourceEvidence[] }

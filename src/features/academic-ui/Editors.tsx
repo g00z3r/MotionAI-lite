@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Availability, StudentContext, StudyPlanning, StudyWorkload } from '../../../shared/types';
-import { assessmentKindLabels, defaultStudyPlanning, defaultStudyWorkload, sameStudyPreferences } from '../../../shared/studyWorkload';
+import { assessmentKindLabels, autoSchedulingEnabled, defaultStudyPlanning, defaultStudyWorkload, sameStudyPreferences, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import { AvailabilityEditor } from './AvailabilityEditor';
@@ -26,28 +26,6 @@ const workloadProfiles = [
 ];
 const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const shortDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-const planningModeOptions: readonly {
-  mode: StudyPlanning['mode'];
-  title: string;
-  description: string;
-}[] = [
-  {
-    mode: 'timed',
-    title: 'Provisional calendar suggestions',
-    description: 'Places suggested study sessions into open calendar slots. Confirm, change, or dismiss them anytime.'
-  },
-  {
-    mode: 'flexible',
-    title: 'Daily suggestion list',
-    description: 'Suggests what to focus on each day without placing times on the calendar.'
-  },
-  {
-    mode: 'on-request',
-    title: 'Manual only',
-    description: 'Keeps your calendar free of automatic study suggestions. Generate a plan only when you ask.'
-  }
-];
 
 function formatWindowRange(window: Availability): string {
   const start = availabilityClock(window.startTime);
@@ -129,29 +107,50 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
   >
     <section className="settings-section">
       <h2>Study planning</h2>
-      <p className="settings-lead">Choose how much structure you want and how much study fits a sustainable week.</p>
+      <p className="settings-lead">Choose how Motion helps pace your work alongside the study blocks you add yourself.</p>
 
-      <fieldset>
-        <legend>Planning style</legend>
-        {!profile.studyPlanning && (
-          <p className="quiet">Using your existing schedule settings. Pick a style below whenever you want to switch.</p>
-        )}
-        <div className="mode-choices">
-          {planningModeOptions.map(option => (
-            <label key={option.mode} className="mode-choice">
-              <input
-                type="radio"
-                name="planning-mode"
-                value={option.mode}
-                checked={profile.studyPlanning?.mode === option.mode}
-                onChange={() => changePlanning({ mode: option.mode })}
-              />
-              <strong>{option.title}</strong>
-              <small>{option.description}</small>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="planning-toggles">
+        <label className="planning-toggle-card">
+          <input
+            type="checkbox"
+            checked={autoSchedulingEnabled(profile.studyPlanning)}
+            onChange={e => changePlanning({
+              mode: e.target.checked ? 'timed' : 'on-request',
+              ...(profile.studyPlanning?.mode === 'flexible' && profile.studyPlanning.unscheduledSuggestions === undefined
+                ? { unscheduledSuggestions: true }
+                : {})
+            })}
+          />
+          <span>
+            <strong>Automatically suggest study times on my calendar</strong>
+            <small>
+              Places tentative study recommendations in open hours so you can confirm, change, move, or dismiss them. Turn off to add study blocks manually only.
+            </small>
+          </span>
+        </label>
+
+        <label className="planning-toggle-card">
+          <input
+            type="checkbox"
+            checked={todaySuggestionsEnabled(profile.studyPlanning)}
+            onChange={e => changePlanning({
+              mode: autoSchedulingEnabled(profile.studyPlanning) ? 'timed' : 'on-request',
+              unscheduledSuggestions: e.target.checked
+            })}
+          />
+          <span>
+            <strong>Show unscheduled recommendations in Today</strong>
+            <small>
+              Lists recommended upcoming work in Today without reserving calendar slots. Works whether automatic scheduling is on or off.
+            </small>
+          </span>
+        </label>
+      </div>
+      {profile.studyPlanning?.mode === 'flexible' && (
+        <p className="quiet" style={{ marginTop: 'var(--s2)' }}>
+          Your previous daily suggestion preference is preserved. Saving any change above updates it smoothly without affecting your saved sessions.
+        </p>
+      )}
 
       <div className="form-grid" style={{ marginTop: 'var(--s3)' }}>
         <label>

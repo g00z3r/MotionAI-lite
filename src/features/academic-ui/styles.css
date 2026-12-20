@@ -813,27 +813,75 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
   border-inline-start: 3px solid color-mix(in srgb, var(--course-color, var(--event-accent)) 60%, var(--event-accent));
   border-radius: 5px;
 }
-.time-event { position: absolute; display: grid; isolation: isolate; z-index: 1; }
-.time-event:focus-within { z-index: 2; }
+.time-event {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  isolation: isolate;
+  z-index: 1;
+  box-sizing: border-box;
+}
+.time-event.density-compact,
+.time-event.density-micro {
+  align-items: center;
+}
+.time-event:hover { z-index: 4; }
+.time-event:focus-within { z-index: 5; }
 .time-event-body {
-  display: flex; flex-direction: column; justify-content: flex-start; width: 100%; padding: 2px 5px; height: 100%; min-height: 0; min-width: 0;
+  flex: 1 1 0;
+  display: flex; flex-direction: column; justify-content: flex-start;
+  padding: 2px 5px; height: 100%; min-height: 0; min-width: 0;
   overflow: hidden; border-radius: 3px; color: inherit; background: transparent; text-align: start;
-  line-height: 1.25; font-size: .8rem;
+  line-height: 1.2; font-size: .79rem;
+}
+.time-event.density-compact .time-event-body,
+.time-event.density-micro .time-event-body {
+  justify-content: center;
+  padding: 1px 4px;
+}
+.time-event.density-micro .time-event-body {
+  font-size: .73rem;
+  line-height: 1.1;
 }
 .time-event-body:hover:not(:disabled), .untimed-entry:hover:not(:disabled), .month-event:hover:not(:disabled) {
   background: var(--event-bg); box-shadow: inset 0 0 0 1px var(--event-accent);
 }
 .time-event-body[draggable="true"] { cursor: grab; }
 .time-event-body :is(strong, small) { display: block; max-width: 100%; flex-shrink: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: inherit; }
-.time-event-body small { font-size: .72rem; font-weight: 520; }
+.time-event-body small { font-size: .71rem; font-weight: 520; }
 .time-event.event-completed { border-inline-start-style: double; }
 .time-event.event-missed { border-inline-start-style: dashed; }
 .resize-event {
-  position: absolute; inset-inline: 22%; bottom: 0; min-height: 24px;
-  padding: 0; background: transparent; cursor: ns-resize; border: 0;
+  position: absolute;
+  inset-inline: 12%;
+  bottom: -5px;
+  height: 10px;
+  min-height: 10px;
+  padding: 0;
+  background: transparent;
+  cursor: ns-resize;
+  border: 0;
+  z-index: 4;
 }
-.resize-event::after { content: ''; position: absolute; left: 25%; right: 25%; bottom: 3px; height: 2px; border-radius: 2px; background: var(--event-accent); }
-.resize-event:hover:not(:disabled), .resize-event:focus-visible { background: var(--event-bg); }
+.resize-event::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--event-accent);
+  opacity: 0.72;
+  transition: opacity var(--control) var(--ease), height var(--control) var(--ease);
+}
+.resize-event:hover:not(:disabled)::after,
+.resize-event:focus-visible::after {
+  opacity: 1;
+  height: 3px;
+}
+.resize-event:hover:not(:disabled), .resize-event:focus-visible { background: transparent; }
 .calendar-exit { pointer-events: none; }
 .untimed-entry, .month-event {
   min-height: 1.65rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1160,17 +1208,22 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
 }
 
 .time-event-body.has-provisional-controls {
-  padding-inline-end: 82px;
+  padding-inline-end: 2px;
 }
 
 .provisional-controls {
-  position: absolute;
-  top: 3px;
-  right: 4px;
+  flex: 0 0 auto;
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  padding: 2px 3px 0 0;
   z-index: 2;
+}
+
+.time-event.density-compact .provisional-controls,
+.time-event.density-micro .provisional-controls {
+  padding: 0 2px 0 0;
 }
 
 .provisional-change {
@@ -1187,6 +1240,24 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
   transition: background var(--control) var(--ease), color var(--control) var(--ease), border-color var(--control) var(--ease);
 }
 
+.provisional-change.is-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  font-size: 0.72rem;
+}
+
+.time-event.density-micro .provisional-change.is-icon {
+  min-width: 16px;
+  min-height: 16px;
+  height: 16px;
+  width: 16px;
+  font-size: 0.66rem;
+}
+
 .provisional-change:hover:not(:disabled),
 .provisional-change[aria-expanded="true"] {
   background: var(--surface);
@@ -1198,18 +1269,34 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 22px;
+  min-height: 22px;
   padding: 0;
   border-radius: 999px;
   border: 1px solid var(--ev-provisional-border);
   background: var(--surface);
   color: var(--accent-ink);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
   transition: background var(--control) var(--ease), color var(--control) var(--ease), border-color var(--control) var(--ease), transform var(--control) var(--ease);
+}
+
+.time-event.density-compact .provisional-confirm {
+  min-width: 20px;
+  min-height: 20px;
+  width: 20px;
+  height: 20px;
+  font-size: 0.74rem;
+}
+
+.time-event.density-micro .provisional-confirm {
+  min-width: 16px;
+  min-height: 16px;
+  width: 16px;
+  height: 16px;
+  font-size: 0.68rem;
 }
 
 .provisional-confirm:hover:not(:disabled) {
@@ -1235,6 +1322,16 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.provisional-menu.align-left {
+  right: auto;
+  left: 0;
+}
+
+.provisional-menu.open-upward {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .provisional-menu-group {
@@ -1354,23 +1451,51 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
 }
 
 @media (max-width: 680px), (pointer: coarse) {
-  .provisional-confirm {
+  .agenda-provisional .provisional-confirm {
     min-width: 34px;
     min-height: 34px;
     font-size: 0.95rem;
   }
-  .provisional-change {
+  .agenda-provisional .provisional-change {
     min-height: 32px;
     padding: 4px 10px;
     font-size: 0.78rem;
-  }
-  .time-event-body.has-provisional-controls {
-    padding-inline-end: 104px;
   }
   .provisional-menu-item {
     min-height: 42px;
     padding: 8px 10px;
   }
+}
+
+.planning-toggles {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.planning-toggle-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+.planning-toggle-card input[type="checkbox"] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.planning-toggle-card span {
+  display: grid;
+  gap: 2px;
+}
+.planning-toggle-card small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.today-unscheduled-row {
+  align-items: center;
 }
 .block-recommendations {
   margin: 0.75rem 0;
@@ -1409,4 +1534,26 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
 }
 .recommendation-item small {
   font-size: 0.8rem;
+}
+
+/* Pass 14.3 — contextual learning guidance: quiet, compact, no badges */
+.learning-guidance { margin-top: var(--s4, 20px); padding-top: var(--s3, 12px); border-top: 1px solid var(--line); }
+.learning-guidance h2 { font-size: .95rem; font-weight: 600; margin: 0 0 var(--s2, 8px); color: var(--muted); }
+.learning-guidance ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2, 8px); }
+.learning-item { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3, 12px); padding: 6px 0; }
+.learning-text { display: grid; gap: 2px; min-width: 0; }
+.learning-text strong { font-weight: 550; overflow-wrap: anywhere; }
+.learning-text small { overflow-wrap: anywhere; }
+.learning-link { justify-self: start; padding: 0; min-height: 0; font-size: .85rem; }
+.learning-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.learning-actions .secondary { padding: 4px 10px; min-height: 30px; font-size: .85rem; }
+.learning-actions .text-button { min-height: 30px; padding: 4px 6px; font-size: .85rem; }
+.learning-dismiss { font-size: 1.1rem; line-height: 1; color: var(--muted); }
+.entry-focus { display: block; color: var(--accent-ink); font-size: .8rem; overflow-wrap: anywhere; }
+.block-focus { margin: var(--s2, 8px) 0; padding: 8px 10px; border-left: 3px solid var(--accent-line); background: var(--accent-soft); border-radius: 4px; color: var(--ink); }
+.block-focus strong { margin-right: 6px; color: var(--accent-ink); }
+@media (max-width: 560px) {
+  .learning-item { flex-direction: column; gap: 4px; }
+  .learning-actions { align-self: stretch; }
+  .learning-actions .secondary, .learning-actions .text-button { min-height: 34px; }
 }

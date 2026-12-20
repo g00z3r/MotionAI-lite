@@ -48,5 +48,7 @@ export const services: ApplicationServices = {
   createStudyBlock: input => callService('createStudyBlock', input),
   updateStudyBlock: input => callService('updateStudyBlock', input),
   deleteStudyBlock: input => callService('deleteStudyBlock', input),
-  getBlockRecommendations: input => callService('getBlockRecommendations', input)
+  getBlockRecommendations: input => callService('getBlockRecommendations', input),
+  getLearningGuidance: input => callService('getLearningGuidance', input),
+  respondToLearning: input => callService('respondToLearning', input)
 };
