@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "training-lab",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--import", "tsx", "training-lab/server.ts"],
+      "port": 3101
+    }
+  ]
+}
