@@ -12,11 +12,17 @@ import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import { academicDeadlines, academicOccurrences } from '../../../shared/academicCalendar';
 import { workloadModel } from './workloadEstimate';
 import { reservationCheck } from './workloadForecast';
+import { evaluateCourseGrade } from '../../../shared/gradingEngine';
 
 function minor(changes: ScheduleChange[], state: StudentContext): boolean {
   if (!changes.length) return true;
-  if (state.profile.studyPlanning && changes.every(({before,after}) =>
-    (!before || before.mode === 'flexible') && (!after || after.mode === 'flexible'))) return true;
+  const modes = new Set(changes.flatMap(({ before, after }) => [before?.mode, after?.mode].filter(Boolean)));
+  if (
+    state.profile.studyPlanning &&
+    state.sessions.length > 0 &&
+    modes.size <= 1 &&
+    changes.every(({ before, after }) => (!before || !before.reserved) && (!after || !after.reserved))
+  ) return true;
   const {today} = state;
   if (changes.length !== 1) return false;
   const {before:a, after:b}=changes[0];
@@ -236,11 +242,11 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
     recordGrade: ({ assessmentId, gradePercent }) => store.mutate(state => {
       const assessment = requireRecord(state.assessments.find(a => a.id === assessmentId), 'Assessment');
       assessment.gradePercent = gradePercent;
-      const graded = state.assessments.filter(a => a.courseId === assessment.courseId && a.gradePercent !== null);
-      const weight = graded.reduce((n,a) => n+a.weightPercent,0);
-      const course=requireRecord(state.courses.find(c => c.id === assessment.courseId), 'Course');
-      if(!course.details?.gradingMode||course.details.gradingMode==='weighted')course.currentGrade = weight ? Math.round(graded.reduce((n,a) => n+a.gradePercent!*a.weightPercent,0)/weight) : 0;
-      previewAfterEdit(state,'Grade updated: reconsider course priority and future study demand');
+      const courseAssessments = state.assessments.filter(a => a.courseId === assessment.courseId);
+      const course = requireRecord(state.courses.find(c => c.id === assessment.courseId), 'Course');
+      const evaluated = evaluateCourseGrade(course, courseAssessments);
+      if (evaluated.executable) course.currentGrade = evaluated.currentGrade;
+      previewAfterEdit(state, 'Grade updated: reconsider course priority and future study demand');
       return assessment;
     }),
     updateAcademicGoal: input => store.mutate(state => saveGoal(state,input)),

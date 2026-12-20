@@ -9,6 +9,16 @@ const minute = 60000;
 const monday = (date:string)=>calendarDay(date,1-calendarWeekday(date));
 const maxDate = (a:string,b:string)=>a>b?a:b;
 const minDate = (a:string,b:string)=>a<b?a:b;
+function unionSlots(raw: {start:number;end:number}[]): {start:number;end:number}[] {
+  const sorted = [...raw].sort((a,b)=>a.start-b.start);
+  const out: {start:number;end:number}[] = [];
+  for (const s of sorted) {
+    const last = out.at(-1);
+    if (last && s.start <= last.end) last.end = Math.max(last.end, s.end);
+    else out.push({start:s.start,end:s.end});
+  }
+  return out;
+}
 
 export function reservationCheck(state:StudentContext) {
   const moves = new Map(state.proposals.filter(p=>p.status==='applied').flatMap(p=>p.intent?.moves??[]).map(m=>[m.sessionId,m]));
@@ -40,6 +50,11 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
 
   function reservationStatus(s:StudySession): 'valid'|'conflict'|'stale' {
     if (s.mode!=='timed') return 'stale';
+    if (s.blockKind === 'general') {
+      const {available}=dayFor(s.date);
+      const startMs = Date.parse(s.start), endMs = Date.parse(s.end);
+      return available.occupied.some(o => startMs < o.end && endMs > o.start) ? 'conflict' : 'valid';
+    }
     if (s.assessmentId) {
       const a = openById.get(s.assessmentId);
       if (!a || a.courseId!==s.courseId || (estimates.get(a.id)?.remaining ?? 0)===0) return 'stale';
@@ -50,14 +65,26 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
     const days=goalDays.get(s.courseId);
     if (rule.restDays.includes(weekday) || (days && !days.includes(weekday))) return 'conflict';
     const {available,cutoff}=dayFor(s.date);
+    if (s.blockKind === 'dedicated') {
+      const startMs = Date.parse(s.start), endMs = Date.parse(s.end);
+      return available.occupied.some(o => startMs < o.end && endMs > o.start) ? 'conflict' : 'valid';
+    }
     return Date.parse(s.end)<=cutoff && available.slots.some(slot=>slot.start<=Date.parse(s.start) && slot.end>=Date.parse(s.end)) ? 'valid' : 'conflict';
   }
 
   const plannedReserved = state.sessions.filter(s=>s.status==='planned' && s.date>=first && reserved(s));
   const reservedStatus = new Map(plannedReserved.map(s=>[s.id,reservationStatus(s)]));
+  const validGeneralByDate = new Map<string, {start:number;end:number}[]>();
+  for (const s of plannedReserved) {
+    if (s.blockKind === 'general' && s.mode === 'timed' && reservedStatus.get(s.id) === 'valid') {
+      const list = validGeneralByDate.get(s.date) ?? [];
+      list.push({ start: Date.parse(s.start), end: Date.parse(s.end) });
+      validGeneralByDate.set(s.date, list);
+    }
+  }
   const fixed = [
     ...state.sessions.filter(s=>s.status==='completed'),
-    ...plannedReserved.filter(s=>reservedStatus.get(s.id)==='valid')
+    ...plannedReserved.filter(s=>s.blockKind !== 'general' && reservedStatus.get(s.id)==='valid')
   ];
   const weekUsed = new Map<string,number>();
   for (const s of fixed) weekUsed.set(monday(s.date),(weekUsed.get(monday(s.date))??0)+fixedMinutes(s));
@@ -89,8 +116,10 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
     if (rule.restDays.includes(weekday)) continue;
     const eligible=active.filter(t=>!t.days || t.days.includes(weekday));
     if (!eligible.length) continue;
-    const {available,limit,cutoff}=dayFor(date);
-    let free=available.slots;
+    const {available,limit,cutoff:baseCutoff}=dayFor(date);
+    const generalBlocks = validGeneralByDate.get(date) ?? [];
+    const cutoff = generalBlocks.length ? Math.max(baseCutoff, ...generalBlocks.map(b => b.end)) : baseCutoff;
+    let free = generalBlocks.length ? unionSlots([...available.slots, ...generalBlocks]) : available.slots;
     let used=0,untimed=0;
     for (const s of fixed.filter(s=>s.date===date)) {
       used+=fixedMinutes(s);

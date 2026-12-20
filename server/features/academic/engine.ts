@@ -8,6 +8,7 @@ import { ServiceError } from '../../core/errors';
 import { workloadModel } from './workloadEstimate';
 import { reservationCheck } from './workloadForecast';
 import { daysBetween, earlierDate, laterDate, studyDemand, type StudyTask } from './studyDemand';
+import { naturalStudyTitle } from './studyBlocks';
 
 export { addDays, instant };
 export { priority } from './studyDemand';
@@ -71,18 +72,24 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
     throw new ServiceError('INVALID_INPUT', 'Duplicate session ID.');
   }
   for (const date of dates) {
-    let {slots} = capacity(state,date);
+    let {slots, occupied} = capacity(state,date);
     let reported = 0;
     const flexible: number[] = [];
+    const timedBlocks: {start:number;end:number}[] = [];
     for (const s of sessions.filter(s => s.date === date && s.status !== 'missed')) {
       if (s.status === 'completed') {
-        if (s.mode === 'timed') slots = subtract(slots,Date.parse(s.start),Date.parse(s.end));
+        if (s.mode === 'timed') {
+          const st = Date.parse(s.start), en = Date.parse(s.end);
+          slots = subtract(slots,st,en);
+          timedBlocks.push({start:st,end:en});
+        }
         else reported += state.logs.find(log=>log.sessionId===s.id)?.actualMinutes ?? s.durationMinutes;
       }
     }
     for (const s of sessions.filter(s => s.date === date && s.status === 'planned')) {
+      const isGeneral = s.blockKind === 'general';
       if (date < state.today || date < state.profile.semesterStart || date > state.profile.semesterEnd ||
-          !state.courses.some(c => c.id === s.courseId) || !Number.isInteger(s.durationMinutes) || s.durationMinutes <= 0) {
+          (!isGeneral && !state.courses.some(c => c.id === s.courseId)) || !Number.isInteger(s.durationMinutes) || s.durationMinutes <= 0) {
         throw new ServiceError('INVALID_INPUT', 'Invalid study allocation.');
       }
       if (s.assessmentId) {
@@ -95,8 +102,16 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
           localParts(end-1,state.profile.timezone).date !== date) {
         throw new ServiceError('INVALID_INPUT','Timed allocation must stay within its local date and preserve its duration.');
       }
-      if (!fits(slots,start,end)) throw new ServiceError('INVALID_INPUT','Study allocations overlap or exceed availability.');
+      const studentBlock = s.blockKind === 'general' || s.blockKind === 'dedicated';
+      if (studentBlock) {
+        if (occupied.some(o => start < o.end && end > o.start) || timedBlocks.some(b => start < b.end && end > b.start)) {
+          throw new ServiceError('INVALID_INPUT','Study allocations overlap a fixed event or another study block.');
+        }
+      } else if (!fits(slots,start,end)) {
+        throw new ServiceError('INVALID_INPUT','Study allocations overlap or exceed availability.');
+      }
       slots = subtract(slots,start,end);
+      timedBlocks.push({start,end});
     }
     if (flexible.length && !fitFlexibleWork(slots,flexible,reported)) {
       throw new ServiceError('INVALID_INPUT','Flexible allocations exceed remaining capacity.');
@@ -172,7 +187,9 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
     const sameTask = task.assessment ? day.sessions.some(s => s.assessmentId === task.assessment?.id) : sameCourse > 0;
     const nearDays = encounters.filter(date => Math.abs(daysBetween(date,day.date)) === 1).length;
     const deadline = task.assessment?.dueDate === day.date && task.assessment.start ? Date.parse(task.assessment.start) : Infinity;
-    const classEnds = day.capacity.classes.filter(c => c.courseId === task.courseId).map(c => c.end);
+    const classWindows = day.capacity.classes.filter(c => c.courseId === task.courseId);
+    const classEnds = classWindows.map(c => c.end);
+    const classStarts = classWindows.map(c => c.start);
     const weekend = day.weekday >= 6;
     const allocatedHere = day.sessions.filter(s=>s.assessmentId===task.assessment?.id && s.status==='planned').reduce((n,s)=>n+s.durationMinutes,0);
     const forecastRoom = (task.forecastDays?.[day.date]??0)-allocatedHere;
@@ -195,11 +212,29 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
       const switching = start !== undefined && day.timed.some(s=>s.courseId!==task.courseId &&
         Math.min(Math.abs(s.end-start),Math.abs(s.start-end))<30*MINUTE);
       const afterLecture = purpose === 'lecture-review';
+      const nearRelevantClass = start !== undefined && !afterLecture
+        ? (classEnds.some(classEnd => start >= classEnd + CLASS_BUFFER && start <= classEnd + 90 * MINUTE)
+          ? 2.2
+          : classStarts.some(classStart => end <= classStart - CLASS_BUFFER && end >= classStart - 90 * MINUTE)
+            ? 1.4
+            : 0)
+        : 0;
       const preference = start === undefined ? -1 : -Math.min(3, Math.max(0, Math.abs(start-day.preferred)/MINUTE-75)/85);
+      let fragmentation = 0;
+      if (start !== undefined) {
+        const host = day.slots.find(s => s.start <= start && s.end >= end);
+        if (host) {
+          const leftGap = (start - host.start) / MINUTE;
+          const rightGap = (Math.min(host.end, day.cutoff) - end) / MINUTE;
+          if (leftGap > 0 && leftGap < minimum) fragmentation += 2.5;
+          if (rightGap > 0 && rightGap < minimum) fragmentation += 2.5;
+        }
+      }
       const exact = existing?.mode === 'flexible' || (existing?.mode === 'timed' && Date.parse(existing.start) === start);
       const continuity = exact ? 22 : existing?.mode === 'timed'
         ? 3 - Math.min(3,Math.abs(Date.parse(existing.start)-(start ?? 0))/(20*MINUTE)) : 0;
-      const score = dayScore + continuity + (gap ? 2.0 : 0) + (afterLecture ? 3.5 : 0) + preference +
+      const stubPenalty = task.remaining - duration > 0 && task.remaining - duration < minimum ? 6 : 0;
+      const score = dayScore + continuity + (gap ? 2.0 : 0) + (afterLecture ? 3.5 : 0) + nearRelevantClass + preference - fragmentation - stubPenalty +
         (task.assessment ? duration/12 : Math.min(3,duration/12)) - (switching ? 1.5 : 0) - Math.min(2.5, (seenStarts.get(clock)||0)*.75);
       if (!best || score > best.score) best = {day,duration,purpose,start,existing,score};
     };
@@ -236,11 +271,25 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
       const largest = smallestRemainder>0 && smallestRemainder<minimum && task.remaining>=2*minimum
         ? task.remaining-minimum : preferred;
       const lengths = new Set([largest, Math.floor((largest-1)/5)*5, Math.max(minimum,Math.floor(largest*.65/5)*5), minimum]);
+      const maxFit = Math.min(available, preferredLength);
       if (rule.flexiblePlan) {
         for (const slot of studySlots(day)) lengths.add(Math.min(largest,Math.floor((slot.end-slot.start)/MINUTE)));
+      } else {
+        for (const slot of availableSlots(day,minimum,deadline,rule)) {
+          const slotMin = Math.floor((slot.end-slot.start)/MINUTE);
+          const fit = Math.min(largest, slotMin);
+          if (fit >= minimum) lengths.add(fit);
+          if (slotMin > largest && slotMin <= maxFit && slotMin - largest < minimum) {
+            lengths.add(slotMin);
+          }
+        }
       }
-      for (const duration of lengths) {
-        if (duration < minimum || duration > largest) continue;
+      for (const rawDuration of lengths) {
+        let duration = rawDuration;
+        if (task.remaining - duration > 0 && task.remaining - duration < minimum && task.remaining >= 2 * minimum) {
+          duration = task.remaining - minimum;
+        }
+        if (duration < minimum || duration > maxFit) continue;
         if (rule.flexiblePlan) {
           if (flexibleFits(day,duration)) consider(duration, purpose);
           continue;
@@ -343,13 +392,23 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     const deadlines = new Map(model.deadlines.map(a => [a.id,a]));
     for (const session of editable) {
       if (session.mode !== 'timed' || pinnedIds.has(session.id)) continue;
-      if (!isReserved(session)) continue;
+      if (!isReserved(session) && !session.userPlaced) continue;
       const day = days.get(session.date);
       const start = Date.parse(session.start), end = Date.parse(session.end);
+      if (session.blockKind === 'general') {
+        if (!day || day.capacity.occupied.some(o => start < o.end && end > o.start)) continue;
+        reserve(day, session);
+        pinned.push(session);
+        pinnedIds.add(session.id);
+        continue;
+      }
       const assessment = session.assessmentId ? deadlines.get(session.assessmentId) : undefined;
       if (assessment && model.estimate(assessment).remaining===0) continue;
-      if (!day || !allowed(session.courseId,session.date) || end>day.cutoff || !fits(day.slots,start,end) ||
-          !flexibleFits(day,undefined,subtract(studySlots(day),start,end)) || (assessment && atDeadline(session,assessment))) continue;
+      if (!day || !allowed(session.courseId,session.date) || (assessment && atDeadline(session,assessment))) continue;
+      const fitsSlot = session.blockKind === 'dedicated' || session.userPlaced
+        ? !day.capacity.occupied.some(o => start < o.end && end > o.start)
+        : end<=day.cutoff && fits(day.slots,start,end) && flexibleFits(day,undefined,subtract(studySlots(day),start,end));
+      if (!fitsSlot) continue;
       reserve(day,session);
       pinned.push(session);
       pinnedIds.add(session.id);
@@ -475,14 +534,15 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
         session = existing.mode === 'timed' && at !== undefined && at !== Date.parse(existing.start)
           ? {...existing,start:new Date(at).toISOString(),end:new Date(at+duration*MINUTE).toISOString()} : existing;
       } else {
-        const focus = purpose==='exam-preparation' && duration<=25 ? 'active-recall' : purpose;
+        const focus = purpose;
         const key = 'study:'+task.courseId+':'+(task.assessment?.id || focus)+':'+day.date+':'+at;
         let id = uuid(key);
         for (let suffix=1; occupiedIds.has(id); suffix++) id = uuid(key+':'+suffix);
         occupiedIds.add(id);
+        const title = naturalStudyTitle(state, 'dedicated', task.courseId, task.assessment?.id);
         session = { id, courseId:task.courseId, ...(task.assessment ? {assessmentId:task.assessment.id} : {}),
           date:day.date,durationMinutes:duration,status:'planned',purpose:focus,
-          title:studyPurpose[focus].label+(task.assessment ? ' · '+task.assessment.title : ''),
+          title,
           ...(at === undefined ? {mode:'flexible'} : {
             mode:'timed',start:new Date(at).toISOString(),end:new Date(at+duration*MINUTE).toISOString()
           }) };

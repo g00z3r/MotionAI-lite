@@ -170,7 +170,7 @@ test('the rebuilt demo is generated, contains outcomes and has a sustainable mix
   assert.ok(s.logs.some(l=>l.outcome==='skipped'));
   assert.ok(future.some(x=>x.assessmentId==='midterm-calculus'));
   assert.ok(!future.some(x=>x.assessmentId==='trees-assignment'));
-  assert.ok(future.every(x=>x.purpose && x.mode==='flexible' && calendarWeekday(x.date)!==7));
+  assert.ok(future.every(x=>x.purpose && x.mode==='timed' && !x.reserved && calendarWeekday(x.date)!==7));
   assert.ok(future.every(x=>x.assessmentId));
   assert.ok(s.commitments.some(x=>x.category==='work' && x.seriesId));
   validateSchedule(s,s.sessions,new Set(future.map(x=>x.date)));

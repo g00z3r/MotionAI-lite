@@ -6,7 +6,7 @@ import { cleanText, nearbyRows, sameTextLane, textKey } from './syllabusContext'
 
 const emailPattern = /[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}/g;
 const roleLabel = /^\s*(?:course\s+)?(?:coordinator\s*\/\s*)?(instructors?|professors?|teaching assistants?|TAs?)\b(?:\s+(?:information|contacts?))?\s*(?::\s*|$)/i;
-const institutionalPolicy = /\b(?:academic (?:accommodations?|integrity|consideration)|student accessibility services|accessibility (?:services|office)|student wellness (?:centre|center|services)|office of the registrar)\b/i;
+const institutionalPolicy = /\b(?:academic (?:accommodations?|integrity|consideration|advising)|student accessibility services|accessibility (?:services|office)|student wellness (?:centre|center|services)|office of the registrar|registrar|ombuds(?:person|man| office)?|dean of students|it help\s*desk|technical support|campus security)\b/i;
 const policyRow = (row: PdfRow) => institutionalPolicy.test((row.heading ?? '') + ' ' + row.text);
 const namePattern = /^(?:(?:dr|prof)\.?\s+)?[\p{L}][\p{L}.'’–-]*(?:\s+[\p{L}][\p{L}.'’–-]*){1,5}$/iu;
 const headingWords = /\b(?:specific|course|information|office|hours|contact|instructors?|assistants?|professor|schedule|policies|email|department|university|lecturers?|teaching|please|term|syllabus|grading|was|will)\b/i;
@@ -24,7 +24,7 @@ export function personName(value: string | undefined) {
 type Role = 'instructor' | 'ta';
 type Anchor = { name: string; role: Role; row: PdfRow; start: number; end: number; heading: PdfRow };
 const labelRole = (match: RegExpExecArray): Role => /assistant|^ta/i.test(match[1]) ? 'ta' : 'instructor';
-const nameFrom = (text: string) => personName(text.replace(/^\s*(?:[-–•▪]\s+)?(?:name\s*:\s*)?/i, '').split(/[,|;]|\b(?:e-?mail|office(?: location| hours)?)\s*:|[\w.%+-]+@/i)[0]);
+const nameFrom = (text: string) => personName(text.replace(/^\s*(?:[-–•▪*]\s+)?(?:name\s*:\s*)?/i, '').split(/[,|;(<]|\s+[–—-]\s+|\b(?:e-?mail|office(?: location| hours)?)\s*:|[\w.%+-]+@/i)[0]);
 const strongEmailName = (name: string, email: string) => {
   const identifier = (value: string) => value.normalize('NFKD').toLowerCase().replace(/[^a-z]/g, '');
   const parts = stripTitle(name).split(/\s+/).map(identifier).filter(Boolean);
@@ -43,8 +43,13 @@ function contactAnchors(rows: PdfRow[]) {
   let scope: { row: PdfRow; role: Role; index: number; named: boolean } | undefined;
   for (const [index, row] of rows.entries()) {
     const label = roleLabel.exec(row.text);
+    const trailingRole = !label && !policyRow(row) && /\b(course\s+instructor|instructor|professor|teaching\s+assistant|TA)\b/i.test(row.text) && /[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(row.text)
+      ? /\b(course\s+instructor|instructor|professor|teaching\s+assistant|TA)\b/i.exec(row.text)
+      : null;
     if (label && !policyRow(row)) {
       scope = { row, role: labelRole(label), index, named: false };
+    } else if (trailingRole) {
+      scope = { row, role: labelRole(trailingRole), index, named: false };
     } else if (scope && (policyRow(row) || !nearbyRows(scope.row, row, 190) ||
         row.heading === row.text && row.heading !== scope.row.heading && !attributeLabel.test(row.text))) {
       scope = undefined;
@@ -52,7 +57,7 @@ function contactAnchors(rows: PdfRow[]) {
     if (!scope) continue;
     const name = nameFrom(label ? row.text.slice(label[0].length) : row.text);
     const previous = anchors.at(-1);
-    const inline = !!label || row.text.includes('@') && !/\b(?:course|department|program)\s+e-?mail\b/i.test(row.text) || /^\s*name\s*:/i.test(row.text);
+    const inline = !!label || !!trailingRole || row.text.includes('@') && !/\b(?:course|department|program)\s+e-?mail\b/i.test(row.text) || /^\s*name\s*:/i.test(row.text);
     const first = !scope.named && index - scope.index <= 2 && nearbyRows(scope.row, row, 40);
     const aligned = previous && previous.heading === scope.row &&
       previous.row.cells.some(cell => Math.abs(cell.x - row.box.x) <= 25);

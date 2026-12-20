@@ -23,10 +23,21 @@ export function reviewIssues(draft:SyllabusDraft,state:Pick<StudentContext,'seme
  const assessments=draft.assessments.filter(row=>row.include!==false);
  const activities=(draft.activities||[]).filter(row=>row.include!==false);
  const within=(date:string)=>date>=state.semester.start&&date<=state.semester.end;
- const duplicate=(keys:string[])=>keys.some((key,index)=>!!key&&keys.indexOf(key)!==index);
- if(duplicate(assessments.map(a=>a.existingId||academicTitleKey(a.title))))issues.push({message:'Review duplicate assessment names or destinations. Merge, rename or exclude a row.',blocking:true});
- for(const contact of draft.details?.people||[])if(contact.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email))issues.push({message:'Correct the email for '+(contact.name||'the unnamed contact')+'.',blocking:true});
- if(duplicate(activities.map(a=>a.existingId||[a.kind,academicTitleKey(a.title),a.section||''].join(':'))))issues.push({message:'Review duplicate activity names and sections. Rename or exclude a row.',blocking:true});
+  const findDuplicate = <T,>(items: T[], keyOf: (item: T) => string) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const k = keyOf(item);
+      if (!k) continue;
+      if (seen.has(k)) return item;
+      seen.add(k);
+    }
+    return undefined;
+  };
+  const dupAssessment = findDuplicate(assessments, a => a.existingId || academicTitleKey(a.title));
+  if (dupAssessment) issues.push({ message: `Duplicate assessment "${dupAssessment.title}" — rename one entry or leave the extra copy out.`, blocking: true });
+  for (const contact of draft.details?.people || []) if (contact.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) issues.push({ message: 'Correct the email for ' + (contact.name || 'the unnamed contact') + '.', blocking: true });
+  const dupActivity = findDuplicate(activities, a => a.existingId || [a.kind, academicTitleKey(a.title), a.section || ''].join(':'));
+  if (dupActivity) issues.push({ message: `Duplicate ${dupActivity.kind} "${dupActivity.title}"${dupActivity.section ? ` (${dupActivity.section})` : ''} — rename one entry or leave the extra copy out.`, blocking: true });
  for(const row of assessments){
    if(row.aggregate&&(row.dueDate||row.start||row.end))issues.push({message:`${row.title}: groups cannot have individual deadlines.`,blocking:true});
    if(row.parentTitle&&!assessments.some(parent=>parent.aggregate&&academicTitleKey(parent.title)===academicTitleKey(row.parentTitle!)))issues.push({message:`${row.title}: select an included group or make this a standalone assessment.`,blocking:true});

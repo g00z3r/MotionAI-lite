@@ -27,6 +27,7 @@ function workspace(): StudentContext {
   state.academicActivities = [];
   state.commitments = [];
   state.profile.classGapStudy = {enabled:false};
+  state.profile.studyPlanning = {...defaultStudyPlanning, mode: 'flexible'};
   state.profile.studyWorkload = {...defaultStudyWorkload, latestFinish:'17:00', restDays:[6,7]};
   state.availability = Array.from({length:7},(_,i)=>({id:'day'+i, weekday:i+1,startTime:'13:00',endTime:'17:00'}));
   return state;

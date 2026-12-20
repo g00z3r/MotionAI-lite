@@ -12,8 +12,9 @@ import { instant } from '../../../shared/calendarTime';
 import { academicTitleKey } from '../../../shared/syllabusReview';
 import { uniqueSourceEvidence } from '../../../shared/syllabusResolution';
 import { extractSourceNotes } from './syllabusNotes';
+import { extractGradingPolicyWithRows } from './syllabusGradingPolicy';
 
-export const assessmentTerm=/\b(?:mid[- ]?term(?: examination| exam| test)?s?|term tests?|tests?|final(?: examination| exam)?|examinations?|exams?|assignments?|homework|problem sets?|essays?|papers?|quiz(?:zes)?|presentations?|projects?|participation|engagement|reports?|journals?|reading responses?|exercises?|research (?:proposal|prospectus)|analysis of readings)\b/i;
+export const assessmentTerm=/\b(?:mid[- ]?term(?: examination| exam| test)?s?|term tests?|tests?|final(?: examination| exam)?|examinations?|exams?|assignments?|homework|problem sets?|essays?|papers?|quiz(?:zes)?|presentations?|projects?|participation|engagement|reports?|journals?|reflections?|reading responses?|exercises?|research (?:proposal|prospectus)|analysis of readings|lab\s+(?:report|practical|assignment)s?|lab\s+\d+)\b/i;
 export const negative=/\b(?:academic integrity|dishonesty|plagiarism|penalt(?:y|ies)|late submissions?|late assignments?|for example|e\.g\.|revised|revision|copyright|prerequisite|antirequisite|accommodations?|missed academic|re-?allocat|religious|withdrawal|appeal|medical|absence|msaf)\b/i;
 const quality=(status:ExtractionQuality['status'],reasons:string[]):ExtractionQuality=>({status,reasons});
 const key=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'').replace(/examination/g,'exam');
@@ -116,7 +117,12 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
  const assessments:DraftAssessment[]=[];
  for(const entry of structured.assessments){
    const duplicate=assessments.find(row=>key(row.title)===key(entry.title)&&row.aggregate===entry.aggregate&&key(row.parentTitle??'')===key(entry.parentTitle??''));
-   if(duplicate)reconcile(duplicate,entry);
+   if(duplicate){
+     const distinctSubmission = !duplicate.aggregate && !entry.aggregate && duplicate.dueDate && entry.dueDate && duplicate.dueDate !== entry.dueDate &&
+       duplicate.weightPercent !== null && duplicate.weightPercent === entry.weightPercent;
+     if(distinctSubmission)assessments.push(entry);
+     else reconcile(duplicate,entry);
+   }
    else assessments.push(entry);
  }
  const activities=meetings.activities,exceptions:NonNullable<SyllabusDraft['exceptions']>=[];
@@ -187,7 +193,10 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
   if(/dates for the .* (?:quizzes|assignments) are/i.test(raw))continue;
   const academicCells=row.cells.filter(c=>assessmentTerm.test(c.text));
   let academicText=row.method==='table'&&assessmentTerm.test(row.cells[0].text)?row.cells[0].text:academicCells.find(c=>!/^scheduled|registrar/i.test(c.text))?.text??raw;
-  const semi=academicText.split(/;\s*/).filter(c=>assessmentTerm.test(c));if(semi.length===1)academicText=semi[0];
+  const semiParts=academicText.split(/;\s*/);
+  const semi=semiParts.filter(c=>assessmentTerm.test(c));
+  const semiHasSiblingDates=semiParts.length>1&&semiParts.filter(c=>monthDate.test(c)).length>=2;
+  if(semi.length===1&&!semiHasSiblingDates)academicText=semi[0];
   const matchAt=academicText.search(assessmentTerm);
   if(matchAt>0&&monthDate.test(academicText.slice(0,matchAt)))academicText=academicText.slice(matchAt);
   const weights=readWeights(raw);
@@ -202,7 +211,7 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
   const dateInput=nonDeadline?'':tableTiming??explicitDue??statedDeadline(inferred)??inferred;
   const dated=parseDates(dateInput);
   const hasDate=dated.dates.length>0;
-  if(!weights.length&&!hasDate&&!missingDate.test(raw)&&!(/\bweek\s+\d+\b/i.test(dueText||''))&&!(/^\s*(?:Assignment|Quiz|Term Test|Midterm|Test|Lab Report|Essay|Problem Set)\s+\d+\b/i.test(academicText)))continue;
+  if(!weights.length&&!hasDate&&!missingDate.test(raw)&&!(/\bweek\s+\d+\b/i.test(dueText||''))&&!(/^\s*(?:Assignment|Quiz|Term Test|Midterm|Test|Lab(?:\s+Report)?|Essay|Problem Set)\s+\d+\b/i.test(academicText)))continue;
   if(raw.length>250&&!dueText&&!weights.length)continue;
   let title=titleOf(academicText);
   if(/presentations?\s*\(papers\s*$/i.test(title)&&/papers due/i.test(raw))title=/first/i.test(raw)?'First paper':/second|final/i.test(raw)?'Second paper':'Paper';
@@ -228,7 +237,12 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
   const matches=assessments.filter(a=>key(a.title)===key(item.title)||signature.split(' ').length>=2&&componentSignature(a.title)===signature||
     /^(?:first|second) paper$/i.test(item.title)&&a.title.toLowerCase().startsWith(item.title.split(' ')[0].toLowerCase()+' ')&&/paper/i.test(a.title));
   const previous=matches.length===1?matches[0]:undefined;
-  if(previous)reconcile(previous,item);
+  if(previous){
+    const distinctSubmission = !previous.aggregate && !item.aggregate && previous.dueDate && item.dueDate && previous.dueDate !== item.dueDate &&
+      previous.weightPercent !== null && previous.weightPercent === item.weightPercent;
+    if(distinctSubmission)assessments.push(item);
+    else reconcile(previous,item);
+  }
   else assessments.push(item);
  }
  // Date-first prose pass: associate a stated deadline only with a unique known
@@ -242,7 +256,10 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
    const component=assessmentFromEvidence(match[1],null,next.text,parseDates,[evidence(row),evidence(next)]);
    if(!component.dueDate)continue;
    const old=assessments.find(a=>key(a.title)===key(component.title));
-   if(old)reconcile(old,component);else assessments.push(component);
+   if(old){
+    const distinct=!old.aggregate&&!component.aggregate&&old.dueDate&&component.dueDate&&old.dueDate!==component.dueDate&&old.weightPercent!==null&&old.weightPercent===component.weightPercent;
+    if(distinct)assessments.push(component);else reconcile(old,component);
+   }else assessments.push(component);
   }
   const block=rows.slice(Math.max(0,i-2),i+2).filter(r=>r.page===rows[i].page&&r.column===rows[i].column&&r.heading===rows[i].heading&&Math.abs(r.box.y-rows[i].box.y)<65);
   const sentence=block.map(r=>r.text).join(' '),tail=sentence.slice(sentence.toLowerCase().lastIndexOf('due'));
@@ -281,8 +298,42 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
    if(placeholder){reconcile(component,placeholder);assessments.splice(assessments.indexOf(placeholder),1);}
  }
  relateAssessmentGroups(assessments);
+ splitMultiDateMilestones(assessments);
+ disambiguateDistinctSubmissions(assessments);
+ const policyExtraction = extractGradingPolicyWithRows(rows);
+ const extractedPolicy = policyExtraction?.policy;
+ if (extractedPolicy) details.gradingPolicy = extractedPolicy;
+ // When an executable multi-scheme policy (e.g. Option A / Option B) is extracted,
+ // remove spurious aggregate rows that came solely from the alternative-scheme summary bullets
+ // so the draft does not double-count Option A and Option B components alongside the real assessments.
+ if (policyExtraction && extractedPolicy?.executable && (extractedPolicy.schemes?.length ?? 0) >= 2 && policyExtraction.schemeRowTexts.size > 0) {
+   for (let i = assessments.length - 1; i >= 0; i--) {
+     const a = assessments[i];
+     if (!a.aggregate) continue;
+     const ev = a.evidence ?? [];
+     if (ev.length > 0 && ev.every(e => policyExtraction.schemeRowTexts.has(e.text))) {
+       assessments.splice(i, 1);
+     }
+   }
+ }
+ // Remove sentence-fragment noise (e.g. ". These are the Option B weights ...") that slipped into assessments.
+ for (let i = assessments.length - 1; i >= 0; i--) {
+   const t = assessments[i].title.trim();
+   if (/^[.,;:!?]/.test(t) || /\b(?:option\s+[ab]\s+weights|does\s+not\s+create|transfers?\s+to\s+the\s+final)\b/i.test(t)) {
+     assessments.splice(i, 1);
+   }
+ }
  const scheme=text.match(/\b(?:alternative|alternate) (?:grading|weighting) (?:scheme|option|plan)|\b(?:grading|weighting) (?:schemes|options)\b|\b(?:scheme|option)\s+[AB12]\s*:/i);
  if(knowledge.some(f=>f.kind==='grading'&&/\bpass\s*[/–-]\s*fail\b/i.test(f.text)))details.gradingMode='passFail';
+ else if(extractedPolicy?.executable){
+  details.gradingMode='weighted';
+  for(const assessment of assessments){
+   if(assessment.weightOptions?.length){
+    assessment.weightOptions=undefined;
+    if(!assessment.dateOptions?.length)assessment.quality={status:'confident',reasons:[]};
+   }
+  }
+ }
  else if(scheme||gradeFormula.test(text)||knowledge.some(f=>f.kind==='grading'&&gradingPolicy.test(f.text)))details.gradingMode='informational';
  if(details.gradingMode==='informational')for(const assessment of assessments){
    if(assessment.weightPercent!==null)assessment.informational=true;
@@ -300,7 +351,7 @@ export function interpretSyllabus(layout:PdfLayout,state:StudentContext,input?:S
    previous.location??=activity.location;previous.person??=activity.person;
   }else activityRows.set(id,activity);
  }
- const uniqueActivities=[...activityRows.values()].slice(0,200);
+ const uniqueActivities=disambiguateDistinctActivities([...activityRows.values()].slice(0,200));
 
  return {courseCode,courseCodeOptions,courseName,details,assessments:assessments.slice(0,150),activities:uniqueActivities,exceptions,suggestedWeeks,knowledge,warnings};
 }
@@ -331,4 +382,121 @@ function reconcile(previous:DraftAssessment,item:DraftAssessment){
  if(dateConflict||weightConflict||item.quality?.status==='conflicting')previous.quality={status:'conflicting',reasons:['Source passages disagree on the deadline or weight. Review the choices and evidence.']};
  else if(previous.dueDate&&previous.weightPercent!==null&&previous.quality?.status!=='conflicting')previous.quality={status:'uncertain',reasons:[]};
  previous.submission??=item.submission;
+}
+
+function splitMultiDateMilestones(assessments: DraftAssessment[]) {
+  const additions: DraftAssessment[] = [];
+  const monthDateGlobal = new RegExp(monthDate.source, 'gi');
+  for (const row of assessments) {
+    if (row.aggregate || !row.dateOptions || row.dateOptions.length < 2) continue;
+    // Find a SINGLE evidence passage that lists >= 2 distinct dates (never split cross-passage conflicts!).
+    const multiDatePassage = (row.evidence ?? []).find(e => {
+      const text = e.text;
+      // Do not split explicit uncertainty / alternatives ("either Oct 10 or Oct 12")
+      if (/\b(?:either|or\s+alternatively|tentatively)\b[^.!?;]*\bor\b/i.test(text)) return false;
+      const dateMatches = text.match(monthDateGlobal);
+      if (!dateMatches || dateMatches.length < 2) return false;
+      // Reject simple "Oct 10 or Oct 12" alternative without commas/semicolons/milestone cues
+      if (/\bor\b/i.test(text) && !/[,;]|\band\b|\b(?:milestones?|parts?|deliverables?|phases?|stages?|proposal|draft|final)\b/i.test(text)) {
+        return false;
+      }
+      return /\b(?:due|deadlines?|submissions?|milestones?|parts?|deliverables?|phases?|stages?|cumulative|project|proposal|draft|final|reports?)\b/i.test(text) &&
+        /(?:\band\b|[,;])/i.test(text);
+    });
+    if (!multiDatePassage) continue;
+    const dates = [...new Set(row.dateOptions)].sort();
+    if (dates.length < 2) continue;
+    // Attempt to extract clean milestone labels preceding each date in the passage (e.g. "Proposal Oct 2, Draft Nov 6, Final Dec 4")
+    const labels: Array<string | undefined> = [];
+    const passage = multiDatePassage.text;
+    const rawDateMatches = [...passage.matchAll(monthDateGlobal)];
+    if (rawDateMatches.length === dates.length) {
+      let prevEnd = 0;
+      for (const m of rawDateMatches) {
+        const before = passage.slice(prevEnd, m.index).replace(/^[\s,;:–—-]+/, '').replace(/\b(?:due|on|by)\s*$/i, '').trim();
+        const seg = before.split(/[,;:]|\band\b/i).at(-1)?.trim() ?? '';
+        const candidate = seg && seg.length >= 3 && seg.length <= 40 && !/\b(?:cumulative|project|worth|\d+%)\b/i.test(seg) && /^[A-Za-z]/.test(seg)
+          ? seg.replace(/\s+/g, ' ')
+          : undefined;
+        labels.push(candidate);
+        prevEnd = (m.index ?? 0) + m[0].length;
+      }
+    }
+    const useLabels = labels.length === dates.length && labels.every(Boolean) && new Set(labels.map(l => l!.toLowerCase())).size === dates.length;
+    row.aggregate = true;
+    row.dueDate = null;
+    row.dateOptions = undefined;
+    row.start = undefined;
+    row.end = undefined;
+    row.deadlineStatus = 'unknown';
+    row.quality = { status: row.weightPercent === null ? 'missing' : 'confident', reasons: [] };
+    dates.forEach((d, idx) => {
+      additions.push({
+        title: `${row.title} (${useLabels ? labels[idx] : `Part ${idx + 1}`})`,
+        parentTitle: row.title,
+        dueDate: d,
+        weightPercent: null,
+        deadlineStatus: 'stated',
+        evidence: row.evidence,
+        quality: { status: 'confident', reasons: [] },
+      });
+    });
+  }
+  assessments.push(...additions);
+}
+
+function disambiguateDistinctActivities(activities: DraftActivity[]): DraftActivity[] {
+  const dayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const groups = new Map<string, DraftActivity[]>();
+  for (const act of activities) {
+    const k = [act.kind, academicTitleKey(act.title), act.section || ''].join(':');
+    const list = groups.get(k) ?? [];
+    list.push(act);
+    groups.set(k, list);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const usedTitles = new Set<string>();
+    list.forEach((act, idx) => {
+      let suffix = '';
+      if (act.person && !act.title.toLowerCase().includes(act.person.toLowerCase())) {
+        suffix = act.person;
+      } else if (act.schedule?.weekdays.length) {
+        const days = act.schedule.weekdays.map(d => dayShort[d - 1] ?? `D${d}`).join('/');
+        suffix = `${days} ${act.schedule.startTime}`;
+      } else if (act.location) {
+        suffix = act.location.slice(0, 30);
+      } else {
+        suffix = `${idx + 1}`;
+      }
+      let candidate = `${act.title} (${suffix})`.slice(0, 150);
+      if (usedTitles.has(academicTitleKey(candidate))) {
+        candidate = `${act.title} (${suffix} #${idx + 1})`.slice(0, 150);
+      }
+      usedTitles.add(academicTitleKey(candidate));
+      act.title = candidate;
+    });
+  }
+  return activities;
+}
+
+function disambiguateDistinctSubmissions(assessments: DraftAssessment[]) {
+  const byTitle = new Map<string, DraftAssessment[]>();
+  for (const row of assessments) {
+    if (row.aggregate) continue;
+    const k = key(row.title);
+    const list = byTitle.get(k) ?? [];
+    list.push(row);
+    byTitle.set(k, list);
+  }
+  for (const list of byTitle.values()) {
+    if (list.length < 2) continue;
+    const dated = list.filter(r => r.dueDate);
+    if (dated.length === list.length && new Set(dated.map(r => r.dueDate)).size === list.length) {
+      dated.sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
+      dated.forEach((row, idx) => {
+        row.title = `${row.title} ${idx + 1}`;
+      });
+    }
+  }
 }

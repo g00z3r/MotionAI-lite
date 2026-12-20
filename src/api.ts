@@ -12,6 +12,7 @@ export async function callService<K extends ServiceName>(name: K, input: Service
   return result.data;
 }
 export const services: ApplicationServices = {
+  commitSemesterOnboarding:input=>callService('commitSemesterOnboarding',input),
   extractTimetable:input=>callService('extractTimetable',input),
   previewTimetable:input=>callService('previewTimetable',input),
   confirmTimetable:input=>callService('confirmTimetable',input),
@@ -42,5 +43,10 @@ export const services: ApplicationServices = {
   refreshScheduleProposal: input => callService('refreshScheduleProposal',input),
   applyScheduleChanges: input => callService('applyScheduleChanges',input),
   getDailyBriefing: input => callService('getDailyBriefing',input),
-  getAcademicProgress: input => callService('getAcademicProgress',input)
+  getAcademicProgress: input => callService('getAcademicProgress',input),
+  setSimulatedClock: input => callService('setSimulatedClock', input),
+  createStudyBlock: input => callService('createStudyBlock', input),
+  updateStudyBlock: input => callService('updateStudyBlock', input),
+  deleteStudyBlock: input => callService('deleteStudyBlock', input),
+  getBlockRecommendations: input => callService('getBlockRecommendations', input)
 };

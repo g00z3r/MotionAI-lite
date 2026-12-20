@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, academicOccurrences, activityAt, calendarDay, calendarWeekday, isClassKind, seriesAt } from '../../../shared/academicCalendar';
 import { localParts } from '../../../shared/calendarTime';
 import type { AcademicOccurrence, StudentContext } from '../../../shared/types';
@@ -10,7 +11,7 @@ import type { CalendarEntry } from './calendarLayout';
 import { entryTime } from './Planner';
 import type { EventStart } from './Planner';
 import { localTime } from './ProposalReview';
-import { longDate } from './workspaceDates';
+import { longDate, monthDay } from './workspaceDates';
 
 export function EventDetails({ s, entry, busy, save, close, workflow, editEvent, openCourse }: {
   s: StudentContext; entry: CalendarEntry; busy: boolean; save: Save; close: () => void;
@@ -18,8 +19,15 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
 }) {
   const [postpone, setPostpone] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [dedicating, setDedicating] = useState(false);
+  const [pickCourseId, setPickCourseId] = useState(s.courses[0]?.id || '');
+  const [pickAssessmentId, setPickAssessmentId] = useState('');
   const course = s.courses.find(c => c.id === entry.courseId);
   const session = entry.type === 'study' ? s.sessions.find(item => item.id === entry.id) : undefined;
+  const isGeneralBlock = !!session && session.mode === 'timed' && (session.blockKind === 'general' || !session.courseId);
+  const isDedicatedBlock = !!session && session.mode === 'timed' && !isGeneralBlock;
+  const isProvisional = !!session && session.status === 'planned' && !session.reserved;
+  const canEditBlock = !!session && session.status === 'planned' && session.date >= s.today;
   const deadline = entry.type === 'deadline' ? academicDeadlines(s).find(item => item.id === entry.id) : undefined;
   const canPostpone = session?.mode === 'flexible' && session.status === 'planned' && session.date >= s.today && !!session.assessmentId;
   const assessed = deadline && s.assessments.find(item => item.id === deadline.id);
@@ -28,9 +36,109 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
     ? academicOccurrences(s, entry.date, entry.date).find(item => item.id === entry.id) : undefined;
   const log = session && s.logs.find(item => item.sessionId === session.id);
   const zone = s.profile.timezone;
+
+  const blockRecs = useQuery({
+    queryKey: ['block-recs', s.semester.id, s.revision, session?.id, session?.date, session?.durationMinutes],
+    queryFn: () => services.getBlockRecommendations({ date: session!.date, durationMinutes: session!.durationMinutes }),
+    enabled: isGeneralBlock && session?.status === 'planned'
+  });
+
   if (editing && occurrence) return <ClassEdit s={s} occurrence={occurrence} busy={busy} save={save} close={close} back={() => setEditing(false)}/>;
+
+  const courseAssessments = s.assessments
+    .filter(a => a.courseId === pickCourseId && a.gradePercent === null && (!session || a.dueDate >= session.date))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  function confirmProvisional() {
+    if (!session) return;
+    void save(
+      () => services.updateStudyBlock({ sessionId: session.id, reserved: true }),
+      `Confirmed ${session.title}.`,
+      {
+        run: async () => {
+          await services.updateStudyBlock({ sessionId: session.id, reserved: false });
+        }
+      }
+    ).then(close).catch(() => {});
+  }
+
+  function convertToGeneral() {
+    if (!session || session.mode !== 'timed') return;
+    const prev = { ...session };
+    void save(
+      () => services.updateStudyBlock({ sessionId: session.id, blockKind: 'general' }),
+      'Converted to general study time.',
+      {
+        run: async () => {
+          await services.updateStudyBlock({
+            sessionId: prev.id,
+            blockKind: 'dedicated',
+            courseId: prev.courseId,
+            assessmentId: prev.assessmentId ?? null,
+            title: prev.title,
+            reserved: !!prev.reserved
+          });
+        }
+      }
+    ).then(close).catch(() => {});
+  }
+
+  function dedicateTo(courseId: string, assessmentId?: string, title?: string) {
+    if (!session || session.mode !== 'timed') return;
+    const prev = { ...session };
+    void save(
+      () => services.updateStudyBlock({
+        sessionId: session.id,
+        blockKind: 'dedicated',
+        courseId,
+        assessmentId: assessmentId ?? null,
+        ...(title ? { title } : {})
+      }),
+      'Study block dedicated.',
+      {
+        run: async () => {
+          await services.updateStudyBlock({
+            sessionId: prev.id,
+            blockKind: prev.blockKind ?? (prev.courseId ? 'dedicated' : 'general'),
+            ...(prev.courseId ? { courseId: prev.courseId } : {}),
+            assessmentId: prev.assessmentId ?? null,
+            title: prev.title
+          });
+        }
+      }
+    ).then(close).catch(() => {});
+  }
+
+  function deleteBlock(scope: 'one' | 'series' = 'one') {
+    if (!session) return;
+    const prev = { ...session };
+    void save(
+      () => services.deleteStudyBlock({ sessionId: session.id, scope }),
+      scope === 'series' ? 'Recurring study blocks removed.' : isProvisional ? 'Suggestion dismissed.' : 'Study block removed.',
+      scope === 'one' && prev.mode === 'timed'
+        ? {
+            run: async () => {
+              await services.createStudyBlock({
+                date: prev.date,
+                start: prev.start,
+                end: prev.end,
+                blockKind: prev.blockKind ?? (prev.courseId ? 'dedicated' : 'general'),
+                ...(prev.courseId ? { courseId: prev.courseId } : {}),
+                ...(prev.assessmentId ? { assessmentId: prev.assessmentId } : {}),
+                title: prev.title,
+                reserved: !!prev.reserved
+              });
+            }
+          }
+        : undefined
+    ).then(close).catch(() => {});
+  }
+
   return <div className="event-detail">
-    <p className={'event-detail-kind entry-' + entry.type}>{entry.label}{course && ' · ' + course.code}</p>
+    <p className={'event-detail-kind entry-' + entry.type}>
+      {isProvisional ? 'Suggested study' : isGeneralBlock ? 'General study block' : entry.label}{course && ' · ' + course.code}
+      {session?.seriesId && ' · Repeats weekly'}
+    </p>
     <dl className="detail-list">
       <div><dt>When</dt><dd>{deadline?.start && deadline.end && !entry.block
         ? localTime(deadline.start, zone) + ' to ' + localTime(deadline.end, zone)
@@ -41,16 +149,84 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       {deadline && <div><dt>Weight</dt><dd>{deadline.weightPercent === null ? 'Unknown' : deadline.weightPercent + '%'}</dd></div>}
       {deadline?.gradePercent != null && <div><dt>Grade</dt><dd>{deadline.gradePercent}%</dd></div>}
       {deadline?.submission && <div><dt>Submission</dt><dd>{deadline.submission}</dd></div>}
-      {session && <div><dt>Planned</dt><dd>{session.durationMinutes} min</dd></div>}
+      {session && <div><dt>Duration</dt><dd>{session.durationMinutes} min{session.status === 'planned' ? ' (not yet completed)' : ''}</dd></div>}
       {log && <div><dt>Result</dt><dd>{log.outcome ? studyOutcomeLabels[log.outcome] + ' · ' + log.actualMinutes + ' min'
         : log.status === 'missed' ? 'Missed' : log.actualMinutes + ' min studied'}</dd></div>}
     </dl>
-    {session?.purpose&&<details className="workspace-disclosure"><summary>Study tip</summary><p>{studyPurpose[session.purpose].approach}</p>
-      {session.durationMinutes>=45&&<p>Take a short break when you reach a stopping point.</p>}</details>}
+
+    {isGeneralBlock && session?.status === 'planned' && (
+      <section className="block-recommendations" aria-label="Recommended work for this study block">
+        <h3>Recommended for this block</h3>
+        {blockRecs.isPending && <p className="quiet">Finding best tasks for this time…</p>}
+        {blockRecs.data && blockRecs.data.length === 0 && (
+          <p className="quiet">No upcoming dated assessments need work right now. Use this time for review or reading.</p>
+        )}
+        {blockRecs.data && blockRecs.data.length > 0 && (
+          <ul className="recommendation-list">
+            {blockRecs.data.map(rec => (
+              <li key={rec.courseId + ':' + (rec.assessmentId || 'general')} className="recommendation-item">
+                <div>
+                  <strong>{rec.courseCode} · {rec.title}</strong>
+                  <small>{rec.reason}</small>
+                  {rec.studyTip && <small className="quiet">Tip: {rec.studyTip}</small>}
+                </div>
+                {canEditBlock && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => dedicateTo(rec.courseId, rec.assessmentId, rec.title)}
+                  >
+                    Dedicate
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )}
+
+    {session?.purpose && (
+      <details className="workspace-disclosure">
+        <summary>Study tip</summary>
+        <p>{studyPurpose[session.purpose].approach}</p>
+        {session.durationMinutes >= 45 && <p>Take a short break when you reach a stopping point.</p>}
+      </details>
+    )}
+
     <div className="form-actions">
-      {session?.status === 'planned' && session.date <= s.today && <button onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
-      {session?.status === 'planned' && session.date >= s.today && <button className="secondary" onClick={() => workflow({ view: 'move', id: session.id })}>{session.mode === 'timed' ? 'Move session' : 'Reserve time'}</button>}
+      {canEditBlock && isProvisional && (
+        <button type="button" disabled={busy} onClick={confirmProvisional}>Confirm session</button>
+      )}
+      {session?.status === 'planned' && session.date <= s.today && <button className={isProvisional ? 'secondary' : undefined} onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
+      {canEditBlock && session.mode === 'flexible' && (
+        <button className="secondary" onClick={() => workflow({ view: 'move', id: session.id })}>Reserve time</button>
+      )}
+      {canEditBlock && isGeneralBlock && s.courses.length > 0 && (
+        <button type="button" className="secondary" onClick={() => setDedicating(!dedicating)}>
+          {dedicating ? 'Cancel dedicate' : 'Dedicate to course…'}
+        </button>
+      )}
+      {canEditBlock && isDedicatedBlock && (
+        <button type="button" className="secondary" disabled={busy} onClick={convertToGeneral}>
+          Convert to general study
+        </button>
+      )}
+      {canEditBlock && session.mode === 'timed' && (
+        <button className="text-button" onClick={() => workflow({ view: 'move', id: session.id })}>Move / resize</button>
+      )}
       {canPostpone && <button className="text-button" aria-expanded={postpone} onClick={() => setPostpone(!postpone)}>Choose a later day</button>}
+      {canEditBlock && (
+        <button type="button" className="text-button danger" disabled={busy} onClick={() => deleteBlock('one')}>
+          {isProvisional ? 'Dismiss' : 'Remove block'}
+        </button>
+      )}
+      {canEditBlock && session.seriesId && (
+        <button type="button" className="text-button danger" disabled={busy} onClick={() => deleteBlock('series')}>
+          Remove future series
+        </button>
+      )}
       {deadline && <button className="secondary" onClick={()=>workflow({view:'workload',id:deadline.id})}>Review workload</button>}
       {assessed && <button onClick={() => workflow({ view: 'grades', id: assessed.id })}>{assessed.gradePercent === null ? 'Record grade' : 'Edit grade'}</button>}
       {commitment && localParts(Date.parse(commitment.start), zone).date >= s.today && <button
@@ -64,6 +240,31 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
         id: course.id, section: occurrence ? 'Timetable' : 'Assessments', assessmentId: deadline?.id || session?.assessmentId
       })}>{occurrence ? 'Open timetable' : deadline || session?.assessmentId ? 'Open assessment in course' : 'Open course'}</button>}
     </div>
+
+    {dedicating && isGeneralBlock && canEditBlock && (
+      <form className="edit-form" onSubmit={e => {
+        e.preventDefault();
+        dedicateTo(pickCourseId, pickAssessmentId || undefined);
+      }}>
+        <div className="form-grid">
+          <label>
+            Course
+            <select value={pickCourseId} onChange={e => { setPickCourseId(e.target.value); setPickAssessmentId(''); }} required>
+              {s.courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+            </select>
+          </label>
+          <label>
+            Assessment (optional)
+            <select value={pickAssessmentId} onChange={e => setPickAssessmentId(e.target.value)}>
+              <option value="">General course study</option>
+              {courseAssessments.map(a => <option key={a.id} value={a.id}>{a.title} ({monthDay(a.dueDate)})</option>)}
+            </select>
+          </label>
+        </div>
+        <button disabled={busy || !pickCourseId}>Save dedication</button>
+      </form>
+    )}
+
     {postpone && canPostpone && <form onSubmit={event=>{
       event.preventDefault();
       const date = String(new FormData(event.currentTarget).get('postpone-date'));

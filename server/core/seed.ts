@@ -80,6 +80,7 @@ export function createSeed(planning: StudyPlanning | null = defaultStudyPlanning
       actualMinutes:outcome==='skipped' ? 0 : outcome==='finished' ? Math.min(30,session.durationMinutes) : session.durationMinutes});
   }
   state.today = today;
+  state.clock = { mode: 'simulated', simulatedNow: new Date(instant(today, 10 * 60, zone)).toISOString() };
   state.sessions = allocate(state,today,calendarDay(today,13)).sessions;
   return state;
 }
@@ -92,7 +93,7 @@ function canonical(value: unknown): unknown {
 
 function fingerprint(state: StudentContext) {
   // Recognize a stock fixture only. Any student edit, note, source or report makes it ineligible.
-  const {revision,academicVersion,academicActivities,academicExceptions,syllabusImports,...records} = state;
+  const {revision,clock,academicVersion,academicActivities,academicExceptions,syllabusImports,...records} = state;
   const academic = { ...(academicActivities?.length ? {academicActivities} : {}),
     ...(academicExceptions?.length ? {academicExceptions} : {}), ...(syllabusImports?.length ? {syllabusImports} : {}) };
   return createHash('sha256').update(JSON.stringify(canonical({...records,...academic}))).digest('hex');

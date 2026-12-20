@@ -1,10 +1,12 @@
 import type { CourseDetails, SourceEvidence } from '../../../shared/types';
 import type { PdfRow } from './pdfLayout';
 import { deliveryLabel } from '../../../shared/academicCalendar';
+import { extractCrossListedCodes, resolveCourseIdentity } from '../../../shared/courseIdentity';
 import { rowEvidence } from './pdfLayout';
 
 const subject = '[A-Z][A-Z0-9&]{1,13}';
-const courseCode = new RegExp(`\\b(${subject}\\s+\\d[A-Z\\d]{2,5}|[A-Z][A-Za-z]{1,13}\\s+(?=\\d[A-Za-z0-9]*[A-Za-z])\\d[A-Za-z0-9]{3,5}|[A-Za-z]{3,14}\\s+\\d{3})(?=\\b)`);
+const courseCode = new RegExp(`\\b(${subject}[\\s-]+\\d[A-Z\\d]{2,5}|[A-Z][A-Za-z]{1,13}[\\s-]+(?=\\d[A-Za-z0-9]*[A-Za-z])\\d[A-Za-z0-9]{3,5}|[A-Za-z]{3,14}[\\s-]+\\d{3})(?=\\b)`);
+const lowerHyphenCode = /\b([a-z]{2,10})[\s-]+(\d[a-z0-9]{2,5})\b/;
 const compactCode = /\b([A-Z]{2,8})(\d{3,4}[A-Z]?)\b/;
 const season = 'Fall|Winter|Spring|Summer|Autumn';
 const fullYear = '(?:19|20)\\d{2}';
@@ -13,7 +15,7 @@ const compactTerm = new RegExp(`(?:^|[^\\p{L}\\p{N}])([FWAS])(${fullYear})(?![\\
 const combinedTerm = new RegExp(`\\b(?:${season})\\s*[/–-]\\s*(?:${season})\\s+(${fullYear})\\s*[/–-]\\s*(\\d{2}|${fullYear})\\b`, 'i');
 const yearRange = new RegExp(`(?:^|\\bacademic\\s+year\\s*:?\\s*)(${fullYear})\\s*[–/-]\\s*(\\d{2}|(?:19|20)\\d{2})\\s*$`, 'i');
 const contextLabel=/^(?:course (?:description|information|outline|delivery)|faculty|department|instructor|professor|teaching assistant|prerequisites?|term|fall|winter|spring|summer|online|\d)/i;
-const normalize = (code:string) => code.replace(compactCode,'$1 $2').replace(/\s+/g,' ').replace(/(\d[A-Z]\d{2})[AB]$/i,'$1').trim();
+const normalize = (code:string) => code.replace(compactCode,'$1 $2').replace(/^([A-Za-z][A-Za-z0-9&]{1,13})[\s-]+(\d[A-Za-z0-9]{2,5})$/,(_,s:string,n:string)=>`${s.toUpperCase()} ${n.toUpperCase()}`).replace(/\s+/g,' ').replace(/(\d[A-Z]\d{2})[AB]$/i,'$1').trim();
 
 function readTerm(text: string, filename = false): string | undefined {
   const value = filename ? text.replace(/\.(?:pdf|docx|txt)$/i, '').replace(/_/g, ' ') : text;
@@ -51,11 +53,11 @@ export function extractCourseIdentity(rows:PdfRow[], filename?:string) {
     const compact=compactCode.exec(first);
     const compactCover=compact&&(compact.index===0||first[compact.index-1]==='(')&&index<15;
     const value=compactCover?first:full;
-    const match=compactCover?compact:value.match(courseCode);
+    const match=compactCover?compact:value.match(courseCode)||(index<15?value.match(lowerHyphenCode):null);
     if(!match?.[1])return [];
-    const token=compactCover?match[0]:match[1];
+    const token=compactCover?match[0]:match[2]?`${match[1]} ${match[2]}`:match[1];
     if (row !== label && match.index && /^[^:\t]{1,40}:\s*$/.test(value.slice(0, match.index))) return [];
-    if(/\b\d{1,2}h\d{2}\b/i.test(token)||row!==label&&/^(?:lectures?|tutorials?|labs?|room|office|section|department)\s*:/i.test(value))return [];
+    if(/^\d{1,2}h\d{2}$/i.test(token.trim())||row!==label&&/^(?:lectures?|tutorials?|labs?|room|office|section|department)\s*:/i.test(value))return [];
     const rank=(row===label?100:0)+(compactCover?35:0)+(!match.index?30:0)+(token.trim()===value?12:0)-index;
     return [{row,code:normalize(token),match:token,text:value,compact:!!compactCover,rank}];
   }).sort((a,b)=>b.rank-a.rank);
@@ -84,15 +86,32 @@ export function extractCourseIdentity(rows:PdfRow[], filename?:string) {
   const deliveryRow=top.find(r=>/\b(?:course delivery mode|format)\s*:|^online\b.*asynchronous|^in.person\.?$|^hybrid\b/i.test(r.text));
   const warnings:string[]=[];
   const fileText = filename?.replace(/_/g, ' ').replace(combinedTerm, ' ').replace(explicitTerm, ' ');
-  const bareFilenameCode=fileText?.match(/^(\d[A-Za-z0-9]{3,5}|[A-Za-z]{3,14}\\s+\\d{3})(?=[ _-])/i)?.[1];
-  const filenameCode=fileText?.match(courseCode)?.[1]||fileText?.match(compactCode)?.[0]||(bareFilenameCode&&courseCodeValue?`${courseCodeValue.split(' ')[0]} ${bareFilenameCode}`:undefined);
+  const bareFilenameCode=fileText?.match(/^(\d[A-Za-z0-9]{3,5}|[A-Za-z]{3,14}\s+\d{3})(?=[ _-])/i)?.[1];
+  const lowerFilenameMatch=fileText?.match(lowerHyphenCode);
+  const filenameCode=fileText?.match(courseCode)?.[1]||fileText?.match(compactCode)?.[0]||(lowerFilenameMatch?`${lowerFilenameMatch[1]} ${lowerFilenameMatch[2]}`:undefined)||(bareFilenameCode&&courseCodeValue?`${courseCodeValue.split(' ')[0]} ${bareFilenameCode}`:undefined);
+  // Extract explicit cross-listed codes from the cover header (e.g. "POTH 305 / PSYC 305", "Cross-listed with SE 3DB3")
+  const crossListedSet = new Set<string>();
+  for (const row of top.slice(0, 15)) {
+    if (/(?:\/|cross[- ]?listed)/i.test(row.text) && !/\b(?:prerequisite|antirequisite|credit for|equivalent to)\b/i.test(row.text)) {
+      for (const parsed of extractCrossListedCodes(row.text)) {
+        if (!courseCodeValue || parsed.displayCode !== courseCodeValue.toUpperCase()) {
+          crossListedSet.add(parsed.displayCode);
+        }
+      }
+    }
+  }
+  const crossListedCodes = [...crossListedSet].slice(0, 10);
   const origins = new Map<string, { value: string; label: string; evidence?: SourceEvidence[] }>();
   for (const entry of [identity, ...candidates.filter(x => x.rank >= 35 && x.row.text === x.match)]) {
     if (entry) origins.set(entry.code.toUpperCase(), { value: entry.code.toUpperCase(), label: `${entry.code.toUpperCase()} · syllabus`, evidence: [rowEvidence(entry.row)] });
   }
   if (filenameCode) {
     const value = normalize(filenameCode).toUpperCase();
-    if (!origins.has(value)) origins.set(value, { value, label: `${value} · filename` });
+    // Do not create a false conflict if the filename code is semantically equivalent or cross-listed with an already-extracted cover code.
+    const semanticallyCovered = [...origins.keys()].some(existing =>
+      resolveCourseIdentity({ code: existing, crossListedCodes }, { code: value }).matched
+    );
+    if (!origins.has(value) && !semanticallyCovered) origins.set(value, { value, label: `${value} · filename` });
   }
   const conflict = origins.size > 1;
   if(conflict)warnings.push(`Course code evidence differs (${[...origins.keys()].join(', ')}). Confirm the course code before saving.`);
@@ -110,6 +129,7 @@ export function extractCourseIdentity(rows:PdfRow[], filename?:string) {
   }
   const details:CourseDetails={term:term??null,
     section:identity?.row.text.match(/\b(?:section\s+([\w-]+)|([CLT]\d{2,3}))\b/i)?.slice(1).find(Boolean),
+    ...(crossListedCodes.length ? { crossListedCodes } : {}),
     delivery:deliveryLabel(deliveryRow?.text.replace(/^.*?:\s*/,''))?.slice(0,100)||null,
     evidence:[...new Set([identity?.row,nameRow,...coverTerms.map(entry=>entry.row),deliveryRow])].filter((r):r is PdfRow=>!!r).slice(0,30).map(rowEvidence)};
   return {courseCode:conflict?null:courseCodeValue,courseName,details,warnings,codeRow:identity?.row,

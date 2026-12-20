@@ -3,11 +3,12 @@ import { JSONFile } from 'lowdb/node';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { StudentContext, Semester } from '../../shared/types';
+import type { StudentContext, Semester, Timestamp } from '../../shared/types';
+import { resolveClock, simulatedTimestampForDate } from '../../shared/clock';
 import { createSeed, isLegacyDemo, isPristineDemo } from './seed';
 import { defaultStudyPlanning, defaultStudyWorkload } from '../../shared/studyWorkload';
 import { ServiceError } from './errors';
-interface Database { version: 2; activeId: string; revision: number; terms: Record<string, StudentContext> }
+interface Database { version: 2; activeId: string; revision: number; simulatedNow?: Timestamp; simulatedSource?: 'demo' | 'explicit'; terms: Record<string, StudentContext> }
 export interface Store {
   uploadDirectory: string;
   read(): StudentContext;
@@ -15,6 +16,7 @@ export interface Store {
   list(): Semester[];
   create(input: Omit<Semester,'id'>): Promise<Semester>;
   select(id: string): Promise<StudentContext>;
+  setSimulatedClock(now: Timestamp | null): Promise<StudentContext>;
   scope(id?: string): Store;
 }
 function createEmptyWorkspace(): StudentContext {
@@ -28,9 +30,8 @@ function createEmptyWorkspace(): StudentContext {
       ? { id: `summer-${year}`, label: `Summer ${year}`, start: `${year}-05-04`, end: `${year}-08-21` }
       : { id: `fall-${year}`, label: `Fall ${year}`, start: `${year}-09-08`, end: `${year}-12-18` };
   const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(now);
-  const today = todayIso < term.start ? term.start : todayIso > term.end ? term.end : todayIso;
   return {
-    semester: term, documents: [], revision: 0, today,
+    semester: term, documents: [], revision: 0, today: todayIso, clock: { mode: 'live' },
     profile: {
       id: 'student', name: 'Student', timezone: zone,
       semesterStart: term.start, semesterEnd: term.end,
@@ -55,10 +56,35 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
   if (!('version' in db.data)) {
     const old = db.data;
     const semester = old.semester || { id: 'fall-2026', label: 'Fall 2026', start: old.profile.semesterStart, end: old.profile.semesterEnd };
-    db.data = { version: 2, activeId: semester.id, revision: old.revision, terms: { [semester.id]: { ...old, semester, documents: old.documents || [] } } };
+    const isEmptyInit = existing === null && process.env.MOTION_EMPTY_WORKSPACE === '1';
+    const simulatedNow = isEmptyInit
+      ? undefined
+      : simulatedTimestampForDate(old.today, 10 * 60, old.profile.timezone || 'America/Toronto');
+    db.data = {
+      version: 2,
+      activeId: semester.id,
+      revision: old.revision,
+      ...(simulatedNow ? { simulatedNow, simulatedSource: 'demo' as const } : {}),
+      terms: { [semester.id]: { ...old, semester, documents: old.documents || [] } }
+    };
     migrated = true;
   }
   const data = () => db.data as Database;
+  const applyClock = (dbState: Database, term: StudentContext) => {
+    if (dbState.simulatedNow && dbState.simulatedSource === 'demo' && term.today) {
+      const termSim = simulatedTimestampForDate(term.today, 10 * 60, term.profile.timezone);
+      const clock = { mode: 'simulated' as const, simulatedNow: termSim };
+      term.clock = clock;
+      return term;
+    }
+    const clock = dbState.simulatedNow
+      ? { mode: 'simulated' as const, simulatedNow: dbState.simulatedNow }
+      : { mode: 'live' as const };
+    const resolved = resolveClock(term.profile.timezone, clock);
+    term.today = resolved.date;
+    term.clock = clock;
+    return term;
+  };
   for (const [id,term] of Object.entries(data().terms)) {
     if (id==='fall-2026' && isLegacyDemo(term)) {
       data().terms[id] = createSeed();
@@ -95,8 +121,26 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
     const check = (state: Database) => { if (expected && expected !== state.activeId) throw new ServiceError('SEMESTER_CHANGED','Semester changed. Refresh before saving.'); };
     return {
       uploadDirectory: resolve(process.env.UPLOAD_DIR || `${dirname(filename)}/uploads`),
-      read() { check(data()); return structuredClone({ ...data().terms[data().activeId], revision: data().revision }); },
-      mutate: work => transaction(draft => { check(draft); draft.terms[draft.activeId].revision = draft.revision; const result=work(draft.terms[draft.activeId]); for(const term of Object.values(draft.terms))term.profile.name=draft.terms[draft.activeId].profile.name;return result; }),
+      read() {
+        check(data());
+        const copy = structuredClone({ ...data().terms[data().activeId], revision: data().revision });
+        return applyClock(data(), copy);
+      },
+      mutate: work => transaction(draft => {
+        check(draft);
+        const active = draft.terms[draft.activeId];
+        active.revision = draft.revision;
+        applyClock(draft, active);
+        const beforeToday = active.today;
+        const result = work(active);
+        if (active.today !== beforeToday) {
+          draft.simulatedNow = simulatedTimestampForDate(active.today, 12 * 60, active.profile.timezone);
+          draft.simulatedSource = 'explicit';
+          applyClock(draft, active);
+        }
+        for (const term of Object.values(draft.terms)) term.profile.name = active.profile.name;
+        return result;
+      }),
       list: () => Object.values(data().terms).map(t => structuredClone(t.semester)),
       create: input => transaction(draft => {
         check(draft);
@@ -107,10 +151,40 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
           profile.studyWorkload=structuredClone(defaultStudyWorkload);
           profile.classGapStudy={enabled:true};
         }
-        draft.terms[semester.id] = { revision:draft.revision, semester, profile, today: input.start, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
+        const termClock = draft.simulatedNow
+          ? {
+              mode: 'simulated' as const,
+              simulatedNow: draft.simulatedSource === 'demo'
+                ? simulatedTimestampForDate(input.start, 10 * 60, profile.timezone)
+                : draft.simulatedNow
+            }
+          : { mode: 'live' as const };
+        const today = draft.simulatedSource === 'demo'
+          ? input.start
+          : resolveClock(profile.timezone, termClock).date;
+        draft.terms[semester.id] = { revision:draft.revision, semester, profile, today, clock: termClock, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
         return semester;
       }),
-      select: id => transaction(draft => { check(draft);if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.'); draft.activeId=id; return { ...draft.terms[id], revision: draft.revision+1 }; }).then(result=>{if(expected)expected=id;return result;}),
+      select: id => transaction(draft => {
+        check(draft);
+        if (!draft.terms[id]) throw new ServiceError('NOT_FOUND','Semester not found.');
+        draft.activeId=id;
+        return applyClock(draft, { ...draft.terms[id], revision: draft.revision+1 });
+      }).then(result=>{if(expected)expected=id;return result;}),
+      setSimulatedClock: now => transaction(draft => {
+        check(draft);
+        if (now === null) {
+          delete draft.simulatedNow;
+          delete draft.simulatedSource;
+        } else {
+          const parsed = Date.parse(now);
+          if (!Number.isFinite(parsed)) throw new ServiceError('INVALID_INPUT', 'Provide a valid simulated date and time.');
+          draft.simulatedNow = new Date(parsed).toISOString();
+          draft.simulatedSource = 'explicit';
+        }
+        const active = draft.terms[draft.activeId];
+        return applyClock(draft, { ...active, revision: draft.revision + 1 });
+      }),
       scope: scoped
     };
   }

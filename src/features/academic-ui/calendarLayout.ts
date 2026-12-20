@@ -28,13 +28,16 @@ export interface CalendarEntry {
   date: string;
   title: string;
   courseId?: string;
+  assessmentId?: string;
   type: CalendarType;
   label: string;
   block?: TimedBlock;
   allDay?: boolean;
   duration?: number;
   result?: 'completed' | 'missed';
-  studyKind?: 'assignment' | 'preparation' | 'review';
+  studyKind?: 'general' | 'assignment' | 'preparation' | 'review';
+  provisional?: boolean;
+  confirmed?: boolean;
   courseColor?: string;
 }
 
@@ -44,6 +47,7 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
   const byId = new Map(deadlines.map(deadline => [deadline.id, deadline]));
   const colors = new Map(s.courses.map(course => [course.id, course.color]));
   const studyKind = (session: StudentContext['sessions'][number]): CalendarEntry['studyKind'] => {
+    if (session.blockKind === 'general' || !session.courseId) return 'general';
     if (!session.assessmentId) return 'review';
     const item = byId.get(session.assessmentId);
     return item ? assessmentKind(item) === 'assignment' ? 'assignment' : 'preparation'
@@ -51,7 +55,10 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
   };
   const studyLabel = (session: StudentContext['sessions'][number]) => {
     const kind = studyKind(session);
-    const label = kind === 'review' ? 'Optional review' : kind === 'preparation' ? 'Assessment prep' : 'Assignment work';
+    const label = kind === 'general' ? 'Study'
+      : kind === 'review' ? 'Study'
+      : kind === 'preparation' ? 'Exam prep'
+      : 'Assignment';
     return session.status === 'planned' && date >= s.today && provisionalStudy(s.profile,date) ? label + ' · Tentative' : label;
   };
   const tentative = new Set(deadlines.filter(row=>row.dueDate===date&&row.deadlineStatus==='tentative').map(row=>row.id));
@@ -69,15 +76,21 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
   }
   for (const item of sessions.values()) {
     if (item.mode === 'flexible') untimed.push({ id: item.id, date, title: item.title, type: 'study',
-      label: studyLabel(item), studyKind: studyKind(item), courseColor: colors.get(item.courseId), courseId: item.courseId, duration: item.durationMinutes,
+      label: studyLabel(item), studyKind: studyKind(item), courseColor: colors.get(item.courseId), courseId: item.courseId,
+      assessmentId: item.assessmentId, duration: item.durationMinutes,
+      provisional: item.status === 'planned' && !item.reserved,
+      confirmed: item.status === 'planned' && !!item.reserved,
       result: item.status === 'planned' ? undefined : item.status });
   }
   const timed = timedBlocks(s, date, types.has('opportunity'), block => types.has(blockType(block)));
   return [...untimed.filter(item => types.has(item.type)), ...timed.map(block => {
     const session = sessions.get(block.id);
-    return { id: block.id, date, title: block.title, courseId: block.courseId, block, type: blockType(block),
+    return { id: block.id, date, title: block.title, courseId: block.courseId,
+      assessmentId: session?.assessmentId, block, type: blockType(block),
       label: tentative.has(block.id)?'Tentative assessment':session ? studyLabel(session) : block.kind,
       studyKind: session && studyKind(session), courseColor: colors.get(block.courseId),
+      provisional: session ? session.status === 'planned' && !session.reserved : undefined,
+      confirmed: session ? session.status === 'planned' && !!session.reserved : undefined,
       result: session?.status === 'planned' ? undefined : session?.status };
   })];
 }

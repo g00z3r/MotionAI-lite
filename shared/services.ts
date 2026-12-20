@@ -1,6 +1,8 @@
 import type { AcademicGoal, AcademicProgress, Assessment, Availability, CheckInInput, CheckInResult, DailyBriefing, LocalDate, Schedule, ScheduleChangeProposal, StudentContext, StudentProfile, StudyLog, StudyReport, SyllabusImport, SyllabusResult } from './types';
 import type { TimetableExtraction, TimetableFile, TimetablePlan, TimetableSelection } from './timetable';
+import type { CommitSemesterOnboardingInput, CommitSemesterOnboardingResult } from './semesterDraft';
 export interface ApplicationServices {
+  commitSemesterOnboarding(input:CommitSemesterOnboardingInput):Promise<CommitSemesterOnboardingResult>;
   extractTimetable(input:TimetableFile):Promise<TimetableExtraction>;
   previewTimetable(input:TimetableSelection):Promise<TimetablePlan>;
   confirmTimetable(input:TimetableSelection):Promise<{changed:number;courses:number}>;
@@ -54,4 +56,33 @@ export interface ApplicationServices {
   removeCommitment(input: {id:string}): Promise<{removed:boolean}>;
 }
 
-export interface ApplicationServices { inspectDocument(input:{id:string;search?:string;offset?:number}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];total:number;knowledge:import('./types').AcademicDocumentFact[]}>; }
+export interface ApplicationServices {
+  inspectDocument(input:{id:string;search?:string;offset?:number}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];total:number;knowledge:import('./types').AcademicDocumentFact[]}>;
+  setSimulatedClock(input: { now: import('./types').Timestamp | null }): Promise<StudentContext>;
+  createStudyBlock(input: {
+    date: LocalDate;
+    start: import('./types').Timestamp;
+    end: import('./types').Timestamp;
+    blockKind?: import('./types').StudyBlockKind;
+    courseId?: string;
+    assessmentId?: string;
+    title?: string;
+    reserved?: boolean;
+    recurrence?: { until: LocalDate; intervalWeeks?: number };
+  }): Promise<{ created: import('./types').StudySession[]; count: number }>;
+  updateStudyBlock(input: {
+    sessionId: string;
+    date?: LocalDate;
+    start?: import('./types').Timestamp;
+    end?: import('./types').Timestamp;
+    durationMinutes?: number;
+    mode?: 'timed' | 'flexible';
+    blockKind?: import('./types').StudyBlockKind;
+    courseId?: string;
+    assessmentId?: string | null;
+    title?: string;
+    reserved?: boolean;
+  }): Promise<import('./types').StudySession>;
+  deleteStudyBlock(input: { sessionId: string; scope?: 'one' | 'series' }): Promise<{ removed: number }>;
+  getBlockRecommendations(input: { date: LocalDate; durationMinutes: number; excludeSessionId?: string }): Promise<import('./types').BlockRecommendation[]>;
+}

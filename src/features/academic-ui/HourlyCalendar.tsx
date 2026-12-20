@@ -1,86 +1,147 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { calendarWeekday } from '../../../shared/academicCalendar';
 import { instant, localParts } from '../../../shared/calendarTime';
+import { resolveClock } from '../../../shared/clock';
 import { studyCapacity } from '../../../shared/studyCapacity';
 import type { StudentContext } from '../../../shared/types';
 import { EntryRow, entryClass, entryStyle, entryTime, entryTitle, type CalendarDay, type EventStart } from './Planner';
+import { ProvisionalChangeMenu, type ChangeSelection } from './ProvisionalChangeMenu';
 import type { CalendarEntry } from './calendarLayout';
 import { useAdaptiveMotion } from './useAdaptiveMotion';
 import { clockLabel, clockMinute, longDate, shortDate } from './workspaceDates';
 
 type Drag = { entry: CalendarEntry; mode: 'move' | 'resize'; offset: number };
 type Drop = { date: string; start: number; end: number };
+type FocusedSlot = { date: string; start: number; end: number };
 
-function useCurrentTime(timezone: string) {
-  const [now, setNow] = useState(() => localParts(Date.now(), timezone));
+function useCurrentTime(s: StudentContext) {
+  const zone = s.profile.timezone;
+  const clock = s.clock;
+  const [now, setNow] = useState(() => resolveClock(zone, clock));
   useEffect(() => {
-    const update = () => setNow(localParts(Date.now(), timezone));
+    const update = () => setNow(resolveClock(zone, clock));
     update();
-    const timer = window.setInterval(update, 60000);
+    if (clock?.mode === 'simulated') return;
+    const timer = window.setInterval(update, 30_000);
     return () => clearInterval(timer);
-  }, [timezone]);
+  }, [zone, clock?.mode, clock?.simulatedNow]);
   return now;
 }
 
-export function HourlyCalendar({ s, days, availability, visibility, timeline, addEvent, selectEntry, moveStudy, openDay }: {
-  s: StudentContext; days: CalendarDay[]; availability: boolean; visibility: string; timeline: 'focus' | 'full'; addEvent: (start: EventStart) => void;
-  selectEntry: (entry: CalendarEntry) => void; moveStudy: (id: string, date: string, minute: number) => void;
+export function HourlyCalendar({
+  s,
+  days,
+  availability,
+  visibility,
+  addEvent,
+  addStudyBlock,
+  selectEntry,
+  moveStudy,
+  resizeStudy,
+  confirmStudy,
+  changeStudy,
+  dismissStudy,
+  justConfirmedId,
+  openDay,
+  scrollTrigger
+}: {
+  s: StudentContext;
+  days: CalendarDay[];
+  availability: boolean;
+  visibility: string;
+  addEvent: (start: EventStart) => void;
+  addStudyBlock: (start: { date: string; minute: number; endMinute?: number }) => void;
+  selectEntry: (entry: CalendarEntry) => void;
+  moveStudy: (id: string, date: string, startMinute: number, endMinute: number) => void;
+  resizeStudy: (id: string, date: string, startMinute: number, endMinute: number) => void;
+  confirmStudy: (id: string) => void;
+  changeStudy: (id: string, selection: ChangeSelection) => void;
+  dismissStudy: (id: string) => void;
+  justConfirmedId?: string | null;
   openDay?: (date: string) => void;
+  scrollTrigger?: number;
 }) {
   const zone = s.profile.timezone;
-  const now = useCurrentTime(zone);
+  const now = useCurrentTime(s);
   const scroll = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const header = useRef<HTMLDivElement>(null);
-  const [usableHeight, setUsableHeight] = useState(440);
   const drag = useRef<Drag | null>(null);
+  const selectDrag = useRef<{ date: string; anchor: number; moved: boolean } | null>(null);
   const [preview, setPreview] = useState<Drop | null>(null);
+  const [focusedSlot, setFocusedSlot] = useState<FocusedSlot | null>(null);
+  const [dragSelection, setDragSelection] = useState<FocusedSlot | null>(null);
   const [untimedDate, setUntimedDate] = useState('');
-  const [recommendationsDate, setRecommendationsDate] = useState('');
-  const blocks = days.flatMap(day => day.entries.flatMap(entry => entry.block ? [entry.block] : []));
-  const earliest = Math.min(9 * 60, ...blocks.map(block => block.start));
-  const latest = Math.max(17 * 60, ...blocks.map(block => block.end));
-  const firstMinute = timeline === 'full' ? 0 : Math.max(0, Math.floor(earliest / 60) * 60 - 60);
-  const lastMinute = timeline === 'full' ? 1440 : Math.min(1440, Math.ceil(latest / 60) * 60 + 60);
-  const shortBlocks = blocks.filter(block => block.end - block.start <= 30).length;
-  const dense = shortBlocks > 2 || blocks.some(block => block.lanes > 2);
-  const hourHeight = timeline === 'full' ? 60 : Math.max(dense ? 56 : 36,
-    Math.min(76, Math.floor(usableHeight / ((lastMinute - firstMinute) / 60))));
-  const height = (minutes: number) => minutes * hourHeight / 60;
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  // Full 24-hour scrollable timeline with sensible initial positioning
+  const firstMinute = 0;
+  const lastMinute = 1440;
+  const hourHeight = 56;
+  const height = (minutes: number) => (minutes * hourHeight) / 60;
   const top = (minute: number) => height(minute - firstMinute);
-  const tickMinutes = Array.from({length:(lastMinute-firstMinute)/60}, (_, i) => firstMinute + i*60);
+  const tickMinutes = Array.from({ length: 24 }, (_, i) => i * 60);
   const first = days[0].date;
   const week = days.length > 1;
+  const blocks = days.flatMap(day => day.entries.flatMap(entry => (entry.block ? [entry.block] : [])));
+  const initialFocusMinute = useMemo(() => {
+    const todayVisible = days.some(d => d.date === now.date);
+    if (todayVisible && now.minutes >= 6 * 60 && now.minutes <= 21 * 60) {
+      return Math.max(0, Math.floor(now.minutes / 60) * 60 - 90);
+    }
+    if (blocks.length) {
+      const earliest = Math.min(...blocks.map(b => b.start));
+      return Math.max(0, Math.min(8 * 60, Math.floor(earliest / 60) * 60 - 60));
+    }
+    return 7 * 60 + 30;
+  }, [first, week, scrollTrigger]);
+
   useAdaptiveMotion(root, String(s.revision), first + ':' + days.length + ':' + visibility);
-  const ranges = useMemo(() => days.map(({ date }) => {
-    if (!availability || date < s.semester.start || date > s.semester.end) return [];
-    const manual = s.availability.filter(window => window.weekday === calendarWeekday(date)).map(window => ({
-      start: clockMinute(window.startTime), end: clockMinute(window.endTime), derived: false
-    }));
-    const derived = s.profile.classGapStudy?.enabled ? studyCapacity(s, date).derived : [];
-    return [...manual, ...derived.map(slot => ({
-      start: localParts(slot.start, zone).minutes, end: localParts(slot.end, zone).minutes, derived: true
-    }))];
-  }), [availability, days, s, zone]);
+
+  const ranges = useMemo(
+    () =>
+      days.map(({ date }) => {
+        if (!availability || date < s.semester.start || date > s.semester.end) return [];
+        const manual = s.availability
+          .filter(window => window.weekday === calendarWeekday(date))
+          .map(window => ({
+            start: clockMinute(window.startTime),
+            end: clockMinute(window.endTime),
+            derived: false
+          }));
+        const derived = s.profile.classGapStudy?.enabled ? studyCapacity(s, date).derived : [];
+        return [
+          ...manual,
+          ...derived.map(slot => ({
+            start: localParts(slot.start, zone).minutes,
+            end: localParts(slot.end, zone).minutes,
+            derived: true
+          }))
+        ];
+      }),
+    [availability, days, s, zone]
+  );
+
   const courses = useMemo(() => new Map(s.courses.map(c => [c.id, c.code])), [s.courses]);
+
   useLayoutEffect(() => {
-    const viewport = scroll.current, head = header.current;
-    if (!viewport || !head) return;
-    const measure = () => setUsableHeight(Math.max(0, viewport.clientHeight - head.offsetHeight - 2));
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(head);
-    measure();
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = timeline === 'full' ? Math.max(0, earliest - 60) : 0;
-  }, [first, week, timeline, earliest]);
+    if (scroll.current) {
+      scroll.current.scrollTop = top(initialFocusMinute);
+    }
+  }, [first, week, scrollTrigger]);
+
+  useEffect(() => {
+    setFocusedSlot(null);
+    setOpenMenuId(null);
+  }, [first, week]);
 
   const editable = (date: string) => date >= s.today && date >= s.semester.start && date <= s.semester.end;
-  const position = (event: MouseEvent<HTMLDivElement>) =>
-    firstMinute + Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60) / 15) * 15;
+  const minuteFromEvent = (event: MouseEvent<HTMLDivElement>) => {
+    const raw = (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60);
+    return Math.max(0, Math.min(1425, Math.floor(raw / 15) * 15));
+  };
+
   function begin(event: DragEvent<HTMLElement>, entry: CalendarEntry, mode: Drag['mode']) {
+    event.stopPropagation();
     const offset = mode === 'move' ? (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60) : 0;
     drag.current = { entry, mode, offset };
     event.dataTransfer.setData('text/plain', entry.title);
@@ -92,133 +153,410 @@ export function HourlyCalendar({ s, days, availability, visibility, timeline, ad
   }
   function target(event: DragEvent<HTMLDivElement>, date: string): Drop | null {
     const active = drag.current;
-    if (!active || !editable(date) || active.mode === 'resize' && date !== active.entry.date) return null;
+    if (!active || !editable(date) || (active.mode === 'resize' && date !== active.entry.date)) return null;
     const block = active.entry.block!;
-    const minute = firstMinute + (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60);
+    const minute = (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60);
     if (active.mode === 'resize') {
-      const end = Math.min(lastMinute, Math.max(block.start + 15, Math.round(minute / 15) * 15));
+      const maxEnd = active.entry.type === 'study' ? Math.min(1440, block.start + 360) : 1440;
+      const end = Math.min(maxEnd, Math.max(block.start + 15, Math.round(minute / 15) * 15));
       return { date, start: block.start, end };
     }
     const duration = block.end - block.start;
-    const start = Math.max(firstMinute, Math.min(lastMinute - duration, Math.round((minute - active.offset) / 15) * 15));
+    const start = Math.max(0, Math.min(1440 - duration, Math.round((minute - active.offset) / 15) * 15));
     return { date, start, end: start + duration };
   }
+
   const untimed = (entry: CalendarEntry) => !entry.block && entry.type !== 'study';
-  const suggestions = (entry: CalendarEntry) => !entry.block && entry.type === 'study';
   const hasUntimed = days.some(day => day.entries.some(untimed));
-  const hasSuggestions = days.some(day => day.entries.some(suggestions));
-  const selectedSuggestions = days.find(day => day.date === recommendationsDate)?.entries.filter(suggestions) ?? [];
-  return <div className="calendar-grid-scroll" ref={scroll} tabIndex={0} role="region" aria-label={week ? 'Weekly time grid' : 'Daily time grid'}>
-    <div className={'time-calendar ' + (week ? 'time-week' : 'time-day')} ref={root} style={{'--calendar-hour':height(60)+'px'} as React.CSSProperties}>
-      <div className="time-calendar-head" ref={header}>
-        <div className="time-grid header-grid">
-          <span className="time-zone" title={zone}>{new Intl.DateTimeFormat('en-CA', { timeZone: zone, timeZoneName: 'short' })
-            .formatToParts(instant(first, 720, zone)).find(part => part.type === 'timeZoneName')?.value}</span>
-          {days.map(({ date }) => <div key={date} className="time-date">
-            {openDay ? <button aria-current={date === s.today ? 'date' : undefined} onClick={() => openDay(date)}>{shortDate(date)}</button> : <strong>{shortDate(date)}</strong>}
-          </div>)}
+
+  return (
+    <div className="calendar-grid-wrapper">
+      {focusedSlot && (
+        <div className="slot-action-bar" role="region" aria-label="Selected time slot">
+          <span>
+            <strong>{shortDate(focusedSlot.date)}</strong> · {clockLabel(focusedSlot.start)}–{clockLabel(focusedSlot.end)}
+          </span>
+          <div className="form-actions">
+            <button
+              type="button"
+              onClick={() => {
+                const slot = focusedSlot;
+                setFocusedSlot(null);
+                addStudyBlock({ date: slot.date, minute: slot.start, endMinute: slot.end });
+              }}
+            >
+              + Study block
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                const slot = focusedSlot;
+                setFocusedSlot(null);
+                addEvent({ date: slot.date, minute: slot.start, endMinute: slot.end });
+              }}
+            >
+              + Event
+            </button>
+            <button type="button" className="text-button" onClick={() => setFocusedSlot(null)}>
+              Clear
+            </button>
+          </div>
         </div>
-        {hasUntimed && <div className="time-grid untimed-grid">
-          <span className="time-zone">All day / due</span>
-          {days.map(({ date, entries }) => {
-            const items = entries.filter(untimed);
-            return <div className="untimed-cell" key={date}>
-              {items.slice(0, 2).map(entry => <button key={entry.type + entry.id}
-                className={'untimed-entry ' + entryClass(entry)} style={entryStyle(entry)} onClick={() => selectEntry(entry)}
-                aria-label={entry.label + ' · ' + entryTitle(entry, courses.get(entry.courseId || ''))}>
-                {entry.label} · {entryTitle(entry, courses.get(entry.courseId || ''))}
-              </button>)}
-              {items.length > 2 && <button className="text-button" aria-expanded={untimedDate === date}
-                onClick={() => setUntimedDate(untimedDate === date ? '' : date)}>+{items.length - 2} more</button>}
-            </div>;
-          })}
-        </div>}
-        {hasUntimed && days.find(day => day.date === untimedDate)?.entries.filter(untimed).slice(2).map(entry =>
-          <EntryRow key={entry.type + entry.id} entry={entry} code={courses.get(entry.courseId || '')} open={() => selectEntry(entry)}/>)}
-        {hasSuggestions && <div className="time-grid recommendation-grid">
-          <span className="time-zone">Plan</span>
-          {days.map(({date,entries}) => {
-            const items = entries.filter(suggestions);
-            const minutes = items.filter(entry => !entry.result).reduce((sum, entry) => sum + (entry.duration ?? 0), 0);
-            return <div className="untimed-cell" key={date}>{items.length > 0 && <button type="button"
-              className="day-recommendations" aria-expanded={date === recommendationsDate}
-              aria-label={shortDate(date) + ' academic plan, ' + minutes + ' minutes'}
-              onClick={() => setRecommendationsDate(date === recommendationsDate ? '' : date)}>
-              {minutes ? minutes + ' min planned' : 'Study history'} <span aria-hidden="true">⌄</span>
-            </button>}</div>;
-          })}
-        </div>}
-      </div>
-      {selectedSuggestions.length > 0 && <section className="calendar-recommendations" aria-label={'Academic plan for ' + shortDate(recommendationsDate)}>
-        {selectedSuggestions.map(entry => <EntryRow key={entry.id} entry={entry} code={courses.get(entry.courseId || '')}
-          open={() => selectEntry(entry)}/>)}
-      </section>}
-      <div className="time-grid time-grid-body">
-        <div className="tick-labels" aria-hidden="true">{tickMinutes.map(minute => <span key={minute} style={{ top: top(minute) }}>{clockLabel(minute).replace(':00', '')}</span>)}</div>
-        {days.map(({ date, entries }, index) => <div key={date} className={'time-column' + (date === s.today ? ' selected-day' : '')}
-          data-calendar-date={date} aria-label={longDate(date)} style={{ height: height(lastMinute - firstMinute) }}
-          onClick={event => {
-            if (editable(date) && !(event.target as HTMLElement).closest('button')) {
-              addEvent({ date, minute: Math.max(0, Math.min(1425, position(event))) });
-            }
-          }}
-          onDragOver={event => {
-            const next = target(event, date);
-            if (!next) {
-              setPreview(null);
-              return;
-            }
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'move';
-            setPreview(previous => previous?.date === next.date && previous.start === next.start && previous.end === next.end ? previous : next);
-          }}
-          onDrop={event => {
-            const active = drag.current;
-            const next = target(event, date);
-            clear();
-            if (!active || !next) return;
-            event.preventDefault();
-            if (active.mode === 'move') {
-              if (date !== active.entry.date || next.start !== active.entry.block!.start) moveStudy(active.entry.id, date, next.start);
-            } else if (next.end !== active.entry.block!.end) {
-              addEvent({ date, commitmentId: active.entry.id, endMinute: next.end });
-            }
-          }}>
-          {ranges[index].map(({start,end,derived}) => ({start:Math.max(start,firstMinute),end:Math.min(end,lastMinute),derived}))
-            .filter(({start,end}) => start < end).map(({ start, end, derived }) => <div className={'availability-band' + (derived ? ' class-gap' : '')}
-            role="img" aria-label={(derived ? 'Study between classes ' : 'Study availability ') + clockLabel(start) + ' to ' + clockLabel(end)}
-            key={String(derived) + start + ':' + end} style={{ top: top(start), height: height(end - start) }}/>)}
-          {entries.flatMap(entry => {
-            if (!entry.block) return [];
-            const { start, end, lane, lanes } = entry.block;
-            const canMove = entry.type === 'study' && !entry.result && editable(date);
-            const commitment = entry.block.event && s.commitments.find(item => item.id === entry.id);
-            const canResize = !!commitment && editable(date) && localParts(Date.parse(commitment.start), zone).date === date
-              && localParts(Date.parse(commitment.end) - 1, zone).date === date;
-            const title = entryTitle(entry, courses.get(entry.courseId || ''));
-            const details = entry.label + ' · ' + entryTime(entry) + (entry.result ? ' · ' + entry.result : '');
-            return <div className={'time-event ' + entryClass(entry) + (entry.result ? ' event-' + entry.result : '')}
-              data-motion-id={entry.type + ':' + entry.id + (entry.block.event ? ':' + date : '')}
-              data-motion-version={[title, start, end, lane, lanes, entry.result].join(':')}
-              key={entry.type + entry.id} style={{ ...entryStyle(entry), top: top(start) + 1, height: Math.max(14, height(end - start) - 2),
-                left: 'calc(' + lane / lanes * 100 + '% + 2px)', width: 'calc(' + 100 / lanes + '% - 4px)' }}>
-              <button className="time-event-body" aria-label={title + ' · ' + details} title={title + ' · ' + details}
-                onClick={() => selectEntry(entry)} draggable={canMove}
-                onDragStart={canMove ? event => begin(event, entry, 'move') : undefined} onDragEnd={clear}>
-                <strong>{title}</strong>{height(end - start) >= 38 && <small>{entry.label} · {clockLabel(start)}{entry.result && ' · ' + entry.result}</small>}
-              </button>
-              {canResize && end - start >= 45 && <button type="button" className="resize-event"
-                aria-label={'Change end time for ' + entry.title} title="Drag to change end time, or select to edit"
-                draggable onDragStart={event => begin(event, entry, 'resize')} onDragEnd={clear}
-                onClick={() => addEvent({ date, commitmentId: entry.id })}/>}
-            </div>;
-          })}
-          {date === now.date && now.minutes >= firstMinute && now.minutes < lastMinute && <div className="now-line" role="img" aria-label={'Current time ' + clockLabel(now.minutes)} style={{ top: top(now.minutes) }}/>}
-          {preview?.date === date && <div className="time-drop-preview" style={{ top: top(preview.start), height: height(preview.end - preview.start) }}>
-            {clockLabel(preview.start)}–{clockLabel(preview.end)}
-          </div>}
-        </div>)}
+      )}
+
+      <div
+        className="calendar-grid-scroll"
+        ref={scroll}
+        tabIndex={0}
+        role="region"
+        aria-label={week ? 'Weekly 24-hour time grid' : 'Daily 24-hour time grid'}
+      >
+        <div
+          className={'time-calendar ' + (week ? 'time-week' : 'time-day')}
+          ref={root}
+          style={{ '--calendar-hour': height(60) + 'px' } as React.CSSProperties}
+        >
+          <div className="time-calendar-head">
+            <div className="time-grid header-grid">
+              <span className="time-zone" title={zone}>
+                {new Intl.DateTimeFormat('en-CA', { timeZone: zone, timeZoneName: 'short' })
+                  .formatToParts(instant(first, 720, zone))
+                  .find(part => part.type === 'timeZoneName')?.value}
+              </span>
+              {days.map(({ date }) => (
+                <div key={date} className="time-date">
+                  {openDay ? (
+                    <button aria-current={date === s.today ? 'date' : undefined} onClick={() => openDay(date)}>
+                      {shortDate(date)}
+                    </button>
+                  ) : (
+                    <strong>{shortDate(date)}</strong>
+                  )}
+                </div>
+              ))}
+            </div>
+            {hasUntimed && (
+              <div className="time-grid untimed-grid">
+                <span className="time-zone">All day / due</span>
+                {days.map(({ date, entries }) => {
+                  const items = entries.filter(untimed);
+                  return (
+                    <div className="untimed-cell" key={date}>
+                      {items.slice(0, 2).map(entry => (
+                        <button
+                          key={entry.type + entry.id}
+                          className={'untimed-entry ' + entryClass(entry)}
+                          style={entryStyle(entry)}
+                          onClick={() => selectEntry(entry)}
+                          aria-label={entry.label + ' · ' + entryTitle(entry, courses.get(entry.courseId || ''))}
+                        >
+                          {entry.label} · {entryTitle(entry, courses.get(entry.courseId || ''))}
+                        </button>
+                      ))}
+                      {items.length > 2 && (
+                        <button
+                          className="text-button"
+                          aria-expanded={untimedDate === date}
+                          onClick={() => setUntimedDate(untimedDate === date ? '' : date)}
+                        >
+                          +{items.length - 2} more
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {hasUntimed &&
+              days
+                .find(day => day.date === untimedDate)
+                ?.entries.filter(untimed)
+                .slice(2)
+                .map(entry => (
+                  <EntryRow
+                    key={entry.type + entry.id}
+                    entry={entry}
+                    code={courses.get(entry.courseId || '')}
+                    open={() => selectEntry(entry)}
+                  />
+                ))}
+          </div>
+          <div className="time-grid time-grid-body">
+            <div className="tick-labels" aria-hidden="true">
+              {tickMinutes.map(minute => (
+                <span key={minute} style={{ top: top(minute) }}>
+                  {clockLabel(minute).replace(':00', '')}
+                </span>
+              ))}
+            </div>
+            {days.map(({ date, entries }, index) => (
+              <div
+                key={date}
+                className={'time-column' + (date === s.today ? ' selected-day' : '')}
+                data-calendar-date={date}
+                aria-label={longDate(date)}
+                style={{ height: height(lastMinute - firstMinute) }}
+                onMouseDown={event => {
+                  if (event.button !== 0 || !editable(date) || (event.target as HTMLElement).closest('button')) return;
+                  const anchor = minuteFromEvent(event);
+                  selectDrag.current = { date, anchor, moved: false };
+                }}
+                onMouseMove={event => {
+                  const sel = selectDrag.current;
+                  if (!sel || sel.date !== date) return;
+                  const current = minuteFromEvent(event);
+                  if (Math.abs(current - sel.anchor) >= 15) {
+                    sel.moved = true;
+                    const start = Math.min(sel.anchor, current);
+                    const end = Math.min(1440, Math.max(sel.anchor, current) + 15);
+                    setDragSelection({ date, start, end });
+                  }
+                }}
+                onMouseUp={event => {
+                  const sel = selectDrag.current;
+                  selectDrag.current = null;
+                  if (!sel || sel.date !== date) return;
+                  if (sel.moved && dragSelection) {
+                    const chosen = dragSelection;
+                    setDragSelection(null);
+                    setFocusedSlot(null);
+                    addStudyBlock({ date: chosen.date, minute: chosen.start, endMinute: chosen.end });
+                  } else {
+                    setDragSelection(null);
+                    if (!editable(date) || (event.target as HTMLElement).closest('button')) return;
+                    const start = minuteFromEvent(event);
+                    setFocusedSlot({ date, start, end: Math.min(1440, start + 60) });
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (selectDrag.current?.date === date) {
+                    selectDrag.current = null;
+                    setDragSelection(null);
+                  }
+                }}
+                onDoubleClick={event => {
+                  if (!editable(date) || (event.target as HTMLElement).closest('button')) return;
+                  const start = minuteFromEvent(event);
+                  setFocusedSlot(null);
+                  addStudyBlock({ date, minute: start, endMinute: Math.min(1440, start + 60) });
+                }}
+                onDragOver={event => {
+                  const next = target(event, date);
+                  if (!next) {
+                    setPreview(null);
+                    return;
+                  }
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  setPreview(previous =>
+                    previous?.date === next.date && previous.start === next.start && previous.end === next.end ? previous : next
+                  );
+                }}
+                onDrop={event => {
+                  const active = drag.current;
+                  const next = target(event, date);
+                  clear();
+                  if (!active || !next) return;
+                  event.preventDefault();
+                  if (active.mode === 'move') {
+                    if (date !== active.entry.date || next.start !== active.entry.block!.start) {
+                      moveStudy(active.entry.id, date, next.start, next.end);
+                    }
+                  } else if (next.end !== active.entry.block!.end) {
+                    if (active.entry.type === 'study') {
+                      resizeStudy(active.entry.id, date, active.entry.block!.start, next.end);
+                    } else {
+                      addEvent({ date, commitmentId: active.entry.id, endMinute: next.end });
+                    }
+                  }
+                }}
+              >
+                {ranges[index]
+                  .map(({ start, end, derived }) => ({
+                    start: Math.max(start, firstMinute),
+                    end: Math.min(end, lastMinute),
+                    derived
+                  }))
+                  .filter(({ start, end }) => start < end)
+                  .map(({ start, end, derived }) => (
+                    <div
+                      className={'availability-band' + (derived ? ' class-gap' : '')}
+                      role="img"
+                      aria-label={
+                        (derived ? 'Study between classes ' : 'Study availability ') + clockLabel(start) + ' to ' + clockLabel(end)
+                      }
+                      key={String(derived) + start + ':' + end}
+                      style={{ top: top(start), height: height(end - start) }}
+                    />
+                  ))}
+                {entries.flatMap(entry => {
+                  if (!entry.block) return [];
+                  const { start, end, lane, lanes } = entry.block;
+                  const canMoveStudy = entry.type === 'study' && !entry.result && editable(date);
+                  const isProvisional = entry.type === 'study' && !!entry.provisional && !entry.result && editable(date);
+                  const isJustConfirmed = entry.type === 'study' && justConfirmedId === entry.id;
+                  const menuOpen = isProvisional && openMenuId === entry.id;
+                  const commitment = entry.block.event && s.commitments.find(item => item.id === entry.id);
+                  const canResizeCommitment =
+                    !!commitment &&
+                    editable(date) &&
+                    localParts(Date.parse(commitment.start), zone).date === date &&
+                    localParts(Date.parse(commitment.end) - 1, zone).date === date;
+                  const canResize = canMoveStudy || canResizeCommitment;
+                  const title = entryTitle(entry, courses.get(entry.courseId || ''));
+                  const details = entry.label + ' · ' + entryTime(entry) + (entry.result ? ' · ' + entry.result : '');
+                  const blockHeight = Math.max(22, height(end - start) - 2);
+                  return (
+                    <div
+                      className={
+                        'time-event ' +
+                        entryClass(entry) +
+                        (entry.result ? ' event-' + entry.result : '') +
+                        (canMoveStudy ? ' is-movable' : '') +
+                        (isJustConfirmed ? ' just-confirmed' : '') +
+                        (menuOpen ? ' is-menu-open' : '')
+                      }
+                      data-motion-id={entry.type + ':' + entry.id + (entry.block.event ? ':' + date : '')}
+                      data-motion-version={[title, start, end, lane, lanes, entry.result, entry.provisional ? 'p' : 'c'].join(':')}
+                      data-provisional={isProvisional ? 'true' : undefined}
+                      key={entry.type + entry.id}
+                      style={{
+                        ...entryStyle(entry),
+                        top: top(start) + 1,
+                        height: blockHeight,
+                        left: 'calc(' + (lane / lanes) * 100 + '% + 2px)',
+                        width: 'calc(' + 100 / lanes + '% - 4px)'
+                      }}
+                    >
+                      <button
+                        className={'time-event-body' + (isProvisional ? ' has-provisional-controls' : '')}
+                        aria-label={title + (isProvisional ? ' · Suggested · ' : ' · ') + details}
+                        title={title + ' · ' + details}
+                        onClick={e => {
+                          e.stopPropagation();
+                          setOpenMenuId(null);
+                          selectEntry(entry);
+                        }}
+                        draggable={canMoveStudy}
+                        onDragStart={canMoveStudy ? event => { setOpenMenuId(null); begin(event, entry, 'move'); } : undefined}
+                        onDragEnd={clear}
+                      >
+                        <strong>{title}</strong>
+                        {!isProvisional && blockHeight >= 36 && (
+                          <small>
+                            {entry.label} · {clockLabel(start)}
+                            {entry.result && ' · ' + entry.result}
+                          </small>
+                        )}
+                        {isProvisional && blockHeight >= 46 && (
+                          <small>{clockLabel(start)}</small>
+                        )}
+                      </button>
+                      {isProvisional && (
+                        <div className="provisional-controls" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="provisional-change"
+                            aria-label={'Change ' + title}
+                            aria-expanded={menuOpen}
+                            aria-haspopup="menu"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setOpenMenuId(menuOpen ? null : entry.id);
+                            }}
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            className="provisional-confirm"
+                            aria-label={'Confirm ' + title}
+                            title="Confirm study session"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setOpenMenuId(null);
+                              confirmStudy(entry.id);
+                            }}
+                          >
+                            ✓
+                          </button>
+                        </div>
+                      )}
+                      {menuOpen && (
+                        <ProvisionalChangeMenu
+                          s={s}
+                          sessionId={entry.id}
+                          date={date}
+                          durationMinutes={end - start}
+                          isGeneral={entry.studyKind === 'general'}
+                          onSelect={selection => {
+                            setOpenMenuId(null);
+                            changeStudy(entry.id, selection);
+                          }}
+                          onDismiss={() => {
+                            setOpenMenuId(null);
+                            dismissStudy(entry.id);
+                          }}
+                          onClose={() => setOpenMenuId(null)}
+                        />
+                      )}
+                      {canResize && end - start >= 30 && (
+                        <button
+                          type="button"
+                          className="resize-event"
+                          aria-label={'Resize ' + entry.title}
+                          title="Drag to resize duration"
+                          draggable
+                          onDragStart={event => { setOpenMenuId(null); begin(event, entry, 'resize'); }}
+                          onDragEnd={clear}
+                          onClick={e => {
+                            e.stopPropagation();
+                            if (canMoveStudy) selectEntry(entry);
+                            else addEvent({ date, commitmentId: entry.id });
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+                {focusedSlot?.date === date && (
+                  <div
+                    className="time-slot-focused"
+                    data-focused-slot={date + ':' + focusedSlot.start}
+                    style={{ top: top(focusedSlot.start), height: height(focusedSlot.end - focusedSlot.start) }}
+                  >
+                    <span>
+                      {clockLabel(focusedSlot.start)}–{clockLabel(focusedSlot.end)}
+                    </span>
+                  </div>
+                )}
+                {dragSelection?.date === date && (
+                  <div
+                    className="time-drop-preview"
+                    style={{ top: top(dragSelection.start), height: height(dragSelection.end - dragSelection.start) }}
+                  >
+                    {clockLabel(dragSelection.start)}–{clockLabel(dragSelection.end)} ({dragSelection.end - dragSelection.start} min)
+                  </div>
+                )}
+                {date === now.date && now.minutes >= firstMinute && now.minutes < lastMinute && (
+                  <div
+                    className="now-line"
+                    role="img"
+                    aria-label={'Current time ' + clockLabel(now.minutes)}
+                    style={{ top: top(now.minutes) }}
+                  />
+                )}
+                {preview?.date === date && (
+                  <div className="time-drop-preview" style={{ top: top(preview.start), height: height(preview.end - preview.start) }}>
+                    {clockLabel(preview.start)}–{clockLabel(preview.end)} ({preview.end - preview.start} min)
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
-  </div>;
+  );
 }

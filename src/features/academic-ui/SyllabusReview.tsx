@@ -47,8 +47,8 @@ const scheduleLabel=(row:DraftActivity)=>hasTimes(row)&&row.schedule?`${row.sche
 const assessmentLabel=(row:DraftAssessment)=>[(row.aggregate?null:row.dueDate??({unannounced:'Date unannounced',ambiguous:'Date needs review',conflicting:'Conflicting dates'}[row.deadlineStatus as 'unannounced'|'ambiguous'|'conflicting']??'Date unknown')),row.deadlineStatus==='tentative'?'Tentative':null,row.weightPercent===null?'Weight unknown':`${row.weightPercent}%`,row.aggregate?'Group':row.informational?'Informational':null].filter(Boolean).join(' · ');
 const selectedText=(field:HTMLTextAreaElement|null)=>field?.value.slice(field.selectionStart,field.selectionEnd).trim()||'';
 
-export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgress,onProgress,batchCodes=[],dirty=()=>{}}:{
- s:StudentContext;preview:SyllabusResult;source:{file:File};save:import('./CommandCentre').Save;onSaved:(courseId:string,navigated:boolean)=>void;refresh?:()=>Promise<void>;savedProgress?:SetupProgress;onProgress?:(progress:SetupProgress)=>void;batchCodes?:string[];dirty?:(v:boolean)=>boolean|void
+export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgress,onProgress,batchCodes=[],dirty=()=>{},draftOnly=false,onDoneDraft}:{
+ s:StudentContext;preview:SyllabusResult;source:{file:File};save:import('./CommandCentre').Save;onSaved:(courseId:string,navigated:boolean)=>void;refresh?:()=>Promise<void>;savedProgress?:SetupProgress;onProgress?:(progress:SetupProgress)=>void;batchCodes?:string[];dirty?:(v:boolean)=>boolean|void;draftOnly?:boolean;onDoneDraft?:()=>void
 }){
  const isPdf=/\.pdf$/i.test(source.file.name);
  const docxPreview=preview.docxPreview;
@@ -260,7 +260,9 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
       {!!deferred.length&&<button type="button" className="text-button" onClick={()=>setDeferred([])}>Return to skipped questions</button>}
       {revision!==s.revision&&<p role="status">Your records changed. Review the current workspace before saving. <button type="button" className="secondary" onClick={()=>setRevision(s.revision)}>Refresh review</button></p>}
       <div className="form-actions">
-        <button type="submit" data-confirm-import disabled={busy||revision!==s.revision||!!requiredTasks.length||issues.some(i=>i.blocking)||!!offeredBounds&&!extension}>{busy?'Saving…':'Confirm syllabus import'}</button>
+        {draftOnly
+          ? <button type="button" onClick={()=>onDoneDraft?.()}>Done editing</button>
+          : <button type="submit" data-confirm-import disabled={busy||revision!==s.revision||!!requiredTasks.length||issues.some(i=>i.blocking)||!!offeredBounds&&!extension}>{busy?'Saving…':'Confirm syllabus import'}</button>}
         <button type="button" className="text-button" onClick={()=>showAdvanced('Course')}>Edit course details</button>
         {sourceUrl&&<a href={sourceUrl} target="_blank" rel="noreferrer">Open full syllabus</a>}
       </div>

@@ -29,7 +29,7 @@ export const defaultStudyWorkload: StudyWorkload = {
 };
 
 export const defaultStudyPlanning: StudyPlanning = {
-  mode: 'flexible', optionalReview: false, preparationDays: { quiz: 3, test: 7, midterm: 14, final: 21 }
+  mode: 'timed', optionalReview: false, preparationDays: { quiz: 3, test: 7, midterm: 14, final: 21 }
 };
 
 export const assessmentKindLabels: Record<AssessmentKind, string> = {
@@ -95,13 +95,13 @@ export const studyOutcomeLabels: Record<StudyOutcome,string> = {
 };
 
 export const studyPurpose: Record<StudyPurpose, { label: string; approach: string; minutes: number }> = {
-  'lecture-review': { label: 'Review the lecture', approach: 'Summarize the main ideas from memory, then check your notes.', minutes: 20 },
-  'active-recall': { label: 'Active recall', approach: 'Answer a few questions without notes, then check your answers.', minutes: 20 },
-  reading: { label: 'Reading and comprehension', approach: 'Pause to explain the main idea in your own words.', minutes: 40 },
-  'problem-solving': { label: 'Practise problems', approach: 'Mix related problem types and check where you went wrong.', minutes: 70 },
-  assignment: { label: 'Work on an assignment', approach: 'Choose the next concrete step and check it against the instructions.', minutes: 65 },
-  research: { label: 'Continue research', approach: 'Collect relevant sources and record what each contributes.', minutes: 80 },
-  writing: { label: 'Writing', approach: 'Draft or revise one part of the assignment.', minutes: 90 },
-  'exam-preparation': { label: 'Exam preparation', approach: 'Try practice questions from memory and revisit the errors.', minutes: 65 },
-  'cumulative-review': { label: 'Cumulative review', approach: 'Recall material from earlier classes and identify what needs another look.', minutes: 30 }
+  'lecture-review': { label: 'Course review', approach: 'Summarize the main ideas from memory, then check your notes.', minutes: 20 },
+  'active-recall': { label: 'Study session', approach: 'Try active recall: answer a few questions without notes, then check your answers.', minutes: 20 },
+  reading: { label: 'Reading', approach: 'Pause after each section to explain the main idea in your own words.', minutes: 40 },
+  'problem-solving': { label: 'Practice problems', approach: 'Mix related problem types and review where you went wrong.', minutes: 70 },
+  assignment: { label: 'Assignment work', approach: 'Pick the next concrete step and check it against the instructions.', minutes: 65 },
+  research: { label: 'Research', approach: 'Collect relevant sources and note what each contributes.', minutes: 80 },
+  writing: { label: 'Writing', approach: 'Draft or revise one section of the assignment.', minutes: 90 },
+  'exam-preparation': { label: 'Exam preparation', approach: 'Try spaced practice questions from memory and revisit mistakes.', minutes: 65 },
+  'cumulative-review': { label: 'Course review', approach: 'Recall material from earlier classes and identify what needs another look.', minutes: 30 }
 };

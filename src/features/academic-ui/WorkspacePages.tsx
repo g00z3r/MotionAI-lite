@@ -6,7 +6,8 @@ import { defaultStudyWorkload } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import { calendarEntries, type CalendarEntry, type CalendarType } from './calendarLayout';
 import { EntryRow } from './Planner';
-import { longDate, monthDay, shortDate } from './workspaceDates';
+import { clockLabel, dateInput, longDate, monthDay, shortDate, timestamp } from './workspaceDates';
+import { resolveClock } from '../../../shared/clock';
 import { GradeButton, type Workflow } from './CommandCentre';
 import { Profile, SemesterDetails, type EditorProps } from './Editors';
 import { WorkloadSummary } from './Workload';
@@ -397,5 +398,50 @@ export function Settings({ editor, createSemester }: {
         </details>
       </div>
     </details>
+
+    <DebugClockDisclosure editor={editor}/>
   </section>;
+}
+
+function DebugClockDisclosure({ editor }: { editor: EditorProps }) {
+  const { s, save } = editor;
+  const resolved = resolveClock(s.profile.timezone, s.clock);
+  const [simInput, setSimInput] = useState(() => dateInput(resolved.nowIso, s.profile.timezone));
+
+  return (
+    <details className="settings-disclosure">
+      <summary>
+        Developer &amp; debug clock
+        <small>{resolved.mode === 'simulated' ? `Simulated · ${shortDate(resolved.date)} ${clockLabel(resolved.minutes)}` : 'Live local clock'}</small>
+      </summary>
+      <div className="disclosure-body">
+        <p className="quiet">
+          By default Motion uses your real local date and time ({s.profile.timezone}). Use the simulated clock to test future deadlines, day rollover, or semester planning without changing your system clock.
+        </p>
+        <form className="edit-form" onSubmit={event => {
+          event.preventDefault();
+          const iso = timestamp(simInput, s.profile.timezone);
+          void save(() => services.setSimulatedClock({ now: iso }), 'Simulated clock set.').catch(() => {});
+        }}>
+          <label>
+            Simulated date and time
+            <input type="datetime-local" required value={simInput} onChange={e => setSimInput(e.target.value)} />
+          </label>
+          <div className="form-actions">
+            <button type="submit">Set simulated clock</button>
+            <button type="button" className="secondary" onClick={() => {
+              const nextIso = new Date(resolved.nowMs + 86_400_000).toISOString();
+              setSimInput(dateInput(nextIso, s.profile.timezone));
+              void save(() => services.setSimulatedClock({ now: nextIso }), 'Advanced simulated clock by 1 day.').catch(() => {});
+            }}>+1 day</button>
+            {resolved.mode === 'simulated' && (
+              <button type="button" className="text-button" onClick={() => {
+                void save(() => services.setSimulatedClock({ now: null }), 'Returned to live clock.').catch(() => {});
+              }}>Reset to live clock</button>
+            )}
+          </div>
+        </form>
+      </div>
+    </details>
+  );
 }

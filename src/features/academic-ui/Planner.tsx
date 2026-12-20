@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
-import { localParts } from '../../../shared/calendarTime';
 import type { EventCategory, StudentContext } from '../../../shared/types';
 import { calendarEntries, calendarTypes, type CalendarEntry, type CalendarType } from './calendarLayout';
 import { HourlyCalendar } from './HourlyCalendar';
+import { ProvisionalChangeMenu, type ChangeSelection } from './ProvisionalChangeMenu';
 import { clockLabel, dayDate, longDate, monthDay, shortDate } from './workspaceDates';
 import { provisionalStudy } from '../../../shared/studyWorkload';
 
 export type EventStart = { date?: string; minute?: number; category?: EventCategory; repeat?: boolean; commitmentId?: string; endMinute?: number };
+export type StudyBlockStart = { date?: string; minute?: number; endMinute?: number };
 export type CalendarDay = { date: string; entries: CalendarEntry[] };
 type View = 'Day' | 'Week' | 'Month' | 'Agenda';
 const views: View[] = ['Day', 'Week', 'Month', 'Agenda'];
@@ -31,30 +32,130 @@ export function entryStyle(entry: CalendarEntry): CSSProperties {
 }
 
 export function entryClass(entry: CalendarEntry) {
-  return 'entry-' + entry.type + (entry.studyKind ? ' study-' + entry.studyKind : '');
+  return (
+    'entry-' +
+    entry.type +
+    (entry.studyKind ? ' study-' + entry.studyKind : '') +
+    (entry.provisional ? ' is-provisional' : '') +
+    (entry.confirmed ? ' is-confirmed' : '')
+  );
 }
 
-export function EntryRow({ entry, code, open }: { entry: CalendarEntry; code?: string; open: () => void }) {
-  return <button className={'agenda-entry ' + entryClass(entry)} style={entryStyle(entry)} onClick={open}>
-    <span className="agenda-time">{entryTime(entry)}</span>
-    <span className="agenda-description">
-      <strong>{entryTitle(entry, code)}</strong>
-      <small>{entry.label}{entry.result && ' · ' + (entry.result === 'completed' ? 'Reported' : 'Missed')}</small>
-    </span>
-    <span aria-hidden="true">›</span>
-  </button>;
+export function EntryRow({
+  entry,
+  code,
+  open,
+  s,
+  confirmStudy,
+  changeStudy,
+  dismissStudy,
+  justConfirmedId
+}: {
+  entry: CalendarEntry;
+  code?: string;
+  open: () => void;
+  s?: StudentContext;
+  confirmStudy?: (id: string) => void;
+  changeStudy?: (id: string, selection: ChangeSelection) => void;
+  dismissStudy?: (id: string) => void;
+  justConfirmedId?: string | null;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const editable = !!s && entry.date >= s.today && entry.date >= s.semester.start && entry.date <= s.semester.end;
+  const isProvisional = entry.type === 'study' && !!entry.provisional && !entry.result && editable && !!confirmStudy && !!changeStudy && !!dismissStudy;
+  const isJustConfirmed = entry.type === 'study' && justConfirmedId === entry.id;
+  const title = entryTitle(entry, code);
+  const durationMinutes = entry.block ? entry.block.end - entry.block.start : entry.duration ?? 60;
+
+  if (!isProvisional) {
+    return (
+      <button className={'agenda-entry ' + entryClass(entry) + (isJustConfirmed ? ' just-confirmed' : '')} style={entryStyle(entry)} onClick={open}>
+        <span className="agenda-time">{entryTime(entry)}</span>
+        <span className="agenda-description">
+          <strong>{title}</strong>
+          <small>{entry.label}{entry.result && ' · ' + (entry.result === 'completed' ? 'Reported' : 'Missed')}</small>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className={'agenda-entry agenda-provisional ' + entryClass(entry) + (menuOpen ? ' is-menu-open' : '')} style={entryStyle(entry)} data-provisional="true">
+      <button type="button" className="agenda-provisional-main" onClick={open}>
+        <span className="agenda-time">{entryTime(entry)}</span>
+        <span className="agenda-description">
+          <strong>{title}</strong>
+          <small>Suggested</small>
+        </span>
+      </button>
+      <div className="agenda-provisional-actions">
+        <button
+          type="button"
+          className="provisional-change"
+          aria-label={'Change ' + title}
+          aria-expanded={menuOpen}
+          aria-haspopup="menu"
+          onClick={e => {
+            e.stopPropagation();
+            setMenuOpen(!menuOpen);
+          }}
+        >
+          Change
+        </button>
+        <button
+          type="button"
+          className="provisional-confirm"
+          aria-label={'Confirm ' + title}
+          title="Confirm study session"
+          onClick={e => {
+            e.stopPropagation();
+            setMenuOpen(false);
+            confirmStudy(entry.id);
+          }}
+        >
+          ✓
+        </button>
+      </div>
+      {menuOpen && s && (
+        <ProvisionalChangeMenu
+          s={s}
+          sessionId={entry.id}
+          date={entry.date}
+          durationMinutes={durationMinutes}
+          isGeneral={entry.studyKind === 'general'}
+          onSelect={selection => {
+            setMenuOpen(false);
+            changeStudy(entry.id, selection);
+          }}
+          onDismiss={() => {
+            setMenuOpen(false);
+            dismissStudy(entry.id);
+          }}
+          onClose={() => setMenuOpen(false)}
+        />
+      )}
+    </div>
+  );
 }
 
 export function Planner({
-  s, date, setDate, addEvent, selectEntry, moveStudy, sessionControls,
+  s, date, setDate, addEvent, addStudyBlock, selectEntry, moveStudy, resizeStudy,
+  confirmStudy, changeStudy, dismissStudy, justConfirmedId, sessionControls,
   explorePlanning, inviteDismissed, dismissInvite, startOnboarding
 }: {
   s: StudentContext;
   date: string;
   setDate: (date: string) => void;
   addEvent: (start: EventStart) => void;
+  addStudyBlock: (start: StudyBlockStart) => void;
   selectEntry: (entry: CalendarEntry) => void;
-  moveStudy: (id: string, date: string, minute: number) => void;
+  moveStudy: (id: string, date: string, startMinute: number, endMinute: number) => void;
+  resizeStudy: (id: string, date: string, startMinute: number, endMinute: number) => void;
+  confirmStudy: (id: string) => void;
+  changeStudy: (id: string, selection: ChangeSelection) => void;
+  dismissStudy: (id: string) => void;
+  justConfirmedId?: string | null;
   sessionControls?: ReactNode;
   explorePlanning?: () => void;
   inviteDismissed?: boolean;
@@ -64,7 +165,7 @@ export function Planner({
   const [view, setView] = useState<View>(() => matchMedia('(max-width: 680px)').matches ? 'Agenda' : 'Week');
   const [types, setTypes] = useState(() => new Set(defaultTypes));
   const [availability, setAvailability] = useState(false);
-  const [timeline, setTimeline] = useState<'focus' | 'full'>('focus');
+  const [scrollTrigger, setScrollTrigger] = useState(0);
   const plannerRoot = useRef<HTMLElement>(null);
 
   // Close open calendar popovers on Escape or outside click and restore focus cleanly.
@@ -118,7 +219,7 @@ export function Planner({
   }
   const activeRange = view === 'Day' ? longDate(date) : view === 'Month'
     ? monthLabel.format(dayDate(date)) : monthDay(first) + ' – ' + monthDay(calendarDay(first, count - 1));
-  const livePlanningDate = s.today === localParts(Date.now(), s.profile.timezone).date;
+  const outsideSemester = s.today < s.semester.start || s.today > s.semester.end;
   const canAdd = date >= s.today && date >= s.semester.start && date <= s.semester.end;
   const provisional = days.some(day => provisionalStudy(s.profile, day.date) && day.entries.some(e => e.type === 'study' && !e.result && e.date >= s.today));
   const pendingProposal = s.proposals.at(-1)?.status === 'pending';
@@ -132,6 +233,10 @@ export function Planner({
         <details className="planner-menu">
           <summary className="primary-summary">Add to calendar <span aria-hidden="true">▾</span></summary>
           <div className="planner-popover">
+            <button className="text-button" onClick={event => {
+              event.currentTarget.closest('details')!.open = false;
+              addStudyBlock({ date });
+            }}>Add study block</button>
             {([
               ['New event', { date }],
               ['Add work shift', { date, category: 'work' }],
@@ -169,8 +274,14 @@ export function Planner({
     <div className="planner-toolbar">
       <div className="planner-navigation">
         <button className="secondary calendar-arrow" title={'Previous ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} aria-label={'Previous ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(-1)}>←</button>
-        <button className="secondary" onClick={() => setDate(s.today)}
-          title={livePlanningDate ? undefined : longDate(s.today)}>{livePlanningDate ? 'Today' : 'Planning date'}</button>
+        <button className="secondary" onClick={() => { setDate(s.today); setScrollTrigger(n => n + 1); }}
+          title={longDate(s.today)}>Today</button>
+        {outsideSemester && (
+          <button className="text-button" onClick={() => setDate(s.today > s.semester.end ? s.semester.end : s.semester.start)}
+            title={`Jump to ${s.semester.label} dates`}>
+            {s.semester.label}
+          </button>
+        )}
         <button className="secondary calendar-arrow" title={'Next ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} aria-label={'Next ' + (view === 'Agenda' ? 'week' : view.toLowerCase())} onClick={() => step(1)}>→</button>
         <input type="date" aria-label="Jump to date" value={date} onChange={event => event.currentTarget.value && /^\d{4}-\d\d-\d\d$/.test(event.currentTarget.value) && setDate(event.currentTarget.value)}/>
       </div>
@@ -190,16 +301,15 @@ export function Planner({
             </label>)}
             <hr/>
             <label><input type="checkbox" checked={availability} onChange={event => setAvailability(event.target.checked)}/>Study hours overlay</label>
-            {(view === 'Day' || view === 'Week') && (
-              <label><input type="checkbox" checked={timeline === 'full'} onChange={event => setTimeline(event.target.checked ? 'full' : 'focus')}/>Show full 24 hours</label>
-            )}
           </div>
         </details>
       </div>
     </div>
 
-    {view === 'Day' || view === 'Week' ? <HourlyCalendar s={s} days={days} availability={availability} timeline={timeline} visibility={[...types].sort().join(',')}
-      addEvent={addEvent} selectEntry={selectEntry} moveStudy={moveStudy} openDay={view === 'Week' ? openDay : undefined}/>
+    {view === 'Day' || view === 'Week' ? <HourlyCalendar s={s} days={days} availability={availability} visibility={[...types].sort().join(',')}
+      addEvent={addEvent} addStudyBlock={addStudyBlock} selectEntry={selectEntry} moveStudy={moveStudy} resizeStudy={resizeStudy}
+      confirmStudy={confirmStudy} changeStudy={changeStudy} dismissStudy={dismissStudy} justConfirmedId={justConfirmedId}
+      openDay={view === 'Week' ? openDay : undefined} scrollTrigger={scrollTrigger}/>
       : view === 'Month' ? <div className="month-scroll" tabIndex={0} role="region" aria-label="Month grid">
         <div className="month-grid">
           {weekdays.map(day => <div className="month-weekday" key={day}>{day}</div>)}
@@ -214,9 +324,13 @@ export function Planner({
         {days.every(day => !day.entries.length) && <p className="empty-line">Nothing to show for these dates.</p>}
         {days.filter(day => day.entries.length).map(day => <section key={day.date}>
           <h2>{shortDate(day.date)}</h2>
-          {day.entries.map(entry => <EntryRow key={entry.type + entry.id} entry={entry} code={code(entry)} open={() => selectEntry(entry)}/>)}
+          {day.entries.map(entry => <EntryRow key={entry.type + entry.id} entry={entry} code={code(entry)} open={() => selectEntry(entry)}
+            s={s} confirmStudy={confirmStudy} changeStudy={changeStudy} dismissStudy={dismissStudy} justConfirmedId={justConfirmedId}/>)}
         </section>)}
-        {canAdd && <button className="text-button" onClick={() => addEvent({ date })}>Add an event</button>}
+        {canAdd && <div className="form-actions">
+          <button className="secondary" onClick={() => addStudyBlock({ date })}>+ Study block</button>
+          <button className="text-button" onClick={() => addEvent({ date })}>Add an event</button>
+        </div>}
       </div>}
   </section>;
 }

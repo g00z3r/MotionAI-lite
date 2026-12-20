@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { services, setActiveSemester } from '../../api';
-import { WorkflowContent, workflowTitles, type Save, type Workflow } from './CommandCentre';
+import { WorkflowContent, workflowTitles, type Save, type UndoAction, type Workflow } from './CommandCentre';
 import { CourseWorkspace, type CourseSelection } from './CourseWorkspace';
 import { SetupUpload, type EditorProps } from './Editors';
 import { EventDetails } from './EventDetails';
 import { OnboardingFlow } from './OnboardingFlow';
 import { TimetableImport } from './TimetableImport';
-import { Planner, type EventStart } from './Planner';
+import { Planner, type EventStart, type StudyBlockStart } from './Planner';
+import type { ChangeSelection } from './ProvisionalChangeMenu';
 import { StudySessionControls, useStudySession } from './StudySession';
 import { syncLegacySystemTheme } from './theme';
 import { WorkspaceDialog } from './WorkspaceDialog';
 import { Progress, Settings, Today } from './WorkspacePages';
 import type { CalendarEntry } from './calendarLayout';
-import { clockValue } from './workspaceDates';
+import { clockLabel, clockValue, longDate, timestamp } from './workspaceDates';
+import { initialCalendarDate, resolveClock } from '../../../shared/clock';
 
 const pages = ['Today', 'Calendar', 'Courses', 'Progress', 'Settings'] as const;
 type Page = typeof pages[number] | 'Import' | 'Timetable import' | 'Onboarding';
@@ -22,13 +24,14 @@ type Dialog =
   | { kind: 'event'; entry: CalendarEntry }
   | { kind: 'workflow'; workflow: Workflow }
   | { kind: 'new-semester' };
-type Message = { text: string; tone: 'busy' | 'error' | 'success' };
+type Message = { text: string; tone: 'busy' | 'error' | 'success'; undo?: UndoAction };
 const defaultCourse: CourseSelection = { id: '', section: 'Assessments' };
 
 export default function App() {
   const client = useQueryClient();
   const [page, setPage] = useState<Page>('Today');
   const [calendarDate, setCalendarDate] = useState('');
+  const [justConfirmedId, setJustConfirmedId] = useState<string | null>(null);
   const [course, setCourse] = useState(defaultCourse);
   const [dialog, setDialog] = useState<Dialog>();
   const [message, setMessage] = useState<Message>();
@@ -99,9 +102,22 @@ export default function App() {
     main.current?.querySelector('h1')?.focus({ preventScroll: true });
   }, [page]);
 
+  // Automatic day rollover when running on live clock
+  useEffect(() => {
+    if (!s || s.clock?.mode === 'simulated') return;
+    const checkRollover = () => {
+      const liveDate = resolveClock(s.profile.timezone, s.clock).date;
+      if (liveDate !== s.today) {
+        void client.invalidateQueries({ queryKey: ['context'] });
+      }
+    };
+    const timer = window.setInterval(checkRollover, 30_000);
+    return () => clearInterval(timer);
+  }, [s?.today, s?.profile.timezone, s?.clock?.mode, client]);
+
   useEffect(() => {
     if (message?.tone !== 'success') return;
-    const timeout = window.setTimeout(() => setMessage(undefined), 4600);
+    const timeout = window.setTimeout(() => setMessage(undefined), message.undo ? 8000 : 4600);
     return () => clearTimeout(timeout);
   }, [message]);
 
@@ -117,7 +133,7 @@ export default function App() {
     return true;
   }
 
-  const save: Save = async (work, success = 'Saved.') => {
+  const save: Save = async (work, success = 'Saved.', undo) => {
     if (writePending.current) throw new Error('A save is already in progress.');
     writePending.current = true;
     setBusy(true);
@@ -128,7 +144,7 @@ export default function App() {
       if (client.getQueryState(['context'])?.status === 'error') {
         setMessage({ tone: 'error', text: 'Saved. Refresh the workspace to see the update.' });
       } else {
-        setMessage({ tone: 'success', text: typeof success === 'function' ? success() : success });
+        setMessage({ tone: 'success', text: typeof success === 'function' ? success() : success, undo });
       }
       return result;
     } catch (failure) {
@@ -164,6 +180,147 @@ export default function App() {
     navigate(() => { setCourse(selection); setPage('Courses'); setDialog(undefined); });
   }
   function addEvent(start: EventStart) { openWorkflow({ view: start.category === 'timeOff' ? 'time-off' : 'commitments', start }); }
+  function addStudyBlock(studyStart: StudyBlockStart) { openWorkflow({ view: 'study-block', studyStart }); }
+  function moveStudyDirect(id: string, targetDate: string, startMinute: number, endMinute: number) {
+    if (!s) return;
+    const existing = s.sessions.find(item => item.id === id && item.mode === 'timed' && item.status === 'planned');
+    if (!existing || existing.mode !== 'timed') {
+      openWorkflow({ view: 'move', id, destination: targetDate + 'T' + clockValue(startMinute) });
+      return;
+    }
+    const prev = { ...existing };
+    const startIso = timestamp(targetDate + 'T' + clockValue(startMinute), s.profile.timezone);
+    const endIso = timestamp(targetDate + 'T' + (endMinute >= 1440 ? '23:59' : clockValue(endMinute)), s.profile.timezone);
+    void save(
+      () => services.updateStudyBlock({ sessionId: id, date: targetDate, start: startIso, end: endIso }),
+      `Moved ${existing.title} to ${longDate(targetDate)} · ${clockLabel(startMinute)}.`,
+      {
+        run: async () => {
+          await services.updateStudyBlock({
+            sessionId: prev.id,
+            date: prev.date,
+            start: prev.start,
+            end: prev.end,
+            reserved: !!prev.reserved
+          });
+        }
+      }
+    ).catch(() => {});
+  }
+  function resizeStudyDirect(id: string, targetDate: string, startMinute: number, endMinute: number) {
+    if (!s) return;
+    const existing = s.sessions.find(item => item.id === id && item.mode === 'timed' && item.status === 'planned');
+    if (!existing || existing.mode !== 'timed') return;
+    const prev = { ...existing };
+    const startIso = timestamp(targetDate + 'T' + clockValue(startMinute), s.profile.timezone);
+    const endIso = timestamp(targetDate + 'T' + (endMinute >= 1440 ? '23:59' : clockValue(endMinute)), s.profile.timezone);
+    void save(
+      () => services.updateStudyBlock({ sessionId: id, date: targetDate, start: startIso, end: endIso }),
+      `Resized ${existing.title} to ${endMinute - startMinute} min.`,
+      {
+        run: async () => {
+          await services.updateStudyBlock({
+            sessionId: prev.id,
+            date: prev.date,
+            start: prev.start,
+            end: prev.end,
+            reserved: !!prev.reserved
+          });
+        }
+      }
+    ).catch(() => {});
+  }
+  function confirmStudyDirect(id: string) {
+    if (!s) return;
+    const existing = s.sessions.find(item => item.id === id && item.status === 'planned');
+    if (!existing) return;
+    setJustConfirmedId(id);
+    window.setTimeout(() => setJustConfirmedId(curr => (curr === id ? null : curr)), 900);
+    void save(
+      () => services.updateStudyBlock({ sessionId: id, reserved: true }),
+      `Confirmed ${existing.title}.`,
+      {
+        run: async () => {
+          await services.updateStudyBlock({ sessionId: id, reserved: false });
+        }
+      }
+    ).catch(() => setJustConfirmedId(null));
+  }
+  function changeStudyDirect(id: string, selection: ChangeSelection) {
+    if (!s) return;
+    const existing = s.sessions.find(item => item.id === id && item.status === 'planned');
+    if (!existing) return;
+    const prev = { ...existing };
+    if (selection.kind === 'general') {
+      void save(
+        () => services.updateStudyBlock({ sessionId: id, blockKind: 'general', reserved: false }),
+        'Switched to general study time.',
+        {
+          run: async () => {
+            await services.updateStudyBlock({
+              sessionId: prev.id,
+              blockKind: prev.blockKind ?? (prev.courseId ? 'dedicated' : 'general'),
+              ...(prev.courseId ? { courseId: prev.courseId } : {}),
+              assessmentId: prev.assessmentId ?? null,
+              title: prev.title,
+              reserved: !!prev.reserved
+            });
+          }
+        }
+      ).catch(() => {});
+      return;
+    }
+    const { rec } = selection;
+    void save(
+      () => services.updateStudyBlock({
+        sessionId: id,
+        blockKind: 'dedicated',
+        courseId: rec.courseId,
+        assessmentId: rec.assessmentId ?? null,
+        title: rec.title,
+        reserved: false
+      }),
+      `Changed suggestion to ${rec.courseCode} · ${rec.title}.`,
+      {
+        run: async () => {
+          await services.updateStudyBlock({
+            sessionId: prev.id,
+            blockKind: prev.blockKind ?? (prev.courseId ? 'dedicated' : 'general'),
+            ...(prev.courseId ? { courseId: prev.courseId } : {}),
+            assessmentId: prev.assessmentId ?? null,
+            title: prev.title,
+            reserved: !!prev.reserved
+          });
+        }
+      }
+    ).catch(() => {});
+  }
+  function dismissStudyDirect(id: string) {
+    if (!s) return;
+    const existing = s.sessions.find(item => item.id === id && item.status === 'planned');
+    if (!existing) return;
+    const prev = { ...existing };
+    void save(
+      () => services.deleteStudyBlock({ sessionId: id }),
+      `Dismissed ${existing.title}.`,
+      prev.mode === 'timed'
+        ? {
+            run: async () => {
+              await services.createStudyBlock({
+                date: prev.date,
+                start: prev.start,
+                end: prev.end,
+                blockKind: prev.blockKind ?? (prev.courseId ? 'dedicated' : 'general'),
+                ...(prev.courseId ? { courseId: prev.courseId } : {}),
+                ...(prev.assessmentId ? { assessmentId: prev.assessmentId } : {}),
+                title: prev.title,
+                reserved: !!prev.reserved
+              });
+            }
+          }
+        : undefined
+    ).catch(() => {});
+  }
   function selectEntry(entry: CalendarEntry) {
     navigate(() => { setMessage(undefined); setDialog({ kind: 'event', entry }); });
   }
@@ -189,8 +346,9 @@ export default function App() {
     s, save, dirty: setDirty, isDirty: dirty, openImport: () => go('Import'),
     refresh: async () => { await context.refetch({ throwOnError: true }); }
   };
-  const date = calendarDate || s?.today || '';
+  const date = calendarDate || (s ? initialCalendarDate(s.today, s.semester) : '');
   const actions: [string, () => void][] = [
+    ['Add a study block', () => addStudyBlock({ date })],
     ['Upload syllabi', () => go(s && !s.courses.length ? 'Onboarding' : 'Import')],
     ['Add a course manually', () => openCourse({ ...defaultCourse, adding: true })],
     ['Add an event', () => addEvent({ date })],
@@ -206,9 +364,14 @@ export default function App() {
   ];
 
   const status = message && <div className={'workspace-message message-' + message.tone} role={message.tone === 'error' ? 'alert' : 'status'}>
-    {message.tone === 'busy' && <span className="spinner" aria-hidden="true"/>}{message.text}
+    {message.tone === 'busy' && <span className="spinner" aria-hidden="true"/>}<span>{message.text}</span>
+    {message.undo && <button className="text-button undo-button" disabled={busy} onClick={() => {
+      const undo = message.undo!;
+      void save(undo.run, 'Change undone.').catch(() => {});
+    }}>{message.undo.label || 'Undo'}</button>}
     {message.tone === 'error' && <button className="text-button" onClick={() => setMessage(undefined)}>Dismiss</button>}
   </div>;
+  const simulatedClock = s?.clock?.mode === 'simulated' ? resolveClock(s.profile.timezone, s.clock) : undefined;
 
   const currentProposal = s?.proposals.at(-1);
   const pendingProposal = currentProposal?.status === 'pending';
@@ -310,6 +473,19 @@ export default function App() {
     </header>
 
     <main id="workspace-main" ref={main} tabIndex={-1}>
+      {simulatedClock && (
+        <div className="simulation-banner" role="status" aria-label="Simulated clock active">
+          <span>
+            <strong>Simulated clock:</strong> {longDate(simulatedClock.date)} · {clockLabel(simulatedClock.minutes)} ({simulatedClock.timezone})
+          </span>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={() => {
+              void save(() => services.setSimulatedClock({ now: null }), 'Returned to live clock.').then(() => setCalendarDate('')).catch(() => {});
+            }}>Reset to live</button>
+            <button type="button" className="text-button" onClick={() => go('Settings')}>Clock settings</button>
+          </div>
+        </div>
+      )}
       {!dialog && status && <div className="workspace-toast">{status}</div>}
       {context.isError && <div className="notice" role="alert">
         {context.error.message}
@@ -364,8 +540,14 @@ export default function App() {
             date={date}
             setDate={setCalendarDate}
             addEvent={addEvent}
+            addStudyBlock={addStudyBlock}
             selectEntry={selectEntry}
-            moveStudy={(id, day, minute) => openWorkflow({ view: 'move', id, destination: day + 'T' + clockValue(minute) })}
+            moveStudy={moveStudyDirect}
+            resizeStudy={resizeStudyDirect}
+            confirmStudy={confirmStudyDirect}
+            changeStudy={changeStudyDirect}
+            dismissStudy={dismissStudyDirect}
+            justConfirmedId={justConfirmedId}
             sessionControls={(s.courses.length > 0 || timer.current)
               ? <StudySessionControls session={timer} busy={busy} open={() => openWorkflow({ view: 'check-in' })}/>
               : undefined}

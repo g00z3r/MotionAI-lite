@@ -33,14 +33,14 @@ const planningModeOptions: readonly {
   description: string;
 }[] = [
   {
-    mode: 'flexible',
-    title: 'Daily suggestions',
-    description: 'Suggests what to focus on each day without locking exact times. Reserve a time whenever you want.'
+    mode: 'timed',
+    title: 'Provisional calendar suggestions',
+    description: 'Places suggested study sessions into open calendar slots. Confirm, change, or dismiss them anytime.'
   },
   {
-    mode: 'timed',
-    title: 'Scheduled time blocks',
-    description: 'Places study blocks into open slots around your classes and commitments.'
+    mode: 'flexible',
+    title: 'Daily suggestion list',
+    description: 'Suggests what to focus on each day without placing times on the calendar.'
   },
   {
     mode: 'on-request',

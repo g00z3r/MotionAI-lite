@@ -1,3 +1,9 @@
+import type {
+  ClassConflictChoice,
+  OnboardingStage,
+  UnifiedOnboardingPreferences
+} from '../../../shared/semesterDraft';
+import type { TimetableExtraction, TimetableMeeting } from '../../../shared/timetable';
 import type { SyllabusDraft, SyllabusResult } from '../../../shared/types';
 
 export type SetupStep = 'Resolve' | 'Course' | 'Schedule' | 'Assessments' | 'Contacts' | 'Notes';
@@ -66,3 +72,50 @@ export const loadImportQueue = (semester: string) =>
   withDraft<SavedImportItem[] | undefined>('readonly',store=>store.get(`batch:${semester}`));
 export const saveImportQueue = (semester: string, items: SavedImportItem[]) =>
   items.length ? withDraft('readwrite',store=>store.put(items,`batch:${semester}`)) : withDraft('readwrite',store=>store.delete(`batch:${semester}`));
+
+export interface SavedTimetableFile {
+  id: string;
+  file: File;
+  status: 'reading' | 'ready' | 'error';
+  error?: string;
+  extraction?: TimetableExtraction;
+}
+
+export interface SavedUnifiedSyllabusItem {
+  id: string;
+  file: File;
+  status: 'reading' | 'ready' | 'error';
+  error?: string;
+  preview?: SyllabusResult;
+  draft?: SyllabusDraft;
+  acceptedBounds?: SetupProgress['acceptedBounds'];
+  progress?: SetupProgress;
+  importerVersion?: string;
+  userEdited?: boolean;
+}
+
+export interface SavedUnifiedOnboardingDraft {
+  version: 1;
+  semesterId: string;
+  stage: OnboardingStage;
+  semesterConfirmed?: boolean;
+  useSemesterYear: boolean;
+  timetableFiles: SavedTimetableFile[];
+  timetableMeetings: TimetableMeeting[];
+  timetableSourceByMeetingId: Record<string, string>;
+  useSemesterDatesForTimetable: boolean;
+  syllabusFiles: SavedUnifiedSyllabusItem[];
+  conflictResolutions: Record<string, ClassConflictChoice>;
+  preferences?: UnifiedOnboardingPreferences;
+}
+
+export const loadUnifiedDraft = (semester: string) =>
+  withDraft<SavedUnifiedOnboardingDraft | undefined>('readonly', store => store.get(`unified:${semester}`));
+
+export const saveUnifiedDraft = (semester: string, draft: SavedUnifiedOnboardingDraft | undefined) =>
+  draft
+    ? withDraft('readwrite', store => store.put(draft, `unified:${semester}`))
+    : withDraft('readwrite', store => store.delete(`unified:${semester}`));
+
+export const discardUnifiedDraft = (semester: string) =>
+  withDraft('readwrite', store => store.delete(`unified:${semester}`));

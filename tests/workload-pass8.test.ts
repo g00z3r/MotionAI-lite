@@ -331,6 +331,7 @@ test('conflicting or stale reservations never double-penalize capacity, and part
 
 test('forecast avoids false check-fit or provisional warnings and ignores sub-minimum slot fragments',()=>{
   const s=workspace();
+  s.profile.studyPlanning={...defaultStudyPlanning,mode:'flexible'};
   // Timed exam due Friday with open Mon-Thu in flexible mode should fit without due-day reservation warning.
   const exam=item('midterm',120,4,0);
   exam.start=date(4)+'T10:00:00-04:00'; exam.end=date(4)+'T11:00:00-04:00';

@@ -10,7 +10,7 @@ import { schemas } from './core/validation';
 import { ServiceError } from './core/errors';
 import { isPristineDemo } from './core/seed';
 import type { ServiceName } from '../shared/services';
-import { apiVersion, apiVersionHeader } from '../shared/runtime';
+import { apiVersion, apiVersionHeader, importerVersion, importerVersionHeader } from '../shared/runtime';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -59,6 +59,7 @@ async function start() {
   const store = await openStore();
   app.use('/api', (req, res, next) => {
     res.set(apiVersionHeader, apiVersion);
+    res.set(importerVersionHeader, importerVersion);
     const clientVersion = req.get(apiVersionHeader);
     if (clientVersion && clientVersion !== apiVersion) {
       res.status(409).json({error:{code:'API_VERSION_MISMATCH',message:'Reload MotionAI to use the current API.'}});
@@ -80,7 +81,17 @@ async function start() {
     } catch (error) { next(error); }
   });
   if (process.env.NODE_ENV !== 'production') {
-    app.post('/api/dev/advance-day', async (_req, res, next) => { try { res.json({ data: await store.mutate(s => { const d = new Date(`${s.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); s.today = d.toISOString().slice(0, 10); return s.today; }) }); } catch (e) { next(e); } });
+    app.post('/api/dev/advance-day', async (_req, res, next) => {
+      try {
+        const current = store.read();
+        const baseMs = current.clock?.mode === 'simulated' && current.clock.simulatedNow
+          ? Date.parse(current.clock.simulatedNow)
+          : Date.now();
+        const nextIso = new Date(baseMs + 86_400_000).toISOString();
+        const updated = await store.setSimulatedClock(nextIso);
+        res.json({ data: updated.today });
+      } catch (e) { next(e); }
+    });
     app.post('/api/dev/reset', (_req, res, next) => {
       const state = store.read();
       if (!isPristineDemo(state)) {

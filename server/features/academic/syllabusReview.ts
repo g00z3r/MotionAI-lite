@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { ApplicationServices } from '../../../shared/services';
 import type { AcademicActivity, Assessment, ConfirmSyllabusInput, StudentContext } from '../../../shared/types';
 import { academicTitleKey as key, isDatedAssessment, reviewedSemesterBounds, reviewIssues } from '../../../shared/syllabusReview';
+import { resolveCourseIdentity } from '../../../shared/courseIdentity';
 import { localParts } from '../../../shared/calendarTime';
 import { academicDeadlines, deliveryLabel, seriesAt } from '../../../shared/academicCalendar';
 import type { Store } from '../../core/store';
@@ -18,14 +19,20 @@ import { defaultCourseStudyMinutes, nextCourseColor } from '../../../shared/stud
 const protectedBlocks=(state:StudentContext)=>[...protectedMeetings(state),
  ...academicDeadlines(state).flatMap(a=>a.start&&a.end?[{id:a.id,start:a.start,end:a.end}]:[])];
 
-function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,size:number){
+export function saveReviewIntoState(
+ state:StudentContext,
+ input:ConfirmSyllabusInput,
+ blob:string,
+ size:number,
+ options?:{skipRevisionCheck?:boolean;skipPreview?:boolean;matchByCode?:boolean}
+){
  const receipt=state.syllabusImports?.find(r=>r.key===input.importKey);
  if(receipt){
   if(input.courseId&&input.courseId!==receipt.courseId)throw new ServiceError('CONFLICT','This document was already imported into a different course.');
   return {...receipt,assessments:0,activities:0,reused:true};
  }
  if(input.semesterId!==state.semester.id)throw new ServiceError('SEMESTER_CHANGED','This review belongs to another semester.');
- if(input.sourceRevision!==state.revision)throw new ServiceError('STALE_REVIEW','The planner changed since extraction. Refresh the review and inspect differences before confirming.');
+ if(!options?.skipRevisionCheck&&input.sourceRevision!==state.revision)throw new ServiceError('STALE_REVIEW','The planner changed since extraction. Refresh the review and inspect differences before confirming.');
  const draft=input.draft;
  const protectedBefore=protectedBlocks(state);
  if(input.extendSemester){
@@ -40,15 +47,25 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  const issue=reviewIssues(draft,state).find(issue=>issue.blocking);
  if(issue)throw new ServiceError('INVALID_INPUT',issue.message);
  let course=input.courseId?requireRecord(state.courses.find(c=>c.id===input.courseId),'Course'):undefined;
+ if(!course&&options?.matchByCode){
+  const matches=state.courses.filter(c=>resolveCourseIdentity({code:c.code,name:c.name,crossListedCodes:c.details?.crossListedCodes},{code:draft.courseCode,name:draft.courseName,crossListedCodes:draft.details?.crossListedCodes}).matched);
+  if(matches.length===1)course=matches[0];
+ }
  const savedPeople=course?.details?.people;
  if(!course){
   if(state.courses.some(c=>key(c.code)===key(draft.courseCode!)))throw new ServiceError('CONFLICT','A course with this code already exists. Select it to review updates.');
   course={id:randomUUID(),name:draft.courseName,code:draft.courseCode,color:nextCourseColor(state.courses.map(c=>c.color)),difficulty:3,confidence:3,targetGrade:85,currentGrade:0,details:draft.details};
   state.courses.push(course);state.goals.push({id:randomUUID(),courseId:course.id,targetGrade:85,weeklyMinutes:defaultCourseStudyMinutes});
- }else if(draft.details){
-  const fields=Object.fromEntries(Object.entries(draft.details).filter(([,value])=>value!==null&&value!==undefined&&(!Array.isArray(value)||value.length>0)));
-  delete fields.people;
-  course.details={...course.details,...fields};
+ }else{
+  // Enrich a timetable-created placeholder course name (where name === code) with the syllabus course name.
+  if(key(course.name)===key(course.code)&&key(draft.courseName)!==key(course.code)){
+   course.name=draft.courseName;
+  }
+  if(draft.details){
+   const fields=Object.fromEntries(Object.entries(draft.details).filter(([,value])=>value!==null&&value!==undefined&&(!Array.isArray(value)||value.length>0)));
+   delete fields.people;
+   course.details={...course.details,...fields};
+  }
  }
  const reviewedPeople=draft.details?.people||[];
  const personKey=(name:string)=>key(name.replace(/^(?:dr|prof)\.?\s+/i,''));
@@ -134,9 +151,11 @@ function saveReview(state:StudentContext,input:ConfirmSyllabusInput,blob:string,
  validateClassConflicts(state);
  const document={id:randomUUID(),courseId:course.id,title:input.filename.replace(/\.(?:pdf|docx|txt)$/i,''),filename:input.filename,size,uploadedAt:new Date().toISOString(),blob,knowledge:draft.knowledge?.filter(f=>f.include!==false)};state.documents.push(document);
  (state.syllabusImports||=[]).push({key:input.importKey,courseId:course.id,documentId:document.id});
- previewAfterEdit(state,'Reviewed syllabus saved: fit study around confirmed classes',
-  state.profile.studyPlanning?.mode === 'flexible' ? {} :
-    {repairDates:changedBlockDates(state,protectedBefore,protectedBlocks(state))});
+ if(!options?.skipPreview){
+  previewAfterEdit(state,'Reviewed syllabus saved: fit study around confirmed classes',
+   state.profile.studyPlanning?.mode === 'flexible' ? {} :
+     {repairDates:changedBlockDates(state,protectedBefore,protectedBlocks(state))});
+ }
  return {courseId:course.id,documentId:document.id,assessments:assessmentCount,activities:activityCount,reused:false};
 }
 export function syllabusServices(store:Store):Pick<ApplicationServices,'confirmSyllabus'>{return {
@@ -147,7 +166,7 @@ export function syllabusServices(store:Store):Pick<ApplicationServices,'confirmS
   const existing=store.read().syllabusImports?.find(r=>r.key===input.importKey);
   if(existing){if(input.courseId&&existing.courseId!==input.courseId)throw new ServiceError('CONFLICT','This document was already imported into a different course.');return {courseId:existing.courseId,documentId:existing.documentId,assessments:0,activities:0,reused:true};}
   const blob=randomUUID();await mkdir(store.uploadDirectory,{recursive:true});await writeFile(resolve(store.uploadDirectory,blob),bytes);
-  try{const result=await store.mutate(state=>saveReview(state,input,blob,bytes.length));if(result.reused)await unlink(resolve(store.uploadDirectory,blob)).catch(()=>{});return result;}
+  try{const result=await store.mutate(state=>saveReviewIntoState(state,input,blob,bytes.length));if(result.reused)await unlink(resolve(store.uploadDirectory,blob)).catch(()=>{});return result;}
   catch(error){await unlink(resolve(store.uploadDirectory,blob)).catch(()=>{});throw error;}
  }
 };}

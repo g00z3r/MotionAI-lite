@@ -5,6 +5,7 @@ import { interpretSyllabus } from './syllabusInterpreter';
 import type { SyllabusDraft } from '../../../shared/types';
 import { ServiceError } from '../../core/errors';
 import { reviewIssues, isDatedAssessment } from '../../../shared/syllabusReview';
+import { importerVersion } from '../../../shared/runtime';
 import { nextCourseColor } from '../../../shared/studyWorkload';
 import { columnsFromHeader, rowEvidence } from './pdfLayout';
 
@@ -24,7 +25,7 @@ export async function importSyllabus(input:SyllabusImport,state:StudentContext):
    if(individual)draft.warnings.push(`${exception.title}: select the affected recurring activity and edit one occurrence; this source will not cancel every class.`);
    return !individual;
  });
- return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,sourceRows,importKey:syllabusKey(bytes),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
+ return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,sourceRows,importKey:syllabusKey(bytes),importerVersion,sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
 }
 export const syllabusKey=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 

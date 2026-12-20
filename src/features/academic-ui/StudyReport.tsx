@@ -29,7 +29,10 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
       const outcome = outcomes[session.id] || (!checkIn ? 'progress' : '');
       if (!outcome) return [];
       const skipped = outcome === 'skipped';
+      const generalAssessment = String(form.get('assessment:' + session.id) || '');
+      const linked = generalAssessment ? deadlines.find(a => a.id === generalAssessment) : undefined;
       return [{ sessionId: session.id, status: skipped ? 'missed' : 'completed', outcome,
+        ...(linked ? { courseId: linked.courseId, assessmentId: linked.id } : {}),
         ...(form.get('pages:'+session.id) && {pagesRead:Number(form.get('pages:'+session.id))}),
         ...(form.get('remaining:'+session.id) && {remainingMinutes:Number(form.get('remaining:'+session.id))}),
         actualMinutes: skipped ? 0 : Number(form.get(session.id)) }];
@@ -71,7 +74,17 @@ export function StudyReport({ s, checkIn, save, done, initialSession }: {
       const work=deadlines.find(a=>a.id===session.assessmentId);
       const reading=!!work && workloadCategory(work)==='reading';
       return <fieldset key={session.id}>
-        <legend>{courseCode(session.courseId)} · {session.title}</legend>
+        <legend>{[courseCode(session.courseId), session.title].filter(Boolean).join(' · ')}</legend>
+        {'blockKind' in session && session.blockKind === 'general' && deadlines.some(a => a.gradePercent === null) && (
+          <label>What did you work on? (optional)
+            <select name={'assessment:' + session.id} defaultValue="">
+              <option value="">General study</option>
+              {deadlines.filter(a => a.gradePercent === null).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map(a => (
+                <option key={a.id} value={a.id}>{courseCode(a.courseId)} · {a.title} ({monthDay(a.dueDate)})</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>Result<select value={result} onChange={event =>
           setOutcomes({ ...outcomes, [session.id]: event.target.value as StudyOutcome | '' })}>
           {checkIn && <option value="">Leave unreported</option>}

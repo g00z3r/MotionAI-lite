@@ -14,12 +14,20 @@ export function recordStudy(state: StudentContext, input: StudyReport): StudyLog
   const session = requireRecord(state.sessions.find(s => s.id === input.sessionId), 'Session');
   if (session.date > state.today) throw new ServiceError('FUTURE_SESSION', 'Cannot log a future session.');
   if (session.status !== 'planned') throw new ServiceError('ALREADY_LOGGED', 'This session already has a result.');
+  if (session.blockKind === 'general' && input.assessmentId) {
+    const linked = requireRecord(academicDeadlines(state).find(a => a.id === input.assessmentId), 'Assessment');
+    session.courseId = linked.courseId;
+    session.assessmentId = linked.id;
+  } else if (session.blockKind === 'general' && input.courseId) {
+    requireRecord(state.courses.find(c => c.id === input.courseId), 'Course');
+    session.courseId = input.courseId;
+  }
   const item = academicDeadlines(state).find(a=>a.id===session.assessmentId && a.courseId===session.courseId);
   const evidence = item && workloadBasis(state,item);
   if ((input.pagesRead!==undefined && evidence?.category!=='reading') || (input.remainingMinutes!==undefined && !item))
     throw new ServiceError('INVALID_INPUT','This progress measure does not apply to this work.');
   session.status = input.status;
-  if (input.confidence !== undefined) requireRecord(state.courses.find(c => c.id === session.courseId), 'Course').confidence = input.confidence;
+  if (input.confidence !== undefined && session.courseId) requireRecord(state.courses.find(c => c.id === session.courseId), 'Course').confidence = input.confidence;
   const log: StudyLog = { ...input, ...(evidence && {workloadEvidence:evidence}), id: randomUUID(), date: state.today };
   state.logs.push(log);
   return log;

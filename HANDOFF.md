@@ -5,9 +5,9 @@
 ## Current status
 
 - **Status** `IDLE`
-- **Last completed pass** Pass 12 — Semester timetable import, layered on the existing Pass 11 work on `main` at `55bf702`. See the [Pass 12 report](docs/PASS_12_TIMETABLE_IMPORT.md), [contracts](CONTRACTS.md), and [roadmap](ROADMAP.md).
-- **Last verified baseline** Production build, 84 tests, isolated adaptation smoke, scheduling evaluator, eight-document syllabus regression, and isolated Edge syllabus and timetable walkthroughs. Timetable file and clipboard workflows matched the same 15 meetings across six courses. The Missouri State holdout matched 10/10 meetings.
-- **Known limits** Low-resolution and skewed timetable sources can lose or misread meetings. Real-device photo selection and physical photographs remain unverified. The UBC syllabus example still needs manual identity and capped-points grading entry. The private timetable screenshot and annotations stay outside Git.
+- **Last completed pass** Pass 14.1 (Provisional scheduling by default, inline single-click confirmation with Undo, contextual `Change` contender menu, movable/resizable/dismissible provisional blocks with `userPlaced` stability, timed slot-packing alignment with zero crunch-week starvation, and dashed-vs-solid visual distinction across Original, Light, and Dark themes). See the [Pass 14.1 report](docs/PASS_14_1_PROVISIONAL_SCHEDULING.md), [contracts](CONTRACTS.md), and [roadmap](ROADMAP.md).
+- **Last verified baseline** Production build (`tsc --noEmit && vite build`), 102 tests (including `tests/provisional-pass14-1.test.ts`), isolated adaptation smoke (4/4), headless Edge browser verifications (`tests/browser-provisional-pass14-1.ts` and `tests/browser-calendar-pass14.ts` at desktop `1440×900` and mobile `390×844`, 0 console/page errors, 0 horizontal overflow), scheduling evaluator, and workload evaluator (`0` unscheduled minutes on full 5-course semester and midterm crunch).
+- **Known limits** Two-date `Release | Due` assignment table columns (e.g., `MATH 2LA3.pdf` Assignments 1–6) still leave individual due dates unset (`null`) for review; physical mobile touchscreen drag-resize and real-device photo pickers remain unverified (mobile tap-to-edit works via `EventDetails`). Capped-points, rubric-only, and conditional-pass grading rules remain honestly non-executable (`informational`).
 - **Next action** Await the next authorized pass. Inspect Git state and read [AGENTS.md](AGENTS.md), [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md), and [CONTRACTS.md](CONTRACTS.md) before modifying the repository.
 
 ---

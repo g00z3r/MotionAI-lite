@@ -4,6 +4,7 @@ import { academicDeadlines, academicOccurrences, activityLabels, calendarDay, ca
 import { defaultCourseStudyMinutes, nextCourseColor } from '../../../shared/studyWorkload';
 import type { ApplicationServices } from '../../../shared/services';
 import { timetableCodeKey, timetableMeetingKey, type TimetableMeeting, type TimetablePlan, type TimetableSelection } from '../../../shared/timetable';
+import { resolveCourseIdentity } from '../../../shared/courseIdentity';
 import type { AcademicActivity, ActivitySchedule, Course, StudentContext } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { ServiceError } from '../../core/errors';
@@ -14,7 +15,7 @@ import { changedBlockDates, previewAfterEdit } from './services';
 const id=z.string().min(1).max(200),date=z.iso.date(), time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const timetableFileSchema=z.object({filename:z.string().min(1).max(240).regex(/\.(?:png|jpe?g|webp|pdf|ics)$/i),
   base64:z.string().min(4).max(10_666_668).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
-const meetingSchema=z.object({id,code:z.string().trim().max(30),name:z.string().trim().max(100).optional(),courseId:id.optional(),kind:z.enum(classKinds),
+export const meetingSchema=z.object({id,code:z.string().trim().max(30),name:z.string().trim().max(100).optional(),courseId:id.optional(),kind:z.enum(classKinds),
   section:z.string().trim().max(80).optional(),location:z.string().trim().max(300).optional(),delivery:z.string().trim().max(100).optional(),
   day:z.number().int().min(1).max(7).optional(),start:time.optional(),end:time.optional(),
   recurrence:z.object({start:date,end:date.optional(),interval:z.number().int().min(1).max(16),excluded:z.array(date).max(300).optional()}).strict(),
@@ -41,7 +42,7 @@ function selectedSchedule(row:TimetableMeeting,s:StudentContext):ActivitySchedul
   return {startDate:start,endDate:end,weekdays:[row.day],startTime:row.start,endTime:row.end,intervalWeeks:interval};
 }
 
-function planImport(s:StudentContext,input:TimetableSelection) {
+export function planImport(s:StudentContext,input:TimetableSelection) {
   const plan: TimetablePlan={actions:[],courses:[],missing:[],conflicts:[],savedBreaks:(s.academicExceptions||[]).map(({title,startDate,endDate})=>({title,startDate,endDate}))};
   const represented=new Set<string>(),addedIds=new Set<string>(),updatedIds=new Set<string>(), batches=new Map<string,string>();
   const existing=structuredClone(s.academicActivities||[]);
@@ -59,7 +60,7 @@ function planImport(s:StudentContext,input:TimetableSelection) {
     if (row.issues.length && !row.reviewed) { action('review','Review the source details first.'); continue; }
     const code=timetableCodeKey(row.code);
     if (!code && !row.courseId) { action('review','Choose or enter a course.'); continue; }
-    const matching=row.courseId?s.courses.filter(c=>c.id===row.courseId):s.courses.filter(c=>timetableCodeKey(c.code)===code);
+    const matching=row.courseId?s.courses.filter(c=>c.id===row.courseId):s.courses.filter(c=>resolveCourseIdentity({code:c.code,name:c.name,crossListedCodes:c.details?.crossListedCodes},{code:row.code,name:row.name}).matched);
     if (matching.length>1 || row.courseId && !matching.length) { action('review','Choose which saved course this belongs to.'); continue; }
     let course=matching[0] as Course|undefined;
     const asynchronous=/\basynchronous\b/i.test(row.delivery||'') && !row.start && !row.end;

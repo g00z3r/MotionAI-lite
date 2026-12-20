@@ -18,7 +18,7 @@ const asBase64=(file:File)=>new Promise<string>((resolve,reject)=>{
   reader.readAsDataURL(file);
 });
 
-function TimetableImage({file,box}:{file:File;box?:NonNullable<TimetableMeeting['evidence']>['box']}) {
+export function TimetableImage({file,box}:{file:File;box?:NonNullable<TimetableMeeting['evidence']>['box']}) {
   const [url,setUrl]=useState('');
   useEffect(()=>{
     const local=URL.createObjectURL(file);setUrl(local);

@@ -13,8 +13,10 @@ import { syllabusServices } from '../features/academic/syllabusReview';
 import { studyPreferencesSchema } from './validation';
 import { structureServices } from '../features/academic/structures';
 import { timetableServices } from '../features/academic/timetableImport';
+import { semesterOnboardingServices } from '../features/academic/semesterOnboarding';
+import { studyBlockServices } from '../features/academic/studyBlocks';
 export function createServices(store: Store): ApplicationServices {
-  return { inspectDocument: input=>inspectDocument(store,input), ...editingServices(store), ...workloadServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store), ...timetableServices(store),
+  return { inspectDocument: input=>inspectDocument(store,input), setSimulatedClock: ({ now }) => store.setSimulatedClock(now), ...editingServices(store), ...workloadServices(store), ...academicServices(store), ...accountabilityServices(store), ...activityServices(store), ...syllabusServices(store), ...structureServices(store), ...timetableServices(store), ...semesterOnboardingServices(store), ...studyBlockServices(store),
     addCommitment: input => store.mutate(state => {
       const commitment = addCommitmentToDraft(state, input);
       previewAfterEdit(state, 'Commitment added: reconcile study time around fixed commitments',{repairDates:changedBlockDates(state,[],[commitment])});

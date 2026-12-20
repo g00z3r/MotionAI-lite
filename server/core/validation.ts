@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ServiceName } from '../../shared/services';
-import { timetableFileSchema,timetableSelectionSchema } from '../features/academic/timetableImport';
-import { activitySchema, confirmSyllabusSchema, editActivitySchema, detailsSchema, syllabusFileSchema, groupInput, completionInput, exceptionInput } from '../features/academic/academicSchema';
+import { meetingSchema, timetableFileSchema,timetableSelectionSchema } from '../features/academic/timetableImport';
+import { activitySchema, confirmSyllabusSchema, editActivitySchema, detailsSchema, syllabusDraftSchema, syllabusFileSchema, groupInput, completionInput, exceptionInput } from '../features/academic/academicSchema';
 const date = z.iso.date();
 const id = z.string().min(1).max(200);
 const confidence = z.number().int().min(1).max(5);
@@ -12,7 +12,9 @@ const range = z.object({ start: date, end: date }).refine(v => v.start <= v.end,
 export const studyReportSchema = z.object({
   sessionId: id, actualMinutes: minutes, status: z.enum(['completed','missed']), confidence: confidence.optional(),
   pagesRead:z.number().int().min(1).max(10000).optional(), remainingMinutes:minutes.min(1).optional(),
-  outcome:z.enum(['finished','progress','struggling','skipped']).optional()
+  outcome:z.enum(['finished','progress','struggling','skipped']).optional(),
+  courseId: id.optional(),
+  assessmentId: id.optional()
 }).strict().refine(v=>(v.pagesRead===undefined || (v.actualMinutes>0 && v.status==='completed')) &&
   (v.remainingMinutes===undefined || v.outcome==='progress'||v.outcome==='struggling'),'Report progress or difficulty with remaining effort.')
   .refine(v => v.status !== 'missed' || v.actualMinutes === 0, 'Missed sessions must have zero minutes.')
@@ -48,7 +50,24 @@ export const saveWorkloadSchema=z.object({remainingMinutes:minutes.min(1).nullab
       pacing:z.enum(['early','even','late']).optional(),useHistory:z.boolean().optional()}).strict()
       .refine(w=>(!w.source && !w.minutesPerPage)||w.activity==='reading','Select reading for source and pace.')
   }).strict();
+export const commitSemesterOnboardingSchema = z.object({
+  semesterId: id,
+  sourceRevision: z.number().int().nonnegative(),
+  extendSemester: z.object({ start: date, end: date }).strict().optional(),
+  syllabi: z.array(z.object({
+    importKey: id,
+    courseId: id.optional(),
+    ...syllabusFileSchema,
+    draft: syllabusDraftSchema
+  }).strict()).max(24),
+  timetable: z.object({
+    useSemesterDates: z.boolean(),
+    meetings: z.array(meetingSchema).max(300).refine(rows => new Set(rows.map(r => r.id)).size === rows.length, 'Rows must have unique IDs.')
+  }).strict().optional(),
+  preferences: studyPreferencesSchema.optional()
+}).strict();
 export const schemas: Record<ServiceName, z.ZodType> = {
+  commitSemesterOnboarding: commitSemesterOnboardingSchema,
   extractTimetable:timetableFileSchema,previewTimetable:timetableSelectionSchema,confirmTimetable:timetableSelectionSchema,
   inspectDocument:z.object({id,search:z.string().trim().max(200).optional(),offset:z.number().int().min(0).max(120000).optional()}).strict(),
   confirmSyllabus:confirmSyllabusSchema,
@@ -95,5 +114,32 @@ export const schemas: Record<ServiceName, z.ZodType> = {
   discardScheduleProposal: z.object({proposalId:id}).strict(),
   refreshScheduleProposal: z.object({proposalId:id}).strict(),
   applyScheduleChanges: z.object({ proposalId: id, approved: z.boolean() }),
-  getDailyBriefing: z.object({ date })
+  getDailyBriefing: z.object({ date }),
+  setSimulatedClock: z.object({ now: z.iso.datetime({ offset: true }).nullable() }).strict(),
+  createStudyBlock: z.object({
+    date,
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    blockKind: z.enum(['general', 'dedicated']).optional(),
+    courseId: id.optional(),
+    assessmentId: id.optional(),
+    title: z.string().trim().min(1).max(150).optional(),
+    reserved: z.boolean().optional(),
+    recurrence: z.object({ until: date, intervalWeeks: z.number().int().min(1).max(8).optional() }).strict().optional()
+  }).strict().refine(v => Date.parse(v.end) > Date.parse(v.start), 'End must follow start.'),
+  updateStudyBlock: z.object({
+    sessionId: id,
+    date: date.optional(),
+    start: z.iso.datetime({ offset: true }).optional(),
+    end: z.iso.datetime({ offset: true }).optional(),
+    durationMinutes: z.number().int().min(15).max(360).optional(),
+    mode: z.enum(['timed', 'flexible']).optional(),
+    blockKind: z.enum(['general', 'dedicated']).optional(),
+    courseId: z.string().max(200).optional(),
+    assessmentId: id.nullable().optional(),
+    title: z.string().trim().min(1).max(150).optional(),
+    reserved: z.boolean().optional()
+  }).strict(),
+  deleteStudyBlock: z.object({ sessionId: id, scope: z.enum(['one', 'series']).optional() }).strict(),
+  getBlockRecommendations: z.object({ date, durationMinutes: z.number().int().min(15).max(720), excludeSessionId: id.optional() }).strict()
 };

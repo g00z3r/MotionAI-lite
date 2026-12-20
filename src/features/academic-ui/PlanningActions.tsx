@@ -6,7 +6,7 @@ import { calendarDay, eventLabels } from '../../../shared/academicCalendar';
 import { defaultStudyPlanning, defaultStudyWorkload } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
-import type { EventStart } from './Planner';
+import type { EventStart, StudyBlockStart } from './Planner';
 import { localTime, ProposalReview } from './ProposalReview';
 import { clockValue, dateInput, monthDay, timestamp } from './workspaceDates';
 
@@ -168,16 +168,173 @@ export function MoveStudyForm({ s, save, busy, review, close, id, destination }:
     ? dateInput(new Date(firstFit.start).toISOString(),zone) : '';
   return <form onSubmit={event => {
     event.preventDefault();
-    const input = String(new FormData(event.currentTarget).get('destination'));
-    void save(() => services.previewScheduleChanges({...moveInput(s,session,input), applyIfSimple: session.mode === 'flexible'}))
+    const form = new FormData(event.currentTarget);
+    const input = String(form.get('destination'));
+    const minutes = Number(form.get('duration')) || session.durationMinutes;
+    if (session.mode === 'timed') {
+      const prev = { ...session };
+      const startIso = timestamp(input, zone);
+      const endIso = new Date(Date.parse(startIso) + minutes * 60_000).toISOString();
+      const targetDate = input.slice(0, 10);
+      void save(
+        () => services.updateStudyBlock({ sessionId: session.id, date: targetDate, start: startIso, end: endIso }),
+        'Study block updated.',
+        {
+          run: async () => {
+            await services.updateStudyBlock({ sessionId: prev.id, date: prev.date, start: prev.start, end: prev.end });
+          }
+        }
+      ).then(close).catch(() => {});
+      return;
+    }
+    void save(() => services.previewScheduleChanges({...moveInput(s,session,input), applyIfSimple: true}))
       .then(result => result.status === 'applied' ? close() : review()).catch(() => {});
   }}>
-    <div className="form-context"><strong>{s.courses.find(course => course.id === session.courseId)?.code} · {session.title}</strong>
+    <div className="form-context"><strong>{[s.courses.find(course => course.id === session.courseId)?.code, session.title].filter(Boolean).join(' · ')}</strong>
       <p>{session.mode === 'timed' ? localTime(session.start, s.profile.timezone) : monthDay(session.date) + ' · Flexible'} · {session.durationMinutes} min</p></div>
-    <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
-      defaultValue={destination || start}/></label>
-    <button disabled={busy}>{busy ? 'Checking calendar…' : session.mode === 'flexible' ? 'Reserve time' : 'Review move'}</button>
+    <div className="form-grid">
+      <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
+        defaultValue={destination || start}/></label>
+      {session.mode === 'timed' && (
+        <label>Duration (minutes)<input name="duration" type="number" min={15} max={360} step={5} defaultValue={session.durationMinutes} required/></label>
+      )}
+    </div>
+    <button disabled={busy}>{busy ? 'Saving…' : session.mode === 'flexible' ? 'Reserve time' : 'Save changes'}</button>
   </form>;
+}
+
+export function StudyBlockForm({ s, save, busy, close, start }: {
+  s: StudentContext; save: Save; busy: boolean; close: () => void; start?: StudyBlockStart;
+}) {
+  const zone = s.profile.timezone;
+  const min = s.today > s.semester.start ? s.today : s.semester.start;
+  const initialDate = start?.date && start.date >= min && start.date <= s.semester.end ? start.date : min;
+  const startMin = start?.minute ?? 14 * 60;
+  const endMin = start?.endMinute ?? Math.min(1440, startMin + 60);
+  const [blockKind, setBlockKind] = useState<'general' | 'dedicated'>('general');
+  const [courseId, setCourseId] = useState(s.courses[0]?.id || '');
+  const [assessmentId, setAssessmentId] = useState('');
+  const [date, setDate] = useState(initialDate);
+  const [fromTime, setFromTime] = useState(clockValue(startMin));
+  const [toTime, setToTime] = useState(endMin >= 1440 ? '23:45' : clockValue(endMin));
+  const [title, setTitle] = useState('');
+  const [recurring, setRecurring] = useState(false);
+  const [until, setUntil] = useState(s.semester.end);
+  const [intervalWeeks, setIntervalWeeks] = useState(1);
+
+  const courseAssessments = s.assessments
+    .filter(a => a.courseId === courseId && a.gradePercent === null && a.dueDate >= date)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      const startIso = timestamp(date + 'T' + fromTime, zone);
+      const endIso = timestamp(date + 'T' + toTime, zone);
+      if (Date.parse(endIso) <= Date.parse(startIso)) {
+        throw new Error('Choose an end time after the start time.');
+      }
+      await save(
+        () => services.createStudyBlock({
+          date,
+          start: startIso,
+          end: endIso,
+          blockKind,
+          ...(blockKind === 'dedicated' && courseId ? { courseId } : {}),
+          ...(blockKind === 'dedicated' && assessmentId ? { assessmentId } : {}),
+          ...(title.trim() ? { title: title.trim() } : {}),
+          ...(recurring ? { recurrence: { until, intervalWeeks } } : {})
+        }),
+        recurring ? 'Recurring study blocks added.' : 'Study block added.'
+      );
+      close();
+    } catch {}
+  }
+
+  if (min > s.semester.end) return <p>This semester has ended.</p>;
+
+  return (
+    <form className="workflow" onSubmit={submit}>
+      <fieldset>
+        <legend>Block type</legend>
+        <div className="mode-choices">
+          <label className="mode-choice">
+            <input type="radio" name="block-kind" value="general" checked={blockKind === 'general'} onChange={() => setBlockKind('general')} />
+            <strong>General study time</strong>
+            <small>Reserve time without locking a course. Motion recommends tasks that fit inside.</small>
+          </label>
+          <label className="mode-choice">
+            <input type="radio" name="block-kind" value="dedicated" checked={blockKind === 'dedicated'} onChange={() => setBlockKind('dedicated')} disabled={!s.courses.length} />
+            <strong>Dedicated study block</strong>
+            <small>Assign this time directly to a specific course, assignment, or exam.</small>
+          </label>
+        </div>
+      </fieldset>
+
+      {blockKind === 'dedicated' && s.courses.length > 0 && (
+        <div className="form-grid">
+          <label>
+            Course
+            <select value={courseId} onChange={e => { setCourseId(e.target.value); setAssessmentId(''); }} required>
+              {s.courses.map(c => (
+                <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Assessment (optional)
+            <select value={assessmentId} onChange={e => setAssessmentId(e.target.value)}>
+              <option value="">General course study</option>
+              {courseAssessments.map(a => (
+                <option key={a.id} value={a.id}>{a.title} ({monthDay(a.dueDate)})</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      <div className="form-grid">
+        <label>
+          Date
+          <input type="date" required min={min} max={s.semester.end} value={date} onChange={e => setDate(e.target.value)} />
+        </label>
+        <label>
+          Starts
+          <input type="time" required value={fromTime} onChange={e => setFromTime(e.target.value)} />
+        </label>
+        <label>
+          Ends
+          <input type="time" required value={toTime} onChange={e => setToTime(e.target.value)} />
+        </label>
+      </div>
+
+      <label>
+        Label (optional)
+        <input maxLength={150} value={title} onChange={e => setTitle(e.target.value)} placeholder={blockKind === 'general' ? 'Study time' : 'e.g. Calculus study'} />
+      </label>
+
+      <label>
+        <input type="checkbox" checked={recurring} onChange={e => setRecurring(e.target.checked)} /> Repeat weekly
+      </label>
+      {recurring && (
+        <div className="form-grid">
+          <label>
+            Every N weeks
+            <input type="number" min={1} max={8} value={intervalWeeks} onChange={e => setIntervalWeeks(Number(e.target.value) || 1)} />
+          </label>
+          <label>
+            Repeat through
+            <input type="date" min={date} max={s.semester.end} value={until} onChange={e => setUntil(e.target.value)} required />
+          </label>
+        </div>
+      )}
+
+      <div className="form-actions">
+        <button disabled={busy}>{busy ? 'Saving…' : recurring ? 'Add recurring study blocks' : 'Add study block'}</button>
+        <button type="button" className="secondary" onClick={close}>Cancel</button>
+      </div>
+    </form>
+  );
 }
 
 const starterWindows = (preset: 'afternoons' | 'evenings' | 'mornings'): Availability[] => {
@@ -192,7 +349,7 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
   const [simulation, setSimulation] = useState<ScheduleChangeProposal>();
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState('');
-  const [chosenMode, setChosenMode] = useState<StudyPlanning['mode']>(s.profile.studyPlanning?.mode ?? 'flexible');
+  const [chosenMode, setChosenMode] = useState<StudyPlanning['mode']>(s.profile.studyPlanning?.mode ?? 'timed');
   const [quickHours, setQuickHours] = useState<'none' | 'afternoons' | 'evenings' | 'mornings'>(
     s.availability.length ? 'none' : 'evenings'
   );

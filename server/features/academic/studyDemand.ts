@@ -111,8 +111,11 @@ export function studyDemand(state: StudentContext, start: string, end: string, f
       const capacityFloor = Object.entries(byDate).reduce((n,[date,minutes])=>n+(date>=start && date<=finish?minutes:0),0);
       const target = Math.min(size,Math.max(capacityFloor,all ? Math.ceil(size * throughWeek / all) : size));
       if (!thisWeek && finish < assessment.dueDate && all) continue;
-      const requested = target > placed && target - placed < minimum && finish < assessment.dueDate
+      let requested = target > placed && target - placed < minimum && finish < assessment.dueDate
         ? Math.min(size, placed + minimum) : target;
+      if (finish < assessment.dueDate && size - requested > 0 && size - requested < minimum) {
+        requested = size - minimum > placed ? size - minimum : size;
+      }
       item.requested = Math.max(item.requested, requested);
       const remaining = Math.max(0, requested - placed);
       const requiredThisWeek = finish === assessment.dueDate ? remaining : Math.min(remaining, Math.max(0, capacityFloor - placed));
