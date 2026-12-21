@@ -172,6 +172,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     else if (!result.ran) {
       console.log('Plan only (nothing downloaded). Add --run to collect; candidates also need --include-candidates.\n');
       for (const item of (result as { planned: ReturnType<typeof plan> }).planned) console.log(`${item.willRun ? 'RUN ' : 'skip'}  [${item.status}] ${item.id}  ${item.url}`);
-    } else console.log(JSON.stringify((result as { counts: unknown }).counts), `— report in data/training-lab/collect-runs/`);
+    } else console.log(JSON.stringify((result as { counts: unknown }).counts), `— report in ${labPath('collect-runs')}`);
   }).catch(error => { console.error(json ? JSON.stringify({ ok: false, error: { message: error.message } }) : error.message); process.exit(1); });
 }

@@ -4,10 +4,11 @@ import { createRequire } from 'node:module';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { listDocIds } from './corpus';
+import { getDedupeReport } from './dedupe';
 import { defaultPolicy, documentExamples, goldDocument, loadDocument, type Example, type GoldDocument, type LabelPolicy } from './examples';
 import { migrate } from './migrations';
 import { LAB_SCHEMA_VERSION, tasks, type SplitName, type TaskName } from './schemas';
-import { assignSplits, readSplits } from './splits';
+import { assignSplits, checkSplits, readSplits } from './splits';
 import { LabError, codeCommit, exists, labPath, listDirs, now, readJson, readJsonl, safeId, stableHash, withLock, writeFileAtomic, writeJson } from './storage';
 
 const require = createRequire(import.meta.url);
@@ -29,21 +30,27 @@ export type DatasetExample = Example<unknown> & { split: SplitName };
 
 const datasetDir = (version: string) => labPath('datasets', safeId(version));
 
-export async function buildDataset(policy: LabelPolicy = defaultPolicy) {
+export async function buildDataset(policy: LabelPolicy = defaultPolicy, options: { dedupeClones?: boolean } = {}) {
   await assignSplits();
   const splits = await readSplits();
-  const examples: Record<TaskName, DatasetExample[]> = { 'date-role': [], 'section-kind': [] };
+  const excluded = new Set((await checkSplits()).excluded);
+  const dedupe = options.dedupeClones === false ? undefined : await getDedupeReport();
+  const redundant = new Set(dedupe?.redundantDocIds ?? []);
+  const examples = Object.fromEntries(tasks.map(task => [task, [] as DatasetExample[]])) as Record<TaskName, DatasetExample[]>;
   const documents: (GoldDocument & { split: SplitName })[] = [];
   const skipped: { docId: string; reason: string }[] = [];
   for (const docId of await listDocIds()) {
+    if (excluded.has(docId)) { skipped.push({ docId, reason: 'related documents cross frozen splits' }); continue; }
+    if (redundant.has(docId)) { skipped.push({ docId, reason: `redundant near-duplicate of ${dedupe!.canonicalOf[docId]}` }); continue; }
     const group = splits.docGroup[docId];
     if (!group) { skipped.push({ docId, reason: 'no split (not interpreted or no text)' }); continue; }
     const split = splits.groups[group].split;
     const doc = await loadDocument(docId);
     if (!doc.annotation || !doc.layout) { skipped.push({ docId, reason: 'not interpreted' }); continue; }
-    const { dateRole, sectionKind } = documentExamples(doc, policy);
+    const { dateRole, sectionKind, semantic } = documentExamples(doc, policy);
     examples['date-role'].push(...dateRole.map(e => ({ ...e, split })));
     examples['section-kind'].push(...sectionKind.map(e => ({ ...e, split })));
+    for (const e of semantic) examples[e.task as TaskName].push({ ...e, split });
     const gold = goldDocument(doc, policy);
     if (gold) documents.push({ ...gold, split });
   }
@@ -57,7 +64,7 @@ export async function buildDataset(policy: LabelPolicy = defaultPolicy) {
     return [split, byLabel];
   }))])) as DatasetManifest['counts'];
   const actorMix: Record<string, number> = {}, verificationMix: Record<string, number> = {};
-  for (const e of [...examples['date-role'], ...examples['section-kind']]) {
+  for (const e of Object.values(examples).flat()) {
     for (const a of e.labelSource.actors) actorMix[a.split(':')[0]] = (actorMix[a.split(':')[0]] ?? 0) + 1;
     verificationMix[e.labelSource.verification] = (verificationMix[e.labelSource.verification] ?? 0) + 1;
   }
@@ -102,7 +109,7 @@ export async function exportDataset(version: string, out: string) {
   zip.addLocalFolder(datasetDir(version), version);
   zip.addFile(`${version}/README.txt`, Buffer.from([
     `Motion Training Lab dataset ${version} (schema v${manifest.schemaVersion}).`,
-    'Files: manifest.json, date-role.jsonl, section-kind.jsonl, documents.jsonl (one JSON object per line).',
+    'Files: manifest.json, one JSONL file per task, and documents.jsonl.',
     'Each example: id, docId, split, task, label (gold), baseline (deterministic interpreter), labelSource {kind, verification, actors}, input (raw features).',
     'Schemas are documented in docs/TRAINING_LAB_GUIDE.md. The files contain source text from the documents: do not commit or share them publicly.',
   ].join('\n')));
@@ -120,13 +127,14 @@ export async function importDataset(path: string) {
   safeId(manifest.version);
   const read = (name: string) => entries.find(e => e.entryName.endsWith(`/${name}`) || e.entryName === name)?.getData().toString('utf8') ?? '';
   const parse = (text: string) => text.split('\n').filter(Boolean).map(l => JSON.parse(l));
-  const examples = { 'date-role': parse(read('date-role.jsonl')), 'section-kind': parse(read('section-kind.jsonl')) };
+  const files = tasks.map(task => `${task}.jsonl`).filter(name => entries.some(e => e.entryName.endsWith(`/${name}`) || e.entryName === name));
+  const examples = Object.fromEntries(files.map(name => [name.replace(/\.jsonl$/, ''), parse(read(name))]));
   const documents = parse(read('documents.jsonl'));
   if (stableHash({ policy: manifest.policy, examples, documents }) !== manifest.contentHash) throw new LabError('INTEGRITY', 'Dataset contents do not match the manifest hash; the archive was modified or truncated.');
   return withLock(async () => {
     const dir = datasetDir(manifest.version);
     if (await exists(join(dir, 'manifest.json'))) return { version: manifest.version, imported: false };
-    for (const name of ['date-role.jsonl', 'section-kind.jsonl', 'documents.jsonl']) await writeFileAtomic(join(dir, name), read(name));
+    for (const name of [...files, 'documents.jsonl']) await writeFileAtomic(join(dir, name), read(name));
     await writeJson(join(dir, 'manifest.json'), manifest);
     return { version: manifest.version, imported: true };
   });

@@ -223,3 +223,38 @@ Filename evidence ignores document words and years. Results:
 
 Remaining: review the 10 collected outlines; human re-verification of agent labels; more verified `other` and `course-info` examples; adopting a model in the importer only after it passes the gate on a larger corpus.
 
+## Pass 15B — Semantic review, training and completeness auditing
+
+- The Lab provides composable academic records, row and cell evidence, original candidate and reviewed values, visual linking, external proposals, verified disposition and whole-document coverage.
+- Seven semantic tasks share the existing versioned dataset, training and model registry. The CLI and GUI can train and evaluate all eligible tasks. New snapshots check instructor leakage and support reserved institutional layouts.
+- The Lab calculates scoped grading scenarios with explicit record IDs. Student-facing assessment lists show group and policy contributions. Importer `15B.2` uses explicit language to select a highest-grade scheme. Student-selected or unspecified alternatives require an explicit selection before calculation.
+- On three reviewed PDFs, the audit surfaced 4/4 known gaps and one additional structured threshold. Of 23 findings, 5 identified missing information, 10 were already accounted for or unresolved in the source, and 8 were false alarms. Production record matching was 31/35 and full-document correctness was 0/3. Both builds, 140 tests, adaptation smoke and the targeted evaluators passed.
+
+Remaining work includes broader verified training coverage, institutional holdout evaluation, improved audit precision, candidate discovery and reconciliation outside bounded structures, and a student workflow for selecting an alternate grading scheme. [Pass 15B results](docs/PASS_15B_SEMANTIC_INTELLIGENCE.md) · [Semantic review protocol](docs/ACADEMIC_SEMANTIC_REVIEW.md)
+
+### 2026 syllabus training session
+
+The Training Lab interpreted 843 newly collected outlines that passed intake screening and received source-verified labels on 142 documents across the copied corpus. The session trained local classifier candidates and compared them against the interpreter on validation. Michigan State University remains a locked institutional holdout. [Corpus and training results](docs/SYLLABUS_TRAINING_2026.md)
+
+### Training Lab consolidation and training visibility
+
+- Consolidated `data/training-lab-2026` as the canonical default `LAB_DIR` across `training-lab/core/storage.ts`, CLI, HTTP server, collector, launchers, documentation, and `AGENTS.md`.
+- Verified the original `data/training-lab` store contained zero unique documents and zero unique annotation log entries relative to `data/training-lab-2026` before archiving it as a recoverable backup at `data/training-lab-legacy-backup-2026-12-20`.
+- Added shared training visibility and AI-agent briefing (`training-lab/core/overview.ts`), CLI `npm run lab -- overview --json`, HTTP `GET /api/overview` and `GET /api/experiments`, a new **Progress** dashboard in the Lab UI (`training-lab/ui/Progress.tsx`), a per-document **History** subtab in `Review.tsx`, dataset snapshot history in `Training.tsx`, and live promotion gate rejection reasons in `Models.tsx`.
+- Verified `npm run build`, `npm run lab:build`, all 146/146 tests (`tests/training-lab-visibility.test.ts` + full suite), and the live canonical Lab launched via `npm run lab:start` (API + browser UI confirming 868 documents / 796 unique syllabi, 421 reviewed / 447 unreviewed, 3,980 annotation log entries, 14 dataset snapshots, 115 model artifacts, 4 Lab-only champions, and 10 experiments with zero console or HTTP errors). Production importer and student records remain isolated and untouched.
+
+### 2026 syllabus training Session 5
+
+- Completed the full source review of Western Sociology 4471G-200 and verified 48 training examples in `ds-6f3d10a1016c`. The snapshot preserves every validation and locked test example and makes the syllabus usable for complete-document evaluation.
+- Trained 18 candidate versions across nine tasks. Eight registered champions were retained. The teaching-type candidate found 15 of 17 office-hours examples, below the promotion threshold. The next labeling focus is standalone office-hours time rows under their heading and underrepresented section kinds. [Source citations, training results and handoff](docs/SYLLABUS_TRAINING_SESSION_5.md)
+
+### Session 5 office-hours follow-up
+
+- Source-reviewed eight training-split syllabi across four institutions and completed four. The final snapshot adds 105 verified task examples, including 15 teaching examples.
+- Teaching features now use the closest explicit meeting label near the source's time row. `teaching-type-ffb16be107` passed the standard promotion gate and became the ninth Lab champion. Office-hours recall rose from 15/17 to 17/17 and total teaching accuracy from 73/84 to 74/84 on the same validation labels. Both builds and all 148 tests passed. [Source evidence, remaining false positive and training results](docs/SYLLABUS_TRAINING_OFFICE_HOURS.md)
+
+### Whole-outline import evaluation
+
+- Completed the four queued source reviews and added 122 date-role examples and four document answer keys to `ds-b80755cb5c56`. Frozen validation and test data matched the preceding snapshot.
+- Re-imported nine development and three locked outlines. The standard importer matched 80/96 development records and 42/52 locked records, with zero fully correct outlines. Cross-section links between assessments, grade groups and dates are the main remaining weakness. [Evaluation, row citations and follow-up evidence](docs/SYLLABUS_WHOLE_OUTLINE_EVALUATION.md)
+

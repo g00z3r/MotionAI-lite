@@ -12,6 +12,7 @@ import { CourseIdentityFields, FocusedSyllabusEvidence, ResolutionQuestion } fro
 import { applyResolution, resolutionTasks } from '../../../shared/syllabusResolution';
 import { readCourseSource, type SetupProgress, type SetupStep as ReviewSection } from './syllabusDraftStorage';
 import { classWeekdays, RecurrenceFields } from './RecurrenceFields';
+import { describeAssessmentContribution } from '../../../shared/gradingEngine';
 
 export function Evidence({evidence,onOpen}:{evidence?:SourceEvidence[];onOpen?:(e:SourceEvidence)=>void}){
  if(!evidence?.length)return null;
@@ -44,7 +45,7 @@ const qualityLabel = (row:DraftAssessment) => row.quality?.status === 'conflicti
  : row.weightPercent === null ? 'Weight missing' : row.quality?.status === 'confident' ? 'Found in syllabus' : '';
 const hasTimes=(row:DraftActivity)=>!!(row.schedule?.weekdays.length&&row.schedule.startDate&&row.schedule.endDate&&row.schedule.startTime&&row.schedule.endTime);
 const scheduleLabel=(row:DraftActivity)=>hasTimes(row)&&row.schedule?`${row.schedule.weekdays.map(day=>classWeekdays[day-1]).join(', ')} ${row.schedule.startTime}–${row.schedule.endTime}`:'Class or activity times missing';
-const assessmentLabel=(row:DraftAssessment)=>[(row.aggregate?null:row.dueDate??({unannounced:'Date unannounced',ambiguous:'Date needs review',conflicting:'Conflicting dates'}[row.deadlineStatus as 'unannounced'|'ambiguous'|'conflicting']??'Date unknown')),row.deadlineStatus==='tentative'?'Tentative':null,row.weightPercent===null?'Weight unknown':`${row.weightPercent}%`,row.aggregate?'Group':row.informational?'Informational':null].filter(Boolean).join(' · ');
+const assessmentLabel=(row:DraftAssessment,policy:NonNullable<SyllabusDraft['details']>['gradingPolicy'])=>[(row.aggregate?null:row.dueDate??({unannounced:'Date unannounced',ambiguous:'Date needs review',conflicting:'Conflicting dates'}[row.deadlineStatus as 'unannounced'|'ambiguous'|'conflicting']??'Date unknown')),row.deadlineStatus==='tentative'?'Tentative':null,describeAssessmentContribution(row.title,row.weightPercent,policy,row.parentTitle),row.aggregate?'Group':row.informational?'Informational':null].filter(Boolean).join(' · ');
 const selectedText=(field:HTMLTextAreaElement|null)=>field?.value.slice(field.selectionStart,field.selectionEnd).trim()||'';
 
 export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgress,onProgress,batchCodes=[],dirty=()=>{},draftOnly=false,onDoneDraft}:{
@@ -242,7 +243,7 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
         <p>{included.filter(row=>row.dueDate&&!row.aggregate&&!row.optional).length} calendar deadlines · {eligibleClasses.filter(row=>row.confirmed).length} confirmed class schedules</p>
       </div>
       {!!included.length&&<details className="workspace-disclosure"><summary>Preview assessments</summary><ul className="disclosure-body setup-summary-list">
-        {included.map((row,i)=><li key={i}><strong>{row.title}</strong><span> · {assessmentLabel(row)}</span></li>)}
+        {included.map((row,i)=><li key={i}><strong>{row.title}</strong><span> · {assessmentLabel(row,draft.details?.gradingPolicy)}</span></li>)}
       </ul></details>}
       {!included.length&&<div className="form-actions"><span>No assessments were extracted.</span><button type="button" className="text-button" onClick={()=>showAdvanced('Assessments')}>Add assessments</button></div>}
       {!!eligibleClasses.length&&<details className="workspace-disclosure"><summary>Review class times</summary><div className="disclosure-body resolution-layout">
@@ -331,7 +332,7 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
             : evidence;
           focusEvidence(relevant.length ? relevant : evidence);
         }}>
-       <summary><strong>{a.title||'New assessment'}</strong><span>{a.include===false?'Excluded':assessmentLabel(a)}</span></summary>
+       <summary><strong>{a.title||'New assessment'}</strong><span>{a.include===false?'Excluded':assessmentLabel(a,draft.details?.gradingPolicy)}</span></summary>
        <label><input type="checkbox" checked={a.include!==false} onChange={event=>setAssessment(i,{include:event.target.checked})}/>Include assessment</label>
        {a.include!==false&&<>
         {!a.aggregate&&<label>Assessment group<select value={a.parentTitle||''} onChange={e=>setAssessment(i,{parentTitle:e.target.value||undefined})}><option value="">Standalone assessment</option>{draft.assessments.filter(row=>row.aggregate&&row.include!==false).map((row,index)=><option key={index} value={row.title}>{row.title}</option>)}</select></label>}

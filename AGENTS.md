@@ -9,7 +9,7 @@ Before modifying anything, inspect:
 2. [HANDOFF.md](HANDOFF.md) — check whether an unfinished development pass is in progress before starting work.
 3. [VISION.md](VISION.md) for product requirements, [ROADMAP.md](ROADMAP.md) for delivered passes and remaining work, and [CONTRACTS.md](CONTRACTS.md) for current implemented behavior.
 
-Syllabus interpretation improvements should be measured in the Training Lab. See [docs/TRAINING_LAB_GUIDE.md](docs/TRAINING_LAB_GUIDE.md) for the agent review and training workflow. Agent labels must use `--mode verify` only after checking each value against the source.
+Syllabus interpretation improvements should be measured in the Training Lab (`data/training-lab-2026`, the canonical default `LAB_DIR`). Before starting any Training Lab review or training session, run `npm run lab -- overview --json` to inspect what has already been reviewed, underrepresented classes, promotion gate blockers, and prior experiments so work is never duplicated. See [docs/TRAINING_LAB_GUIDE.md](docs/TRAINING_LAB_GUIDE.md) for the agent review and training workflow. Agent labels must use `--mode verify` only after checking each value against the source.
 
 Historical handoffs (`INTEGRATION_HANDOFF.md`, `FRONTEND_COMPANION_HANDOFF.md`, `VOICE_INTEGRATION_REPORT.md`), archived hackathon docs (`docs/archive/hackathon/`), and pre-pivot pass reports (`docs/PASS1_RESULTS.md`–`docs/PASS35_RESULTS.md`, `docs/REPOSITORY_AUDIT.md`) are provenance and reference material, not active instructions.
 

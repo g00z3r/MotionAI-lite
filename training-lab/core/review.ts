@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readAnnotation } from './corpus';
 import { sameValue, valueHash } from './records';
+import { readInterpretation, readLayout } from './interpreters';
+import { semanticCandidates } from './semanticCandidates';
+import { applySemanticReview, validateSemanticLinks } from './semanticReview';
 import {
   actorKey, annotationSchema, opSchema, recordFields, recordKinds, verifyingActor,
   type Actor, type AnnotatedRecord, type Annotation, type AnnotationStatus, type FailureCategory, type ReviewOp, type Verification,
@@ -85,6 +88,7 @@ function applyOp(annotation: Annotation, op: ReviewOp, actor: Actor, mode: Revie
       if (verify && !existing.verifiedBy.some(s => actorKey(s.actor) === actorKey(actor))) existing.verifiedBy.push(stamp);
       return;
     }
+    if (!verify && existing?.verifiedBy.length) return;
     const next = { id, label, actor, at, verifiedBy: verify ? [stamp] : [] };
     if (existing) Object.assign(existing, next); else (list as typeof next[]).push(next);
   };
@@ -108,6 +112,10 @@ function applyOp(annotation: Annotation, op: ReviewOp, actor: Actor, mode: Revie
       const before = record.value[op.field] ?? null;
       if (sameValue(op.field, before, op.value) && JSON.stringify(before) === JSON.stringify(op.value)) {
         if (verify) { if (record.fields[op.field] === 'pending') record.fields[op.field] = 'approved'; stampIfReviewed(record, actor, at); }
+        return;
+      }
+      if (!verify && record.verifiedBy.length) {
+        applyOp(annotation, { op: 'addCheck', recordId: op.recordId, values: { [op.field]: op.value }, note: 'Proposed correction' }, actor, mode, at);
         return;
       }
       if (verify) noteChange(record, actor);
@@ -172,6 +180,7 @@ function applyOp(annotation: Annotation, op: ReviewOp, actor: Actor, mode: Revie
     }
     case 'setParent': {
       const record = findRecord(annotation, op.recordId);
+      if (!verify && record.verifiedBy.length) throw new LabError('NOT_ALLOWED', 'A verified parent link requires semantic proposal review or verification.');
       if (op.parentRecordId) {
         const parent = findRecord(annotation, op.parentRecordId);
         if (parent.kind !== 'group' || parent.id === record.id) throw new LabError('INVALID_INPUT', 'A parent must be a different group record.');
@@ -183,7 +192,12 @@ function applyOp(annotation: Annotation, op: ReviewOp, actor: Actor, mode: Revie
       if (verify) stampIfReviewed(record, actor, at);
       return;
     }
-    case 'setEvidence': findRecord(annotation, op.recordId).evidence = op.evidence; return;
+    case 'setEvidence': {
+      const record = findRecord(annotation, op.recordId);
+      if (!verify && record.verifiedBy.length) throw new LabError('NOT_ALLOWED', 'Verified evidence requires semantic proposal review or verification.');
+      record.evidence = op.evidence;
+      return;
+    }
     case 'setFailureCategory': findRecord(annotation, op.recordId).failureCategory = op.categories; return;
     case 'addCheck': {
       const record = findRecord(annotation, op.recordId);
@@ -229,17 +243,34 @@ export async function applyPatch(docId: string, patch: { baseRev?: number; ops: 
       throw new LabError('CONFLICT', `Document ${docId} changed (rev ${annotation.rev}, you sent ${patch.baseRev}). Reload and reapply.`, { rev: annotation.rev });
     }
     const working = structuredClone(annotation);
+    const semanticIds = new Set(ops.flatMap(op => op.op === 'reviewSemantic' ? [op.id] : []));
+    const layout = semanticIds.size ? await readLayout(docId) : undefined;
+    const interpretation = layout ? await readInterpretation(docId)
+      ?? (annotation.baseInterpretation ? await readInterpretation(docId, annotation.baseInterpretation.interpreter, annotation.baseInterpretation.version) : undefined) : undefined;
+    if (semanticIds.size && !layout) throw new LabError('NOT_INTERPRETED', 'Semantic review requires extracted source rows.');
+    const candidates = new Map(interpretation && layout ? semanticCandidates(interpretation.draft, layout).map(c => [c.id, c.observation]) : []);
+    const snapshot = (target?: string, semantic = false) => target ? structuredClone(semantic
+      ? working.semantics?.find(e => e.id === target) ?? null
+      : working.records.find(r => r.id === target) ?? working.sections.find(s => s.id === target) ?? working.dateMentions.find(d => d.id === target) ?? null) : null;
     const at = now();
     const log = [];
     for (const op of ops) {
       const target = 'recordId' in op ? op.recordId : 'id' in op ? op.id : undefined;
-      const before = target ? structuredClone(working.records.find(r => r.id === target) ?? working.sections.find(s => s.id === target) ?? working.dateMentions.find(d => d.id === target) ?? null) : null;
-      applyOp(working, op, actor, mode, at);
+      const semantic = op.op === 'reviewSemantic' || op.op === 'dismissSemanticProposal';
+      const before = snapshot(target, semantic);
+      if (op.op === 'reviewSemantic') applySemanticReview(working, op, actor, mode === 'verify', at, layout!, candidates);
+      else if (op.op === 'dismissSemanticProposal') {
+        if (mode !== 'verify') throw new LabError('NOT_ALLOWED', 'Only a verifying actor can dismiss a proposal.');
+        const entry = working.semantics?.find(e => e.id === op.id);
+        if (!entry?.proposals.some(p => actorKey(p.actor) === actorKey(op.actor))) throw new LabError('NOT_FOUND', 'The proposal has already been resolved.');
+        entry.proposals = entry.proposals.filter(p => actorKey(p.actor) !== actorKey(op.actor));
+      }
+      else applyOp(working, op, actor, mode, at);
       working.rev++;
       const afterTarget = op.op === 'addRecord' ? working.records[working.records.length - 1]?.id : target;
-      const after = afterTarget ? working.records.find(r => r.id === afterTarget) ?? working.sections.find(s => s.id === afterTarget) ?? working.dateMentions.find(d => d.id === afterTarget) ?? null : null;
-      log.push({ rev: working.rev, at, actor, mode, op, target: afterTarget ?? null, before, after: after ? structuredClone(after) : null });
+      log.push({ rev: working.rev, at, actor, mode, op, target: afterTarget ?? null, before, after: snapshot(afterTarget, semantic) });
     }
+    if (semanticIds.size) validateSemanticLinks(working, candidates, semanticIds, mode === 'verify');
     working.status = documentStatus(working);
     working.updatedAt = at;
     const valid = annotationSchema.parse(working);

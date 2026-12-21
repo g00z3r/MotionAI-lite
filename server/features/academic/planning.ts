@@ -44,7 +44,8 @@ export function academicBriefing(state: StudentContext, date: string): DailyBrie
   const struggling = state.courses.find(course=>state.logs.filter(log=>log.date>=from && log.date<=date && log.outcome==='struggling' &&
     state.sessions.some(s=>s.id===log.sessionId && s.courseId===course.id)).length >= 2);
   const unreachable = state.courses.find(course=>{
-    if (course.details?.gradingMode && course.details.gradingMode!=='weighted') return false;
+    const policy=course.details?.gradingPolicy;
+    if ((policy?.mode ?? course.details?.gradingMode ?? 'weighted')!=='weighted' || policy?.executable===false) return false;
     const items=state.assessments.filter(a=>a.courseId===course.id);
     if (items.some(a=>a.groupId) || items.reduce((n,a)=>n+a.weightPercent,0)!==100) return false;
     return items.reduce((n,a)=>n+(a.gradePercent ?? 100)*a.weightPercent/100,0) + .05 < course.targetGrade;

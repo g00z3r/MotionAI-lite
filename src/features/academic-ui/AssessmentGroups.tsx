@@ -5,6 +5,7 @@ import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusRev
 import { services } from '../../api';
 import type { EditorProps } from './Editors';
 import { FlexibleAssessmentFields } from './FlexibleAssessmentFields';
+import { describeAssessmentContribution } from '../../../shared/gradingEngine';
 
 type GroupEdit = {id?:string;title:string;weightPercent:number|null;ids:string[];mergeFromId?:string;flexible?:FlexibleAssessment;optional?:boolean};
 type ComponentEdit = {id?:string;groupId:string;title:string;dueDate:string|null;weightPercent:number|null};
@@ -13,6 +14,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
   const [editing,setEditing]=useState<GroupEdit>();
   const [component,setComponent]=useState<ComponentEdit>();
   const groups=assessmentGroups(s,courseId);
+  const policy=s.courses.find(course=>course.id===courseId)?.details?.gradingPolicy;
   const leaves=[...s.assessments,...(s.academicActivities||[]).filter(row=>row.kind==='assessment'&&!row.aggregate)].filter(row=>row.courseId===courseId);
   const owner=(row:typeof leaves[number])=>assessmentGroupId(row,groups);
   const update=(draft:GroupEdit)=>{setEditing(draft);dirty(true,'group-draft');};
@@ -58,7 +60,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
       <div className="section-heading"><div><h3>{group.title}</h3><p>{group.weightPercent==null?'Group weight unknown':group.weightPercent+'% total'}{group.optionalAssessment?' · Optional':''}</p></div>
         <button type="button" className="secondary" disabled={!!editing||!!component} onClick={()=>open(group)}>Edit group</button>{leaves.some(row=>owner(row)===group.id)&&<button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>open()}>Split into a new group</button>}</div>
       {leaves.filter(row=>owner(row)===group.id).map(row=><div className="session assessment-component" key={row.id}>
-        <div><strong>{row.title}</strong><p>{row.dueDate||'Deadline unknown'} · {row.weightPercent==null?'Weight unknown':row.weightPercent+'%'}</p></div>
+        <div><strong>{row.title}</strong><p>{row.dueDate||'Deadline unknown'} · {describeAssessmentContribution(row.title,row.weightPercent,policy,group.title)}</p></div>
         {'gradePercent' in row&&<GradeButton assessment={row} open={grade}/>}
         {openWorkload && (!('gradePercent' in row) ? !row.optionalAssessment : row.gradePercent===null) && <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>openWorkload(row.id)}>Workload</button>}
         <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>{

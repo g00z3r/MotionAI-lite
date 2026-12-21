@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { api, getActor, setActor, useApi } from './api';
+import { Progress } from './Progress';
 import { Corpus } from './Corpus';
 import { Review } from './Review';
 import { Training } from './Training';
 import { Evaluation } from './Evaluation';
 import { Models } from './Models';
 
-const areas = ['Corpus', 'Review', 'Training', 'Evaluation', 'Models'] as const;
+const areas = ['Progress', 'Corpus', 'Review', 'Training', 'Evaluation', 'Models'] as const;
 type Area = typeof areas[number];
 
 export function App() {
-  const [area, setArea] = useState<Area>(() => (areas as readonly string[]).includes(location.hash.slice(1).split('/')[0]) ? location.hash.slice(1).split('/')[0] as Area : 'Corpus');
+  const [area, setArea] = useState<Area>(() => (areas as readonly string[]).includes(location.hash.slice(1).split('/')[0]) ? location.hash.slice(1).split('/')[0] as Area : 'Progress');
   const [docId, setDocId] = useState<string | undefined>(() => location.hash.split('/')[1] || undefined);
   const [actor, setActorState] = useState(getActor());
   const summary = useApi('/summary');
@@ -32,13 +33,18 @@ export function App() {
     <header className="lab-header">
       <div className="lab-title">
         <span className="lab-mark" aria-hidden="true">M</span>
-        <div><h1>Training Lab</h1><p>Motion academic document interpretation</p></div>
+        <div>
+          <h1>Training Lab</h1>
+          <p title={summary.data?.store ?? ''}>
+            {summary.data?.store ? <span className="mono">{summary.data.store.split(/[\\/]/).slice(-2).join('/')}</span> : 'Motion academic document interpretation'}
+          </p>
+        </div>
       </div>
       <nav className="lab-tabs" aria-label="Training Lab areas">
         {areas.map(a => <button key={a} type="button" className={a === area ? 'active' : ''} aria-current={a === area ? 'page' : undefined} onClick={() => setArea(a)}>{a}</button>)}
       </nav>
       <div className="lab-status">
-        {summary.data && <span className="chip">{summary.data.documents} documents</span>}
+        {summary.data && <span className="chip" title={summary.data.store}>{summary.data.documents} docs · {summary.data.championCount ?? 0} champions</span>}
         {queue && (queue.pending + queue.running > 0) && <span className="chip busy">Processing {queue.pending + queue.running}</span>}
         {queue?.failed > 0 && <span className="chip warn">{queue.failed} failed</span>}
         <label className="actor">Reviewer
@@ -48,6 +54,7 @@ export function App() {
       </div>
     </header>
     <main className="lab-main">
+      {area === 'Progress' && <Progress onNavigate={setArea}/>}
       {area === 'Corpus' && <Corpus onReview={review} onNext={next} summary={summary.data}/>}
       {area === 'Review' && <Review docId={docId} onNext={next} onOpen={review}/>}
       {area === 'Training' && <Training/>}

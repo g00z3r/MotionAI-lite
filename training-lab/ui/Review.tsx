@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SyllabusSourcePage } from '../../src/features/academic-ui/SyllabusSourcePage';
 import { api, fmt, useApi } from './api';
+import { Semantics } from './Semantics';
 
 type Evidence = { page: number; text: string; box?: { x: number; y: number; width: number; height: number }; rowIndex?: number; method?: string };
 const kinds = ['identity', 'assessment', 'group', 'gradingPolicy', 'contact', 'activity', 'exception'] as const;
@@ -111,8 +112,8 @@ function AddRecord({ selected, onOps }: { selected?: Evidence; onOps: (ops: any[
 }
 
 export function Review({ docId, onNext, onOpen }: { docId?: string; onNext: () => Promise<any>; onOpen: (id: string) => void }) {
-  const view = useApi(docId ? `/documents/${docId}` : null, [docId]);
-  const [tab, setTab] = useState<'records' | 'dates' | 'sections' | 'questions'>('records');
+  const view = useApi(docId ? `/documents/${docId}?history=1` : null, [docId]);
+  const [tab, setTab] = useState<'records' | 'semantics' | 'dates' | 'sections' | 'questions' | 'history'>('records');
   const [focus, setFocus] = useState<{ page: number; evidence?: Evidence }>({ page: 1 });
   const [selected, setSelected] = useState<Evidence>();
   const [file, setFile] = useState<File>();
@@ -194,10 +195,19 @@ export function Review({ docId, onNext, onOpen }: { docId?: string; onNext: () =
       </section>
       <section className="panel interpretation">
         <div className="subtabs" role="tablist">
-          {(['records', 'dates', 'sections', 'questions'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} type="button" onClick={() => setTab(t)}>
-            {t === 'records' ? `Records (${records.filter(r => !r.deleted).length})` : t === 'dates' ? `Dates (${v.dateMentions.length})` : t === 'sections' ? `Sections (${v.sections.length})` : `Questions (${(v.interpretation?.reviewIssues.length ?? 0) + (v.interpretation?.resolutionTasks.length ?? 0) + a.flags.filter((f: any) => !f.resolved).length})`}
+          {(['records', 'semantics', 'dates', 'sections', 'questions', 'history'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} type="button" onClick={() => setTab(t)}>
+            {t === 'records' ? `Records (${records.filter(r => !r.deleted).length})`
+              : t === 'semantics' ? 'Semantics'
+              : t === 'dates' ? `Dates (${v.dateMentions.length})`
+              : t === 'sections' ? `Sections (${v.sections.length})`
+              : t === 'history' ? `History (${v.history?.length ?? 0})`
+              : `Questions (${(v.interpretation?.reviewIssues.length ?? 0) + (v.interpretation?.resolutionTasks.length ?? 0) + a.flags.filter((f: any) => !f.resolved).length})`}
           </button>)}
         </div>
+        {tab === 'semantics' && <Semantics key={docId} docId={docId} items={v.semantic ?? []} rows={v.rows ?? []}
+          recordRefs={records.filter(r => !r.deleted).map(r => ({ id: r.id, label: r.value.title ?? r.value.name ?? r.value.courseName ?? r.kind }))}
+          selected={selected?.rowIndex} onEvidence={r => { const evidence = { ...r, rowIndex: r.index }; setSelected(evidence); focusOn(evidence); }}
+          send={send} reload={view.reload}/>}
         {tab === 'records' && <div className="stack">
           {kinds.map(kind => {
             const items = records.filter(r => r.kind === kind);
@@ -241,6 +251,27 @@ export function Review({ docId, onNext, onOpen }: { docId?: string; onNext: () =
           <h3>Review issues</h3>
           <ul>{v.interpretation?.reviewIssues.map((t: any, i: number) => <li key={i}>{t.message}</li>)}</ul>
           {v.interpretation?.warnings.length > 0 && <><h3>Importer warnings</h3><ul>{v.interpretation.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></>}
+        </div>}
+        {tab === 'history' && <div className="stack">
+          <p className="muted">Append-only annotation log for this document ({v.history?.length ?? 0} entries, current rev {a.rev}).</p>
+          {(!v.history || v.history.length === 0)
+            ? <p className="muted">No manual or agent review revisions recorded for this document yet.</p>
+            : <table className="compact">
+              <thead><tr><th>Rev</th><th>Timestamp</th><th>Actor</th><th>Mode</th><th>Operation</th></tr></thead>
+              <tbody>
+                {[...v.history].reverse().map((h: any, idx: number) => <tr key={`${h.rev}-${idx}`}>
+                  <td className="mono">{h.rev}</td>
+                  <td className="muted mono">{h.at ? new Date(h.at).toLocaleString() : '—'}</td>
+                  <td className="mono">{h.actor ? `${h.actor.type}:${h.actor.id}` : '—'}</td>
+                  <td><span className={`chip ${h.mode === 'verify' ? 'v-verified' : ''}`}>{h.mode ?? '—'}</span></td>
+                  <td className="ctx">
+                    {h.op ? <><strong>{h.op.op}</strong> {h.op.recordId ?? h.op.id ?? h.op.kind ?? ''} {h.op.field ? `.${h.op.field}` : ''}{h.op.label ? ` → ${h.op.label}` : ''}</>
+                      : Array.isArray(h.ops) ? `${h.ops.length} op(s): ${h.ops.slice(0, 3).map((o: any) => o.op).join(', ')}${h.ops.length > 3 ? '…' : ''}`
+                      : '—'}
+                  </td>
+                </tr>)}
+              </tbody>
+            </table>}
         </div>}
       </section>
     </div>

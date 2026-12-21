@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { latestDataset, readManifest } from './dataset';
 import { evaluateModel } from './evaluate';
+import { countCriticalErrors } from './diagnostics';
 import { migrate } from './migrations';
 import { FEATURE_SPEC, type ModelArtifact } from './learn/predict';
 import { classification } from './metrics';
@@ -83,32 +84,85 @@ export async function compareModels(task: TaskName, a: string, b: string, datase
 
 export const MIN_VALIDATION_EXAMPLES = 20;
 export const MAX_RECALL_DROP = 0.05;
+/** A deterministic baseline class with precision below this threshold is an overpredicting catch-all, not a high-precision guard. */
+export const CATCH_ALL_PRECISION_CEILING = 0.65;
+export const CATCH_ALL_MIN_F1_GAIN = 0.05;
+export const CATCH_ALL_MIN_RECALL = 0.70;
 
-/** Gate: beat the interpreter baseline and the current champion on validation macro-F1 without losing >5 points recall on any class. */
+/**
+ * Promotion gate:
+ * 1. Feature spec current
+ * 2. >= 20 validation examples
+ * 3. Strictly beats interpreter baseline macro-F1 (and current champion if present)
+ * 4. Does not increase critical errors relative to reference (and never worse than baseline)
+ * 5. No class recall drop > 5 points vs reference — except when comparing against an overpredicting
+ *    catch-all baseline (ref precision < 0.65) where the candidate improves that class's F1 by >= 5 points
+ *    while preserving >= 0.70 recall on it.
+ */
 export async function promotionGate(task: TaskName, version: string, datasetVersion?: string) {
   const dataset = datasetVersion ?? (await latestDataset()).version;
   const artifact = await loadModel(task, version);
   const checks: { check: string; passed: boolean; detail: string }[] = [];
   checks.push({ check: 'feature spec current', passed: artifact.featureSpec === FEATURE_SPEC[task], detail: artifact.featureSpec });
+  if (!checks[0].passed) return { task, version, datasetVersion:dataset, passed:false, checks, candidate:null };
+  const validation = (await readExamples(dataset,task)).filter(example=>example.split === 'validation');
+  if (!validation.length) {
+    checks.push({ check:'enough validation evidence',passed:false,detail:'No verified validation examples.' });
+    return { task, version, datasetVersion:dataset, passed:false, checks, candidate:null };
+  }
   const candidate = await evaluateModel({ task, version, datasetVersion: dataset, save: false });
+  const { predictLabels } = await import('./train');
+  const goldLabels = validation.map(e => e.label);
+  const baseLabels = validation.map(e => e.baseline);
+  const candLabels = predictLabels(artifact, validation);
+  const candCrit = countCriticalErrors(task, goldLabels, candLabels);
+  const baseCrit = countCriticalErrors(task, goldLabels, baseLabels);
+
   checks.push({ check: 'enough validation evidence', passed: candidate.modelMetrics.examples >= MIN_VALIDATION_EXAMPLES, detail: `${candidate.modelMetrics.examples} examples from ${candidate.documents} documents (minimum ${MIN_VALIDATION_EXAMPLES})` });
   checks.push({ check: 'beats interpreter baseline', passed: candidate.modelMetrics.macroF1 > candidate.baselineMetrics.macroF1, detail: `macro-F1 ${candidate.modelMetrics.macroF1} vs baseline ${candidate.baselineMetrics.macroF1}` });
   const registry = await readRegistry();
   const champion = registry.tasks[task]?.champion;
-  let reference = candidate.baselineMetrics, referenceName = 'baseline';
+  let reference = candidate.baselineMetrics, referenceName = 'baseline', refCrit = baseCrit;
+  let comparingToBaseline = true;
   if (champion && champion !== version) {
-    const current = await evaluateModel({ task, version: champion, datasetVersion: dataset, save: false });
-    checks.push({ check: 'beats current champion', passed: candidate.modelMetrics.macroF1 > current.modelMetrics.macroF1, detail: `macro-F1 ${candidate.modelMetrics.macroF1} vs ${champion} ${current.modelMetrics.macroF1}` });
-    reference = current.modelMetrics; referenceName = champion;
+    const champArtifact = await loadModel(task, champion);
+    if (champArtifact.featureSpec === FEATURE_SPEC[task]) {
+      const current = await evaluateModel({ task, version: champion, datasetVersion: dataset, save: false });
+      refCrit = countCriticalErrors(task, goldLabels, predictLabels(champArtifact, validation));
+      checks.push({ check: 'beats current champion', passed: candidate.modelMetrics.macroF1 > current.modelMetrics.macroF1, detail: `macro-F1 ${candidate.modelMetrics.macroF1} vs ${champion} ${current.modelMetrics.macroF1}` });
+      reference = current.modelMetrics; referenceName = champion; comparingToBaseline = false;
+    } else {
+      checks.push({ check: 'replaces stale champion', passed: true, detail: `${champion} uses outdated ${champArtifact.featureSpec} (current ${FEATURE_SPEC[task]})` });
+    }
   }
-  const drops = Object.entries(reference.perClass).filter(([c, m]) => m.support > 0 && (candidate.modelMetrics.perClass[c]?.recall ?? 0) < m.recall - MAX_RECALL_DROP)
-    .map(([c, m]) => `${c}: ${candidate.modelMetrics.perClass[c]?.recall ?? 0} vs ${m.recall}`);
-  checks.push({ check: `no class recall drop > ${MAX_RECALL_DROP * 100} points vs ${referenceName}`, passed: drops.length === 0, detail: drops.join('; ') || 'none' });
+  checks.push({
+    check: `critical errors <= ${referenceName}`,
+    passed: candCrit.total <= refCrit.total && candCrit.total <= baseCrit.total,
+    detail: `${candCrit.total} vs ${referenceName} ${refCrit.total}${comparingToBaseline ? '' : ` (baseline ${baseCrit.total})`}`,
+  });
+  const catchAllNotes: string[] = [];
+  const drops = Object.entries(reference.perClass).filter(([c, m]) => {
+    if (m.support <= 0) return false;
+    const cm = candidate.modelMetrics.perClass[c];
+    const candRecall = cm?.recall ?? 0;
+    if (candRecall >= m.recall - MAX_RECALL_DROP) return false;
+    if (comparingToBaseline && m.precision < CATCH_ALL_PRECISION_CEILING && (cm?.f1 ?? 0) >= m.f1 + CATCH_ALL_MIN_F1_GAIN && candRecall >= CATCH_ALL_MIN_RECALL) {
+      catchAllNotes.push(`${c}: R ${candRecall} vs catch-all base R ${m.recall}/P ${m.precision} (F1 ${cm?.f1 ?? 0} vs ${m.f1})`);
+      return false;
+    }
+    return true;
+  }).map(([c, m]) => `${c}: ${candidate.modelMetrics.perClass[c]?.recall ?? 0} vs ${m.recall}`);
+  checks.push({
+    check: `no class recall drop > ${MAX_RECALL_DROP * 100} points vs ${referenceName}`,
+    passed: drops.length === 0,
+    detail: drops.join('; ') || (catchAllNotes.length ? `none (catch-all F1-improved: ${catchAllNotes.join('; ')})` : 'none'),
+  });
   return { task, version, datasetVersion: dataset, passed: checks.every(c => c.passed), checks, candidate: { macroF1: candidate.modelMetrics.macroF1, baselineMacroF1: candidate.baselineMetrics.macroF1 } };
 }
 
 export async function promote(task: TaskName, version: string, actor: Actor, options: { force?: boolean; reason?: string } = {}) {
   const gate = await promotionGate(task, version);
+  if (!gate.candidate) return { promoted:false, gate };
   if (!gate.passed && !options.force) return { promoted: false, gate };
   if (!gate.passed && !options.reason) throw new LabError('INVALID_INPUT', 'Forcing a promotion that failed its gate requires --reason.');
   await withLock(async () => {
@@ -157,7 +211,22 @@ export async function exportModel(task: TaskName, version: string, out: string) 
 export async function reproduce(task: TaskName, version: string) {
   const artifact = await loadModel(task, version);
   const h = artifact.hyperparameters;
-  const again = await train({ task, datasetVersion: artifact.datasetVersion, grid: artifact.selection.grid, epochs: h.epochs, learningRate: h.learningRate, minDf: h.minDf, classWeight: h.classWeight, numericWeight: h.numericWeight, seed: artifact.seed, dryRun: true });
+  const again = await train({
+    task,
+    datasetVersion: artifact.datasetVersion,
+    grid: [h.C],
+    epochs: h.epochs,
+    learningRate: h.learningRate,
+    minDf: h.minDf,
+    classWeight: h.classWeight,
+    architecture: h.architecture ?? artifact.architecture ?? 'logistic',
+    selection: artifact.selection.method ?? 'validation',
+    calibrate: artifact.calibration ? artifact.calibration.method !== 'none' : false,
+    fieldWeighted: !!artifact.vectorizer.fieldWeights,
+    numericWeight: h.numericWeight,
+    seed: artifact.seed,
+    dryRun: true,
+  });
   const stored = await readJson<ModelMetrics>(join(modelDir(task, version), 'metrics.json'));
   const validation = (await readExamples(artifact.datasetVersion, task)).filter(e => e.split === 'validation');
   const sameWeights = again.artifact.weightsHash === artifact.weightsHash;

@@ -8,6 +8,11 @@ bounded tasks, evaluates them on held-out documents and manages model versions.
 People, coding agents and scripts are equal operators. Every GUI action has a CLI or HTTP
 equivalent. All three work on one store through the same core library (`training-lab/core/`).
 
+Pass 15B adds **Review → Semantics** and seven experimental learning tasks. Use the
+[academic semantic review protocol](ACADEMIC_SEMANTIC_REVIEW.md) for the complete vocabulary,
+grading scenario input, external-model bundles and `train-all`. The original Records, Dates
+and Sections tabs and their label definitions below remain available.
+
 > The Lab never changes the production importer, the student `Store` or `data/db.json`. A
 > promoted model is the Lab's *champion* only. Wiring a model into the app is a separate,
 > deliberate pass that needs measured evidence.
@@ -31,7 +36,7 @@ Environment:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LAB_DIR` | `data/training-lab` | Store root (gitignored). Tests and experiments use a temp dir. |
+| `LAB_DIR` | `data/training-lab-2026` | Canonical active store root (gitignored). Tests and experiments use a temp dir. |
 | `LAB_PORT` | `3101` | GUI/API port |
 | `LAB_ACTOR` | — | Default `--actor` for CLI label writes |
 | `LAB_EXTERNAL_INTERPRETER` | — | Command for the `external` candidate interpreter (§10) |
@@ -101,12 +106,18 @@ mix and verification mix, so agent-verified data is never presented as human-ver
 - `section-kind`: each heading block is labelled `course-info | contacts | schedule | assessments |
   grading-policy | topics-readings | policies-admin | other`. Labels come only from explicit
   review. The baseline is an ordered keyword rule.
+- `entity-kind`, `assessment-type`, `teaching-type`, `grading-kind`, `relationship-kind`,
+  `reconciliation` and `completeness` use source-backed semantic review. Each task records the
+  original candidate, the verified label and the reviewer provenance in its dataset.
 
 **Splits.** Documents are grouped (union-find) by identical file, by same institution and course
 code, and by template similarity (MinHash Jaccard ≥ `templateThreshold`, default 0.7, in
 `lab.json`). Groups are assigned 60/20/20 train/validation/test, stratified on two label-free
 quantities: documents and date mentions found in the layout. Assignments are frozen. Test groups
 are locked and never move. A new document that links to an existing group inherits its split.
+Pass 15B adds instructor links and reserves new institutions with `splits reserve-institution`.
+A new dataset excludes existing linked documents across incompatible frozen splits. Their old
+assignments and artifacts remain readable.
 
 ## 3. Store layout (`LAB_DIR`)
 
@@ -150,8 +161,10 @@ the last line. Label-writing commands need `--actor TYPE:ID` unless `LAB_ACTOR` 
 | Command | Result |
 | --- | --- |
 | `status` | documents by status, queue counts, latest dataset, champions |
+| `overview` | consolidated training progress, active store, unique syllabi, annotation counts, dataset growth, champion vs baseline lifts, promotion gate rejection reasons, experiment history, and AI-led next training priorities |
 | `import <files\|folders...> [--institution X] [--region Y] [--url U] [--permission "note"] [--no-queue]` | `{imported, duplicates, rejected, results:[{filename,status,docId?,duplicateOf?,error?}]}`. Folders are walked recursively. Rejects unsupported types, files that are not really PDF or DOCX, and non-UTF-8 text. |
 | `list [--institution] [--discipline] [--status] [--format] [--search]` | `{count, facets, documents:[...]}` |
+| `dedupe [--write] [--near-threshold 0.85]` | audits exact-text, near-duplicate, revised-edition, and section-clone clusters; caches `dedupe.json` |
 | `show <docId>` | metadata, status, history size |
 | `meta set <docId> [--institution] [--region] [--course-code] [--discipline] [--term] [--period A..B] [--tags a,b] [--permission]` | updated meta. Values become `confirmed`. |
 
@@ -169,6 +182,8 @@ gone returns to `pending` on the next run. The GUI server runs the same worker e
 | Command | Result |
 | --- | --- |
 | `next` | next document by priority: `{docId, reason, score, signals, queue}` (`reason` says whether it is an audit pick; `queue` is the top 10 with reasons). Every `auditEvery`-th pick (default 5) is a seeded random audit. |
+| `focus --task T [--split train\|validation\|both] [--limit N] [--target a,b] [--disagreements]` | item-level active-learning queue with compact `±2`-row source-evidence packets (excludes locked test, cross-split leaks, and redundant clones) |
+| `review-batch <patches.json> --actor T:ID [--mode verify\|propose] [--dry-run]` | validates and applies multi-document verified review patches atomically per document (blocks locked test split) |
 | `review show <docId> [--history] [--no-rows]` | the full review view: meta, annotation with per-record verification, interpretation summary, date mentions and sections with model predictions, source rows |
 | `annotate <docId> --patch ops.json --actor T:ID [--mode propose\|verify]` | applies `{baseRev?, ops:[...]}` atomically. A stale `baseRev` gives `CONFLICT`. |
 | `approve <docId> (--document \| --record ID [--field F]) --actor T:ID [--mode verify]` | shorthand for approve ops |
@@ -224,9 +239,11 @@ pageFraction, isTable, datesInRow, position, ...}}`.
 ### Models
 | Command | Result |
 | --- | --- |
-| `train --task T [--dataset V] [--grid 0.3,1,3,10] [--epochs 300] [--lr 0.05] [--min-df 2] [--class-weight balanced\|none] [--numeric-weight 0.5]` | picks C by validation macro-F1 and saves `models/T/<T>-<hash10>/`. It **never promotes**. Needs at least 10 train examples and 2 labels. |
+| `train --task T [--dataset V] [--arch auto\|logistic\|linear-svm] [--grid 0.3,1,3,10] [--epochs 250] [--lr 0.05] [--min-df 2] [--class-weight auto\|sqrt-balanced\|balanced\|none] [--selection auto\|grouped-cv\|validation] [--no-calibrate] [--numeric-weight 0.5]` | selects architecture/class-weight/C via document-grouped CV (or validation on tiny sets), fits OOF temperature scaling, and saves `models/T/<T>-<hash10>/`. It **never promotes**. Needs at least 10 train examples and 2 labels. |
 | `evaluate --interpreter [NAME] [--split validation\|test\|all] [--allow-test] [--no-rerun]` | document-level interpreter metrics on `complete` documents |
 | `evaluate --task T [--model V\|champion] [--split validation\|test] [--dataset V]` | model vs baseline: accuracy, macro-F1, per-class P/R/F1, confusion, errors, latency, memory |
+| `diagnose --task T [--model V\|champion] [--split validation\|test] [--dataset V]` | deep diagnostics: per-class, institution & structure slices, calibration (ECE/Brier/T), selective abstention curve, critical error counts, top confusion pairs, promotion gate |
+| `experiment [summary \| list [--limit N]]` | reads persistent experiment log (`experiments.jsonl`) with hypotheses, fixed-benchmark deltas, and best models |
 | `runs list` / `runs show <id>` | saved evaluation runs |
 | `models list [--task]` / `models show T V` / `models compare T A B` | versions, champion and previous markers, top features per class, side-by-side per-class deltas |
 | `models gate T V` | promotion gate result, without promoting |
@@ -290,10 +307,11 @@ confusion for both model and baseline, plus the misclassified examples and infer
 ## 7. Procedures
 
 ### Human, in the GUI
-1. **Corpus**: drop files or a folder. Set institution, region and permission note for the batch.
+1. **Progress**: inspect the active store path, corpus vs unique syllabi, reviewed vs unreviewed counts, annotation history totals, dataset growth across snapshots, champion vs deterministic baseline metrics, promotion gate rejection reasons, experiment history, and prioritized next targets.
+2. **Corpus**: drop files or a folder. Set institution, region and permission note for the batch.
    The queue interprets them in the background.
-2. **Review → Next**: the source is on the left (PDF page with highlighted evidence, plus a list of
-   source rows) and records are on the right.
+3. **Review → Next**: the source is on the left (PDF page with highlighted evidence, plus a list of
+   source rows) and records are on the right. Open the **History** subtab to inspect the document's append-only annotation log.
    - Correct a value by editing it (Enter or blur saves). ✓ approves, ? marks it ambiguous.
    - *Not in source* or *Duplicate* deletes a record.
    - To add a missing record, click its source row(s) to select evidence, then use *Add record*.
@@ -307,6 +325,7 @@ confusion for both model and baseline, plus the misclassified examples and infer
 ### Coding agent, via the CLI
 ```bash
 export LAB_ACTOR=agent:<name>
+npm run lab -- overview --json                     # inspect active store, champions, gate blockers, underrepresented classes & experiments
 npm run lab -- next --json                         # pick a document
 npm run lab -- review show <docId> --json > view.json
 # read result.rows (source text) and result.annotation.records; write ops.json:
@@ -382,7 +401,7 @@ All routes are under `/api` on `127.0.0.1:3101`. JSON responses use `{ok, result
 error}`. HTTP status codes: 400 invalid input, 404 not found, 409 conflict, 423 locked. The
 default actor for writes is the body's `actor` (GUI default `human:developer`).
 
-`GET health, summary, documents?filters, documents/:id, documents/:id/source, next, queue,
+`GET health, summary, overview, experiments, documents?filters, documents/:id, documents/:id/source, next, queue,
 datasets, datasets/:v, datasets/:v/export, splits, jobs, jobs/:id, evaluations, evaluations/:id,
 models, models/:task/:v, models/:task/:v/gate, models/:task/compare/:a/:b, models/:task/:v/export`
 

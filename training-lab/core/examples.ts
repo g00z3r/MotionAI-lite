@@ -8,6 +8,9 @@ import { actorKey, type Annotation, type DateRole, type DocumentMeta, type Secti
 import { baselineDateRole, dateMentions, deriveDateRole, mentionInput, type DateMention, type DateRoleInput } from './tasks/dateRole';
 import { ruleSectionKind, sectionBlocks, sectionInput, type SectionBlock, type SectionInput } from './tasks/sectionKind';
 import { verificationFromStamps, type LabelSource } from './tasks/common';
+import { semanticCandidates } from './semanticCandidates';
+import { semanticItems } from './semanticReview';
+import { reviewedTaskLabel, semanticInput, taskLabels, type SemanticInput } from './tasks/semantic';
 
 export interface LabelPolicy { minVerification: 'verified' | 'independently-validated'; requireHuman: boolean }
 export const defaultPolicy: LabelPolicy = { minVerification: 'verified', requireHuman: false };
@@ -47,9 +50,24 @@ export function mentionViews(doc: LoadedDocument): MentionView[] {
   const complete = !!annotation && ['assessment', 'activity', 'exception', 'group'].every(k => annotation.coverage[k as 'assessment'])
     && dated.every(r => verificationRank[verificationOf(r)] >= 1);
   const verified = live.filter(r => verificationRank[verificationOf(r)] >= 1);
+  const mentionIds = new Set(mentions.map(m => m.id));
   return mentions.map(mention => {
     const baseline = baselineDateRole(mention, draft);
-    const explicit = annotation?.dateMentions.find(d => d.id === mention.id);
+    let explicit = annotation?.dateMentions.find(d => d.id === mention.id);
+    // Backward-compatible match for previously verified labels saved before upstream week-number / 2-digit-year fixes:
+    // matches an unmatched explicit label on the exact same row whose month matches and whose day or 2-digit year equals this mention's day.
+    if (!explicit && annotation?.dateMentions.length) {
+      const [, mMonth, mDay] = mention.date.split('-');
+      const rowMentionCount = mentions.filter(m => m.rowIndex === mention.rowIndex).length;
+      const candidates = annotation.dateMentions.filter(d => {
+        if (mentionIds.has(d.id)) return false;
+        const colon = d.id.indexOf(':');
+        if (colon < 0 || Number(d.id.slice(0, colon)) !== mention.rowIndex) return false;
+        const [dYear, dMonth, dDay] = d.id.slice(colon + 1).split('-');
+        return dMonth === mMonth && (dDay === mDay || dYear?.slice(2) === mDay || rowMentionCount === 1);
+      });
+      if (candidates.length === 1) explicit = candidates[0];
+    }
     if (explicit) {
       return { ...mention, baseline, gold: { label: explicit.label, source: { kind: 'explicit', verification: verificationFromStamps(explicit.verifiedBy), actors: [...new Set(explicit.verifiedBy.map(s => actorKey(s.actor)))] } } };
     }
@@ -86,7 +104,24 @@ export function documentExamples(doc: LoadedDocument, policy: LabelPolicy = defa
     id: `${doc.meta.docId}:${s.id}`, docId: doc.meta.docId, task: 'section-kind', label: s.gold!.label, baseline: s.proposed,
     labelSource: s.gold!.source, input: sectionInput(s),
   }));
-  return { dateRole, sectionKind };
+  const semantic: Example<SemanticInput>[] = [];
+  if (doc.layout && doc.annotation && doc.interpretation) {
+    const items = semanticItems(semanticCandidates(doc.interpretation.draft, doc.layout), doc.annotation);
+    for (const item of items) {
+      if (!item.candidate || !item.reviewed) continue;
+      const source: LabelSource = { kind: 'explicit', verification: item.verification, actors: item.verifiedActors };
+      if (!passes(source, policy)) continue;
+      if (item.reviewed.source?.some(ref => ref.rowIndex !== undefined && doc.layout?.rows[ref.rowIndex]?.text.slice(0,6000) !== ref.text)) continue;
+      const input = semanticInput(item, doc.layout, doc.interpretation.draft);
+      if (!input) continue;
+      for (const [task, baseline] of taskLabels(item.candidate.fact)) {
+        const label = reviewedTaskLabel(task, item);
+        if (!label) continue;
+        semantic.push({ id: `${doc.meta.docId}:${item.id}`, docId: doc.meta.docId, task, label, baseline, labelSource: source, input });
+      }
+    }
+  }
+  return { dateRole, sectionKind, semantic };
 }
 
 /** Gold records of a complete document, for document-level interpreter evaluation. */
@@ -99,6 +134,10 @@ export function goldDocument(doc: LoadedDocument, policy: LabelPolicy = defaultP
     actors: [...new Set(r.verifiedBy.map(s => actorKey(s.actor)))], failureCategory: r.failureCategory ?? [],
   }));
   const allPass = records.every(r => passes({ kind: 'derived', verification: r.verification, actors: r.actors }, policy));
-  return { docId: annotation.docId, status: annotation.status, coverage: annotation.coverage, usable: annotation.status === 'complete' && allPass, records };
+  const semantic = semanticItems([],annotation).flatMap(item => item.reviewed &&
+    passes({ kind:'explicit',verification:item.verification,actors:item.verifiedActors },policy)
+    ? [{ id:item.id,observation:item.reviewed.observation,verification:item.verification }] : []);
+  return { docId: annotation.docId, status: annotation.status, coverage: annotation.coverage, usable: annotation.status === 'complete' && allPass, records,
+    ...(semantic.length ? { semantic: { annotationRev:annotation.rev, items:semantic } } : {}) };
 }
 export type GoldDocument = NonNullable<ReturnType<typeof goldDocument>>;

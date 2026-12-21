@@ -7,7 +7,9 @@ import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-export const labDir = () => resolve(process.env.LAB_DIR || 'data/training-lab');
+export const DEFAULT_LAB_DIR = 'data/training-lab-2026';
+export const labDir = () => resolve(process.env.LAB_DIR || DEFAULT_LAB_DIR);
+export const isDefaultLabDir = () => !process.env.LAB_DIR || resolve(process.env.LAB_DIR) === resolve(DEFAULT_LAB_DIR);
 export const labPath = (...parts: string[]) => join(labDir(), ...parts);
 export const docDir = (docId: string) => labPath('documents', safeId(docId));
 

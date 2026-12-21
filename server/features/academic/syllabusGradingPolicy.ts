@@ -1,5 +1,6 @@
 import type { GradingPolicy, GradingRule, GradingScheme, SourceEvidence } from '../../../shared/types';
 import { rowEvidence, type PdfRow } from './pdfLayout';
+import { gradingSelection } from '../../../shared/gradingEngine';
 
 const WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
@@ -193,6 +194,7 @@ export function extractGradingPolicyWithRows(rows: PdfRow[]): ExtractedGradingPo
   const evidence: SourceEvidence[] = [];
   const schemeRowTexts = new Set<string>();
   const hasConditionalPass = conditionalPassRule.test(fullText);
+  const selectionEvidence = rows.filter(row => gradingSelection(row.text)).slice(0,3).map(rowEvidence);
 
   // Pass 0: Tabular multi-scheme grading table (e.g. "Evaluation | Option A | Option B")
   for (let i = 0; i < rows.length; i++) {
@@ -243,11 +245,11 @@ export function extractGradingPolicyWithRows(rows: PdfRow[]): ExtractedGradingPo
         totalWeightPercent: col.rules.reduce((sum, r) => sum + r.weightPercent, 0),
       }));
       const allValid = tableSchemes.every(s => Math.abs(s.totalWeightPercent - 100) <= 0.5) && !hasConditionalPass;
-      const highest = /\b(?:higher|highest|best|maximum|automatically|whichever)\b/i.test(fullText);
+      const selection = gradingSelection(fullText);
       return {
         policy: {
           mode: allValid ? 'schemes' : 'informational',
-          selection: highest ? 'highest' : 'studentChoice',
+          selection,
           schemes: tableSchemes,
           executable: allValid,
           limitationNote: hasConditionalPass
@@ -255,7 +257,7 @@ export function extractGradingPolicyWithRows(rows: PdfRow[]): ExtractedGradingPo
             : allValid
               ? undefined
               : 'Alternative grading schemes do not sum to 100%; verify rules in the syllabus.',
-          evidence: tableEvidence.slice(0, 20),
+          evidence: [...selectionEvidence,...tableEvidence].slice(0, 20),
         },
         schemeRowTexts: tableRowTexts,
       };
@@ -295,11 +297,11 @@ export function extractGradingPolicyWithRows(rows: PdfRow[]): ExtractedGradingPo
 
   if (schemes.length >= 2) {
     const allValid = schemes.every(s => Math.abs(s.totalWeightPercent - 100) <= 0.5) && !hasConditionalPass;
-    const highest = /\b(?:higher|highest|best|maximum|automatically|whichever)\b/i.test(fullText);
+    const selection = gradingSelection(fullText);
     return {
       policy: {
         mode: allValid ? 'schemes' : 'informational',
-        selection: highest ? 'highest' : 'studentChoice',
+        selection,
         schemes,
         executable: allValid,
         limitationNote: hasConditionalPass
@@ -307,7 +309,7 @@ export function extractGradingPolicyWithRows(rows: PdfRow[]): ExtractedGradingPo
           : allValid
             ? undefined
             : 'Alternative grading schemes do not sum to 100%; verify rules in the syllabus.',
-        evidence: evidence.slice(0, 20),
+        evidence: [...selectionEvidence,...evidence].slice(0, 20),
       },
       schemeRowTexts,
     };

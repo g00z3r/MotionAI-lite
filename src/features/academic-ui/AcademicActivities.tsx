@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AcademicActivity, DraftActivity } from '../../../shared/types';
 import { academicOccurrences, activityAt, calendarDay, activityLabels } from '../../../shared/academicCalendar';
 import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
+import { describeAssessmentContribution } from '../../../shared/gradingEngine';
 import { services } from '../../api';
 import type { EditorProps } from './Editors';
 import { ActivityFields, Evidence } from './SyllabusReview';
@@ -75,7 +76,8 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
     {rows.map(item => {
       const current = activityAt(item, s.today);
       const detail = assessments
-        ? [item.dueDate ? monthDay(item.dueDate) : 'Date to be announced', item.weightPercent == null ? 'Weight unknown' : item.weightPercent + '%']
+        ? [item.dueDate ? monthDay(item.dueDate) : 'Date to be announced',
+          describeAssessmentContribution(item.title,item.weightPercent,s.courses.find(course=>course.id===item.courseId)?.details?.gradingPolicy,item.parentTitle)]
         : [activityLabels[item.kind], current.optional ? 'Optional' : current.confirmed ? 'Confirmed' : 'Unconfirmed',
           current.schedule ? current.schedule.weekdays.map(day => classWeekdays[day - 1]).join(', ') + ' · ' +
             current.schedule.startTime + '–' + current.schedule.endTime : 'Times unknown', current.location, current.person];

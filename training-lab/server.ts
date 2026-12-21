@@ -11,8 +11,11 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { facets, importDocument, listDocuments, readMeta, readSource, setMeta, summarizeImport, type ImportResult } from './core/corpus';
+import { readDedupeReport } from './core/dedupe';
 import { buildDataset, exportDataset, listDatasets, readManifest } from './core/dataset';
 import { listRuns } from './core/evaluate';
+import { listExperiments, summarizeExperiments } from './core/experiments';
+import { trainingOverview } from './core/overview';
 import { nextDocument } from './core/prioritize';
 import { enqueue, queueStatus, retryFailed, runQueue } from './core/queue';
 import { exportModel, listModels, promote, promotionGate, rollback, showModel, compareModels } from './core/registry';
@@ -20,8 +23,9 @@ import { applyPatch } from './core/review';
 import { exportBatch, importBatch } from './core/batch';
 import { parseActor, tasks, type TaskName } from './core/schemas';
 import { checkSplits, readSplits } from './core/splits';
-import { LabError, labDir, labPath, readJson } from './core/storage';
-import { reviewView } from './core/view';
+import { DEFAULT_LAB_DIR, LabError, isDefaultLabDir, labDir, labPath, readJson } from './core/storage';
+import { reviewView, semanticGradeView } from './core/view';
+import { importSemanticResponses, semanticBundle } from './core/semanticBatch';
 
 const app = express();
 const port = Number(process.env.LAB_PORT || 3101);
@@ -64,7 +68,7 @@ function startJob(kind: string, args: string[]) {
     }
   });
   child.stderr.on('data', chunk => { const text = String(chunk).trim(); if (text && !/DeprecationWarning|trace-deprecation/.test(text)) job.log.push({ stderr: text.slice(0, 2000) }); });
-  child.on('exit', code => { if (job.status === 'running') { job.status = code === 0 ? 'done' : 'failed'; job.error ??= { message: `Process exited with code ${code}` }; } });
+  child.on('exit', code => { invalidateOverview(); if (job.status === 'running') { job.status = code === 0 ? 'done' : 'failed'; job.error ??= { message: `Process exited with code ${code}` }; } });
   return job;
 }
 
@@ -78,12 +82,47 @@ async function workQueue() {
 }
 setInterval(() => { void workQueue(); }, 3000).unref();
 
+// ---------- Overview cache (invalidated on any POST mutation or after 15s) ----------
+let overviewCache: { at: number; store: string; promise: Promise<Awaited<ReturnType<typeof trainingOverview>>> } | undefined;
+const OVERVIEW_TTL_MS = 15_000;
+function invalidateOverview() { overviewCache = undefined; }
+app.use('/api', (req, _res, next) => { if (req.method !== 'GET') invalidateOverview(); next(); });
+function cachedOverview(fresh = false) {
+  const store = labDir();
+  if (!fresh && overviewCache && overviewCache.store === store && Date.now() - overviewCache.at < OVERVIEW_TTL_MS) {
+    return overviewCache.promise;
+  }
+  const promise = trainingOverview().catch(err => { overviewCache = undefined; throw err; });
+  overviewCache = { at: Date.now(), store, promise };
+  return promise;
+}
+
 // ---------- API ----------
-app.get('/api/health', route(async () => ({ ok: true, store: labDir() })));
+app.get('/api/health', route(async () => ({ ok: true, store: labDir(), isCanonicalDefault: isDefaultLabDir(), canonicalDefault: resolve(DEFAULT_LAB_DIR) })));
 app.get('/api/summary', route(async () => {
-  const documents = await listDocuments();
-  return { store: labDir(), documents: documents.length, facets: facets(documents), queue: { ...(await queueStatus()), workerBusy }, datasets: (await listDatasets()).length, models: (await listModels()).champions };
+  const [documents, queue, datasets, models, dedupe] = await Promise.all([listDocuments(), queueStatus(), listDatasets(), listModels(), readDedupeReport()]);
+  const f = facets(documents);
+  const reviewedDocuments = (f.status.complete ?? 0) + (f.status['in-progress'] ?? 0) + (f.status.flagged ?? 0);
+  const unreviewedDocuments = (f.status.unreviewed ?? 0) + (f.status['not-interpreted'] ?? 0);
+  const championCount = Object.values(models.champions).filter(Boolean).length;
+  return {
+    store: labDir(),
+    isCanonicalDefault: isDefaultLabDir(),
+    canonicalDefault: resolve(DEFAULT_LAB_DIR),
+    documents: documents.length,
+    uniqueSyllabi: dedupe ? dedupe.canonicalDocumentCount : documents.length,
+    reviewedDocuments,
+    unreviewedDocuments,
+    facets: f,
+    queue: { ...queue, workerBusy },
+    datasets: datasets.length,
+    totalModels: models.models.length,
+    championCount,
+    models: models.champions,
+  };
 }));
+app.get('/api/overview', route(async req => cachedOverview(req.query.fresh === '1')));
+app.get('/api/experiments', route(async () => ({ summary: await summarizeExperiments(), experiments: await listExperiments() })));
 app.get('/api/documents', route(async req => {
   const q = req.query as Record<string, string | undefined>;
   const documents = await listDocuments({ institution: q.institution, discipline: q.discipline, status: q.status, format: q.format, search: q.search });
@@ -113,6 +152,11 @@ app.get('/api/documents/:id/source', async (req, res) => {
   } catch (error) { res.status(404).json({ ok: false, error: { message: (error as Error).message } }); }
 });
 app.post('/api/documents/:id/ops', route(async req => applyPatch(String(req.params.id), { baseRev: req.body.baseRev, ops: req.body.ops ?? [] }, actorOf(req), req.body.mode)));
+app.post('/api/documents/:id/semantic/export', route(async req => semanticBundle({
+  docId: String(req.params.id), whole: req.body.whole, kind: req.body.kind, offset: req.body.offset, limit: req.body.limit,
+})));
+app.post('/api/documents/:id/semantic/grade', route(async req => semanticGradeView(String(req.params.id), req.body.scenario)));
+app.post('/api/semantic/import', route(async req => importSemanticResponses(String(req.body.content ?? ''), actorOf(req))));
 app.post('/api/documents/:id/meta', route(async req => setMeta(String(req.params.id), req.body.patch ?? {})));
 app.post('/api/documents/:id/reinterpret', route(async req => { const r = await enqueue([String(req.params.id)], { force: true }); void workQueue(); return r; }));
 app.get('/api/next', route(async () => nextDocument()));
@@ -130,12 +174,14 @@ app.get('/api/datasets/:version/export', async (req, res) => {
 app.get('/api/splits', route(async () => readSplits()));
 
 app.post('/api/jobs/train', route(async req => {
+  if (req.body.all === true) return startJob('train-all', ['train-all', ...(req.body.datasetVersion ? ['--dataset', String(req.body.datasetVersion)] : [])]);
   const task = taskParam(req.body.task);
   return startJob('train', ['train', '--task', task, ...(req.body.datasetVersion ? ['--dataset', String(req.body.datasetVersion)] : [])]);
 }));
 app.post('/api/jobs/evaluate', route(async req => {
   const split = ['validation', 'test'].includes(req.body.split) ? String(req.body.split) : 'validation';
   if (req.body.kind === 'interpreter') return startJob('evaluate-interpreter', ['evaluate', '--interpreter', '--split', split]);
+  if (req.body.kind === 'semantic-audit') return startJob('semantic-audit', ['semantic', 'evaluate', '--split', split]);
   const task = taskParam(req.body.task);
   return startJob('evaluate-model', ['evaluate', '--task', task, '--model', String(req.body.model ?? 'champion'), '--split', split]);
 }));

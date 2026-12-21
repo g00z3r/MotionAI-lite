@@ -1,0 +1,341 @@
+// Lab-only hybrid end-to-end extraction evaluator (never touches production importer).
+// Applies trained Lab models with calibrated confidence thresholds (selective abstention)
+// on top of the deterministic SyllabusDraft and evaluates against fully reviewed gold
+// documents using the exact same compareDocument() metrics as evaluateInterpreter().
+import { latestDataset, readGoldDocuments } from './dataset';
+import { compareDocument, saveRun } from './evaluate';
+import { loadDocument } from './examples';
+import { predict, type ModelArtifact } from './learn/predict';
+import { ratio } from './metrics';
+import { draftRecords, type DraftRecord } from './records';
+import { championOf, listModels } from './registry';
+import { recordKinds, type SplitName, type TaskName } from './schemas';
+import { semanticCandidates } from './semanticCandidates';
+import { LabError } from './storage';
+import { dateMentions, mentionInput } from './tasks/dateRole';
+import { semanticInput } from './tasks/semantic';
+import { loadModel } from './train';
+import { academicTitleKey } from '../../shared/syllabusReview';
+
+export interface HybridThresholds {
+  assessmentReject: number;
+  teachingReject: number;
+  teachingReclassify: number;
+  dateDeadline: number;
+  dateRelease: number;
+  reconciliationMerge: number;
+  completenessSuppress: number;
+}
+
+export const defaultHybridThresholds: HybridThresholds = {
+  assessmentReject: 0.62,
+  teachingReject: 0.58,
+  teachingReclassify: 0.72,
+  dateDeadline: 0.60,
+  dateRelease: 0.68,
+  reconciliationMerge: 0.70,
+  completenessSuppress: 0.60,
+};
+
+async function loadBestModel(task: TaskName, explicit?: Record<string, string>): Promise<ModelArtifact | undefined> {
+  const version = explicit?.[task] ?? (await championOf(task))
+    ?? (await listModels(task)).models.filter(m => !m.stale).sort((a, b) => (b.validationMacroF1 ?? -1) - (a.validationMacroF1 ?? -1))[0]?.version;
+  return version ? loadModel(task, version).catch(() => undefined) : undefined;
+}
+
+const teachTypeToActivityKind: Record<string, string> = {
+  lecture: 'lecture',
+  tutorial: 'tutorial',
+  lab: 'lab',
+  seminar: 'seminar',
+  workshop: 'workshop',
+  'office-hours': 'officeHours',
+  'help-session': 'officeHours',
+};
+
+function normTokens(text: string): string[] {
+  return academicTitleKey(text).split(/\s+/).filter(w => w.length >= 3);
+}
+
+function titleOverlap(a: string, b: string): number {
+  const ta = normTokens(a), tb = normTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  const sa = new Set(ta), sb = new Set(tb);
+  let inter = 0;
+  for (const w of sa) if (sb.has(w)) inter++;
+  return inter / Math.min(sa.size, sb.size);
+}
+
+function summarizeDocs(perDocument: ReturnType<typeof compareDocument>[]) {
+  const sum = (key: keyof ReturnType<typeof compareDocument>) => perDocument.reduce((s, d) => s + (Number(d[key]) || 0), 0);
+  const fieldTotals: Record<string, { tp: number; fp: number; fn: number }> = {};
+  for (const doc of perDocument) {
+    for (const [key, c] of Object.entries(doc.fields)) {
+      const t = fieldTotals[key] ??= { tp: 0, fp: 0, fn: 0 };
+      t.tp += c.tp; t.fp += c.fp; t.fn += c.fn;
+    }
+  }
+  const micro = Object.values(fieldTotals).reduce((a, t) => ({ tp: a.tp + t.tp, fp: a.fp + t.fp, fn: a.fn + t.fn }), { tp: 0, fp: 0, fn: 0 });
+  const byKind = Object.fromEntries(recordKinds.map(kind => {
+    const totals = perDocument.reduce((total, doc) => ({
+      gold: total.gold + doc.recordsByKind[kind].gold,
+      predicted: total.predicted + doc.recordsByKind[kind].predicted,
+      matched: total.matched + doc.recordsByKind[kind].matched,
+    }), { gold: 0, predicted: 0, matched: 0 });
+    return [kind, { ...totals, precision: ratio(totals.matched, totals.predicted), recall: ratio(totals.matched, totals.gold) }];
+  }));
+  const matched = sum('matched'), pred = sum('predictedRecords'), gold = sum('goldRecords');
+  const recP = ratio(matched, pred) ?? 0;
+  const recR = ratio(matched, gold) ?? 0;
+  const recF1 = recP + recR > 0 ? Math.round((2 * recP * recR / (recP + recR)) * 10000) / 10000 : 0;
+  return {
+    records: {
+      gold, predicted: pred, matched,
+      precision: recP, recall: recR, f1: recF1,
+      missing: sum('missing'), fabricatedOrDuplicate: sum('fabricated'),
+      byKind,
+    },
+    fieldsMicro: { ...micro, precision: ratio(micro.tp, micro.tp + micro.fp), recall: ratio(micro.tp, micro.tp + micro.fn) },
+    deadlines: { accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), correct: sum('deadlineCorrect'), checked: sum('deadlineChecked') },
+    releaseDates: { accuracy: ratio(sum('releaseCorrect'), sum('releaseChecked')), checked: sum('releaseChecked'), roleSwaps: sum('roleSwaps') },
+    gradingPolicy: { accuracy: ratio(perDocument.filter(d => d.policyCorrect).length, perDocument.filter(d => d.policyChecked).length), checked: perDocument.filter(d => d.policyChecked).length },
+    manualCorrectionBurden: sum('missing') + sum('fabricated') + sum('fieldErrors'),
+    completeDocuments: { correct: perDocument.filter(d => d.correct).length, of: perDocument.length },
+  };
+}
+
+/**
+ * Evaluate Deterministic Baseline vs Hybrid (Deterministic + Trained Lab Models)
+ * on all fully reviewed gold documents in a split.
+ */
+export async function evaluateHybridEndToEnd(options: {
+  datasetVersion?: string;
+  split?: SplitName;
+  allowTest?: boolean;
+  models?: Partial<Record<TaskName, string>>;
+  thresholds?: Partial<HybridThresholds>;
+  save?: boolean;
+} = {}) {
+  const split = options.split ?? 'validation';
+  if (split === 'test' && !options.allowTest) throw new LabError('TEST_SPLIT', 'Test split is locked.');
+  const datasetVersion = options.datasetVersion ?? (await latestDataset()).version;
+  const thresholds: HybridThresholds = { ...defaultHybridThresholds, ...options.thresholds };
+
+  const models: Partial<Record<TaskName, ModelArtifact>> = {
+    'assessment-type': await loadBestModel('assessment-type', options.models),
+    'teaching-type': await loadBestModel('teaching-type', options.models),
+    'date-role': await loadBestModel('date-role', options.models),
+    reconciliation: await loadBestModel('reconciliation', options.models),
+    completeness: await loadBestModel('completeness', options.models),
+  };
+
+  const golds = (await readGoldDocuments(datasetVersion)).filter(d => d.split === split && d.usable);
+  const baseDocs: ReturnType<typeof compareDocument>[] = [];
+  const hybridDocs: ReturnType<typeof compareDocument>[] = [];
+  const actions = {
+    assessmentsRejected: 0,
+    activitiesRejected: 0,
+    activitiesReclassified: 0,
+    deadlinesRecovered: 0,
+    releaseSwapsFixed: 0,
+    duplicatesMerged: 0,
+    auditPromptsTotal: 0,
+    auditPromptsSuppressed: 0,
+  };
+
+  for (const gold of golds) {
+    const doc = await loadDocument(gold.docId);
+    if (!doc.layout || !doc.interpretation || !doc.period) continue;
+    const draft = doc.interpretation.draft;
+    const layout = doc.layout;
+    const baseRecords = draftRecords(draft, layout.rows);
+    baseDocs.push(compareDocument(baseRecords, gold, doc.interpretation.resolutionTasks));
+
+    // Deep-clone predicted records for hybrid refinement
+    let records: DraftRecord[] = JSON.parse(JSON.stringify(baseRecords));
+    const candidates = semanticCandidates(draft, layout);
+    const candById = new Map(candidates.map(c => [c.id, c]));
+
+    // 1. Assessment-type filtering (reject hallucinated policy prose / headers)
+    if (models['assessment-type']) {
+      const dropIds = new Set<string>();
+      for (const r of records) {
+        if (r.kind !== 'assessment') continue;
+        const cand = candById.get(r.id);
+        if (!cand) continue;
+        const inp = semanticInput({ id: cand.id, candidate: cand.observation, original: cand.observation, originalSource: [], reviewed: undefined, proposals: [], verification: 'proposed', verifiedActors: [] }, layout, draft);
+        if (!inp) continue;
+        const pred = predict(models['assessment-type'], inp);
+        if (pred.label === 'reject' && pred.confidence >= thresholds.assessmentReject) {
+          dropIds.add(r.id);
+          actions.assessmentsRejected++;
+        }
+      }
+      records = records.filter(r => !dropIds.has(r.id));
+    }
+
+    // 2. Teaching-type filtering & kind refinement
+    if (models['teaching-type']) {
+      const dropIds = new Set<string>();
+      for (const r of records) {
+        if (r.kind !== 'activity') continue;
+        const cand = candById.get(r.id);
+        if (!cand) continue;
+        const inp = semanticInput({ id: cand.id, candidate: cand.observation, original: cand.observation, originalSource: [], reviewed: undefined, proposals: [], verification: 'proposed', verifiedActors: [] }, layout, draft);
+        if (!inp) continue;
+        const pred = predict(models['teaching-type'], inp);
+        if (pred.label === 'reject' && pred.confidence >= thresholds.teachingReject) {
+          dropIds.add(r.id);
+          actions.activitiesRejected++;
+        } else if (pred.label !== 'reject' && pred.confidence >= thresholds.teachingReclassify) {
+          const mapped = teachTypeToActivityKind[pred.label];
+          if (mapped && r.value.kind !== mapped) {
+            r.value.kind = mapped;
+            actions.activitiesReclassified++;
+          }
+        }
+      }
+      records = records.filter(r => !dropIds.has(r.id));
+    }
+
+    // 3. Date-role deadline recovery & release-swap guard
+    if (models['date-role']) {
+      const term = draft.details?.term ?? doc.meta.term?.value;
+      const mentions = dateMentions(layout, doc.period, term);
+      const scored = mentions.map(m => ({ m, pred: predict(models['date-role']!, mentionInput(m)) }));
+
+      // Guard against release dates wrongly stored as dueDate
+      for (const r of records) {
+        if (r.kind !== 'assessment' || !r.value.dueDate) continue;
+        const evRows = new Set(r.evidence.map(e => e.rowIndex).filter((x): x is number => x !== undefined));
+        const matchingRelease = scored.find(s =>
+          s.m.date === r.value.dueDate && evRows.has(s.m.rowIndex)
+          && s.pred.label === 'release' && s.pred.confidence >= thresholds.dateRelease,
+        );
+        if (matchingRelease) {
+          r.value.releaseDate = r.value.dueDate;
+          r.value.dueDate = null;
+          actions.releaseSwapsFixed++;
+        }
+      }
+
+      // Recover missing dueDates from high-confidence predicted deadline mentions matching assessment title
+      for (const r of records) {
+        if (r.kind !== 'assessment' || r.value.dueDate) continue;
+        const title = String(r.value.title ?? '');
+        const key = academicTitleKey(title);
+        if (key.length < 4) continue;
+        const evRows = new Set(r.evidence.map(e => e.rowIndex).filter((x): x is number => x !== undefined));
+        const match = scored.find(s => {
+          if (s.pred.label !== 'deadline' || s.pred.confidence < thresholds.dateDeadline) return false;
+          if (evRows.has(s.m.rowIndex)) return true;
+          const rowText = `${s.m.previous} ${s.m.text}`;
+          return academicTitleKey(rowText).includes(key) || titleOverlap(title, s.m.text) >= 0.75;
+        });
+        if (match) {
+          r.value.dueDate = match.m.date;
+          if (!r.value.deadlineStatus || r.value.deadlineStatus === 'unknown') r.value.deadlineStatus = 'stated';
+          actions.deadlinesRecovered++;
+        }
+      }
+    }
+
+    // 4. Duplicate assessment reconciliation (merge repeated assessment records using reconciliation model)
+    if (models.reconciliation) {
+      const assessments = records.filter(r => r.kind === 'assessment');
+      const mergedAway = new Set<string>();
+      for (let i = 0; i < assessments.length; i++) {
+        if (mergedAway.has(assessments[i].id)) continue;
+        for (let j = i + 1; j < assessments.length; j++) {
+          if (mergedAway.has(assessments[j].id)) continue;
+          const a = assessments[i], b = assessments[j];
+          const ta = String(a.value.title ?? ''), tb = String(b.value.title ?? '');
+          const ov = titleOverlap(ta, tb);
+          const sameWeight = a.value.weightPercent != null && b.value.weightPercent != null && a.value.weightPercent === b.value.weightPercent;
+          const sameDate = a.value.dueDate != null && b.value.dueDate != null && a.value.dueDate === b.value.dueDate;
+          const diffWeight = a.value.weightPercent != null && b.value.weightPercent != null && a.value.weightPercent !== b.value.weightPercent;
+          const diffDate = a.value.dueDate != null && b.value.dueDate != null && a.value.dueDate !== b.value.dueDate;
+          if (diffWeight || diffDate) continue;
+          if (ov < 0.65 && !(sameWeight && ov >= 0.45) && !(sameDate && ov >= 0.45)) continue;
+          const row0 = a.evidence[0]?.rowIndex, row1 = b.evidence[0]?.rowIndex;
+          if (row0 === undefined || row1 === undefined) continue;
+          const pairCand = {
+            id: `pair-${a.id}-${b.id}`,
+            candidate: {
+              fact: { kind: 'relation' as const, type: 'same-record' as const, from: a.id, to: b.id },
+              state: 'derived' as const,
+              evidence: [{ row: row0 }, { row: row1 }],
+            },
+            original: null,
+            originalSource: [],
+            reviewed: undefined,
+            proposals: [],
+            verification: 'proposed' as const,
+            verifiedActors: [],
+          };
+          const inp = semanticInput(pairCand, layout, draft);
+          if (!inp) continue;
+          const pred = predict(models.reconciliation, inp);
+          if (pred.label === 'same-record' && pred.confidence >= thresholds.reconciliationMerge) {
+            // Merge non-null fields from b into a and drop b
+            if (a.value.weightPercent == null && b.value.weightPercent != null) a.value.weightPercent = b.value.weightPercent;
+            if (a.value.dueDate == null && b.value.dueDate != null) {
+              a.value.dueDate = b.value.dueDate;
+              a.value.deadlineStatus = b.value.deadlineStatus;
+            }
+            if (a.value.releaseDate == null && b.value.releaseDate != null) a.value.releaseDate = b.value.releaseDate;
+            mergedAway.add(b.id);
+            actions.duplicatesMerged++;
+          }
+        }
+      }
+      records = records.filter(r => !mergedAway.has(r.id));
+    }
+
+    // 5. Audit prompt noise suppression (completeness model)
+    if (models.completeness) {
+      for (const cand of candidates) {
+        if (cand.observation.fact.kind !== 'audit') continue;
+        actions.auditPromptsTotal++;
+        const inp = semanticInput({ id: cand.id, candidate: cand.observation, original: cand.observation, originalSource: [], reviewed: undefined, proposals: [], verification: 'proposed', verifiedActors: [] }, layout, draft);
+        if (!inp) continue;
+        const pred = predict(models.completeness, inp);
+        if ((pred.label === 'false-alarm' || pred.label === 'resolved') && pred.confidence >= thresholds.completenessSuppress) {
+          actions.auditPromptsSuppressed++;
+        }
+      }
+    }
+
+    hybridDocs.push(compareDocument(records, gold, doc.interpretation.resolutionTasks));
+  }
+
+  const baseline = summarizeDocs(baseDocs);
+  const hybrid = summarizeDocs(hybridDocs);
+  const result = {
+    datasetVersion,
+    split,
+    documentsEvaluated: baseDocs.length,
+    modelsUsed: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v?.modelVersion ?? null])),
+    thresholds,
+    actions,
+    baseline,
+    hybrid,
+    deltas: {
+      recordPrecision: Math.round((hybrid.records.precision - baseline.records.precision) * 10000) / 10000,
+      recordRecall: Math.round((hybrid.records.recall - baseline.records.recall) * 10000) / 10000,
+      recordF1: Math.round((hybrid.records.f1 - baseline.records.f1) * 10000) / 10000,
+      fabricatedOrDuplicateDelta: hybrid.records.fabricatedOrDuplicate - baseline.records.fabricatedOrDuplicate,
+      deadlineAccuracyDelta: hybrid.deadlines.accuracy != null && baseline.deadlines.accuracy != null
+        ? Math.round((hybrid.deadlines.accuracy - baseline.deadlines.accuracy) * 10000) / 10000 : null,
+      manualCorrectionBurdenDelta: hybrid.manualCorrectionBurden - baseline.manualCorrectionBurden,
+      auditPromptReductionRate: ratio(actions.auditPromptsSuppressed, actions.auditPromptsTotal),
+    },
+    perDocument: baseDocs.map((b, i) => ({
+      docId: b.docId,
+      base: { matched: b.matched, missing: b.missing, fabricated: b.fabricated, fieldErrors: b.fieldErrors, deadlines: `${b.deadlineCorrect}/${b.deadlineChecked}` },
+      hybrid: { matched: hybridDocs[i].matched, missing: hybridDocs[i].missing, fabricated: hybridDocs[i].fabricated, fieldErrors: hybridDocs[i].fieldErrors, deadlines: `${hybridDocs[i].deadlineCorrect}/${hybridDocs[i].deadlineChecked}` },
+    })),
+    limitations: 'Bounded Lab-only hybrid evaluation on 9 fully reviewed development-validation syllabi (McMaster, McGill, Carleton, Western, Queens); production importer remains unmodified. Audit prompt suppression measures candidate-cue filtering rate.',
+  };
+  return options.save === false ? result : saveRun('hybrid-end-to-end', result);
+}

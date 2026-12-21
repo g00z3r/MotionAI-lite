@@ -3,6 +3,11 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { facets, importPaths, listDocIds, listDocuments, readMeta, setMeta } from './core/corpus';
+import { activeFocusQueue, applyReviewBatch, type BatchReviewPatch } from './core/active';
+import { analyzeCorpusDuplicates } from './core/dedupe';
+import { diagnoseModel } from './core/diagnostics';
+import { listExperiments, summarizeExperiments } from './core/experiments';
+import { trainingOverview } from './core/overview';
 import { buildDataset, exportDataset, importDataset, listDatasets, readManifest } from './core/dataset';
 import { evaluateInterpreter, evaluateModel, listRuns } from './core/evaluate';
 import { importLegacyFixtures } from './core/legacy';
@@ -13,18 +18,23 @@ import { championOf, compareModels, exportModel, listModels, promote, promotionG
 import { applyPatch, readHistory, type ReviewMode } from './core/review';
 import { exportBatch, importBatch } from './core/batch';
 import { LAB_SCHEMA_VERSION, parseActor, patchSchema, tasks, type Actor, type SplitName, type TaskName } from './core/schemas';
-import { assignSplits, checkSplits, readSplits } from './core/splits';
+import { semanticTasks } from './core/semanticSchema';
+import { assignSplits, checkSplits, readSplits, reserveInstitution } from './core/splits';
 import { LabError, docDir, exists, labDir, labPath, readJson, writeJson } from './core/storage';
 import { train } from './core/train';
-import { reviewView } from './core/view';
+import { reviewView, semanticGradeView } from './core/view';
+import { exportSemanticBatch, importSemanticBatch } from './core/semanticBatch';
+import { evaluateSemanticCoverage } from './core/semanticEvaluate';
 
 const HELP = `Motion Training Lab CLI  (npm run lab -- <command> [options] [--json])
 
 Corpus
   status                                   Overview of corpus, queue, datasets and models
+  overview                                 Full training progress, champions, gate rejections, class gaps & AI next steps
   import <files|folders...>                Import PDF/DOCX/TXT files (folders recursively)
       [--institution X] [--region Y] [--url U] [--permission "note"] [--no-queue]
   list [--institution X] [--discipline D] [--status S] [--format F] [--search Q]
+  dedupe [--write] [--near-threshold 0.85] Audit duplicates, near-duplicates, revisions and clones
   show <docId>                             Metadata, status and history size
   meta set <docId> [--institution X] [--region Y] [--course-code C] [--discipline D]
       [--term T] [--period YYYY-MM-DD..YYYY-MM-DD] [--tags a,b] [--permission "note"]
@@ -32,6 +42,10 @@ Queue
   queue status | run [--limit N] | retry-failed | recover | enqueue <docId...> [--force]
 Review
   next                                     Next document by priority (with audit picks)
+  focus --task T [--split train|validation|both] [--limit N] [--max-per-doc N] [--target a,b] [--disagreements]
+                                           AI-native active learning queue with compact source packets
+  review-batch <patches.json> --actor TYPE:ID [--mode verify|propose] [--dry-run]
+                                           Validate and apply verified patches across multiple docs
   review show <docId> [--history] [--no-rows]
   annotate <docId> --patch ops.json --actor TYPE:ID [--mode propose|verify]
   approve <docId> (--document | --record ID [--field F]) --actor TYPE:ID [--mode verify]
@@ -39,15 +53,25 @@ Review
   legacy import                            Add earlier evaluation fixtures as legacy checks
   batch export --out DIR [--limit N] [--docs a,b]
   batch import <responses.jsonl> --actor external-ai:NAME
+  semantic export <docId> --out DIR [--whole | --kind KIND] [--offset N] [--limit N]
+  semantic import <responses.jsonl> --actor external-ai:NAME
+  semantic grade <docId> --scenario FILE.json
+  semantic evaluate [--dataset V] [--split validation|test]
 Datasets and splits
   dataset build [--min verified|independently-validated] [--require-human]
   dataset list | show <version> | export <version> --out FILE.zip | import FILE.zip
   splits assign | check | show
+  splits reserve-institution "Institution Name"
 Models
-  train --task date-role|section-kind [--dataset V] [--grid 0.3,1,3,10] [--epochs 300]
-      [--lr 0.05] [--min-df 2] [--class-weight balanced|none] [--numeric-weight 0.5]
+  train --task TASK [--dataset V] [--arch auto|logistic|linear-svm] [--grid 0.3,1,3,10] [--epochs 250]
+      [--lr 0.05] [--min-df 2] [--class-weight auto|sqrt-balanced|balanced|none] [--numeric-weight 0.5]
+      [--selection auto|grouped-cv|validation] [--no-calibrate]
+  train-all [--dataset V] [--semantic-only]
   evaluate --interpreter [--split validation|test|all] [--allow-test] [--no-rerun]
   evaluate --task T [--model VERSION|champion] [--split validation|test] [--dataset V]
+  diagnose --task T [--model VERSION|champion] [--split validation|test] [--dataset V]
+                                           Per-class, institution/structure slices, calibration, abstention & critical errors
+  experiment [summary | list [--limit N]]  Inspect persistent experiment history and best models
   runs list | show <runId>
   models list [--task T] | show T V | compare T A B | gate T V
   models promote T V [--force --reason "..."] | rollback T [--reason "..."] | export T V --out FILE.zip
@@ -57,7 +81,7 @@ Maintenance
 
 Actors: human:NAME, agent:NAME, automatic:NAME, external-ai:NAME, legacy-fixture:NAME.
 Set LAB_ACTOR to avoid repeating --actor. Agents propose by default; pass --mode verify to verify.
-Store: ${'${LAB_DIR:-data/training-lab}'}`;
+Store: ${'${LAB_DIR:-data/training-lab-2026}'}`;
 
 interface Args { positional: string[]; flags: Record<string, string | true> }
 function parseArgs(argv: string[]): Args {
@@ -125,6 +149,7 @@ export async function run(argv: string[], emit: (line: string) => void = console
   switch (command) {
     case undefined: case 'help': return HELP;
     case 'status': return status();
+    case 'overview': case 'briefing': return trainingOverview();
     case 'import': {
       const paths = [sub, ...rest].filter(Boolean);
       if (!paths.length) throw new LabError('USAGE', 'Usage: import <files|folders...>');
@@ -136,6 +161,34 @@ export async function run(argv: string[], emit: (line: string) => void = console
       const documents = await listDocuments({ institution: str(args, 'institution'), discipline: str(args, 'discipline'), status: str(args, 'status'), format: str(args, 'format'), search: str(args, 'search') });
       return { count: documents.length, facets: facets(documents), documents };
     }
+    case 'dedupe':
+      return analyzeCorpusDuplicates({ write: args.flags.write === true, nearDuplicateThreshold: num(args, 'near-threshold') });
+    case 'focus':
+      return activeFocusQueue({
+        task: task(str(args, 'task')),
+        split: (str(args, 'split') ?? 'both') as 'train' | 'validation' | 'both',
+        limit: num(args, 'limit'),
+        maxPerDoc: num(args, 'max-per-doc'),
+        targetClasses: list(args, 'target'),
+        modelVersion: str(args, 'model'),
+        institution: str(args, 'institution'),
+        onlyDisagreements: args.flags.disagreements === true,
+      });
+    case 'review-batch': {
+      const file = resolve(need(sub, 'review-batch <patches.json> --actor TYPE:ID'));
+      const patches = JSON.parse(await readFile(file, 'utf8')) as BatchReviewPatch[];
+      return applyReviewBatch(patches, actor(args), mode(args) ?? 'verify', { dryRun: args.flags['dry-run'] === true });
+    }
+    case 'diagnose': {
+      const t = task(str(args, 'task'));
+      const requested = str(args, 'model') ?? 'champion';
+      const version = requested === 'champion' ? await championOf(t) : requested;
+      if (!version) throw new LabError('NO_MODEL', `No champion for ${t}; pass --model VERSION.`);
+      return diagnoseModel({ task: t, version, datasetVersion: str(args, 'dataset'), split: split(args), allowTest: str(args, 'split') === 'test' });
+    }
+    case 'experiment':
+      if (sub === 'list') return listExperiments(num(args, 'limit'));
+      return summarizeExperiments();
     case 'show': {
       const docId = need(sub, 'show <docId>');
       return { meta: await readMeta(docId), history: (await readHistory(docId)).length, splits: (await readSplits()).docGroup[docId] ?? null };
@@ -176,6 +229,16 @@ export async function run(argv: string[], emit: (line: string) => void = console
       if (sub === 'export') return exportBatch({ out: resolve(need(str(args, 'out'), 'batch export --out DIR')), limit: num(args, 'limit'), docIds: list(args, 'docs') });
       if (sub === 'import') return importBatch(resolve(need(rest[0], 'batch import <responses.jsonl> --actor external-ai:NAME')), actor(args), mode(args));
       throw new LabError('USAGE', 'Usage: batch export|import');
+    case 'semantic': {
+      if (sub === 'import') return importSemanticBatch(resolve(need(rest[0], 'semantic import <responses.jsonl> --actor external-ai:NAME')), actor(args));
+      if (sub === 'evaluate') return evaluateSemanticCoverage({ dataset: str(args, 'dataset'), split: split(args), allowTest: str(args, 'split') === 'test' });
+      const docId = need(rest[0], 'semantic export|grade <docId>');
+      if (sub === 'export') return exportSemanticBatch(resolve(need(str(args, 'out'), 'semantic export <docId> --out DIR')), {
+        docId, whole: args.flags.whole === true, kind: str(args, 'kind'), offset: num(args, 'offset'), limit: num(args, 'limit'),
+      });
+      if (sub === 'grade') return semanticGradeView(docId, JSON.parse(await readFile(resolve(need(str(args, 'scenario'), 'semantic grade <docId> --scenario FILE.json')), 'utf8')));
+      throw new LabError('USAGE', 'Usage: semantic export|import|grade');
+    }
     case 'dataset':
       if (sub === 'build') {
         const min = str(args, 'min') ?? 'verified';
@@ -188,16 +251,51 @@ export async function run(argv: string[], emit: (line: string) => void = console
       if (sub === 'import') return importDataset(resolve(need(rest[0], 'dataset import FILE.zip')));
       throw new LabError('USAGE', 'Usage: dataset build|list|show|export|import');
     case 'splits':
+      if (sub === 'reserve-institution') return reserveInstitution(need(rest[0], 'splits reserve-institution "Institution Name"'));
       if (sub === 'assign') return assignSplits();
       if (sub === 'check') return checkSplits();
       if (sub === 'show' || !sub) return readSplits();
       throw new LabError('USAGE', 'Usage: splits assign|check|show');
     case 'train': {
-      const result = await train({ task: task(str(args, 'task')), datasetVersion: str(args, 'dataset'), grid: list(args, 'grid')?.map(Number), epochs: num(args, 'epochs'),
-        learningRate: num(args, 'lr'), minDf: num(args, 'min-df'), classWeight: str(args, 'class-weight') as 'balanced' | 'none' | undefined, numericWeight: num(args, 'numeric-weight'),
-        onProgress: e => progress(e) });
-      return { modelVersion: result.artifact.modelVersion, reused: result.reused, path: result.path, datasetVersion: result.artifact.datasetVersion, C: result.artifact.hyperparameters.C,
-        selection: result.artifact.selection, metrics: result.metrics, promoted: false, note: 'Training never promotes. Use `models gate` and `models promote`.' };
+      const result = await train({
+        task: task(str(args, 'task')),
+        datasetVersion: str(args, 'dataset'),
+        grid: list(args, 'grid')?.map(Number),
+        epochs: num(args, 'epochs'),
+        learningRate: num(args, 'lr'),
+        minDf: num(args, 'min-df'),
+        classWeight: str(args, 'class-weight') as 'auto' | 'sqrt-balanced' | 'balanced' | 'none' | undefined,
+        architecture: str(args, 'arch') as 'auto' | 'logistic' | 'linear-svm' | undefined,
+        selection: str(args, 'selection') as 'auto' | 'grouped-cv' | 'validation' | undefined,
+        calibrate: args.flags['no-calibrate'] !== true,
+        numericWeight: num(args, 'numeric-weight'),
+        onProgress: e => progress(e),
+      });
+      return {
+        modelVersion: result.artifact.modelVersion, reused: result.reused, path: result.path,
+        datasetVersion: result.artifact.datasetVersion, architecture: result.artifact.architecture,
+        classWeight: result.artifact.hyperparameters.classWeight, C: result.artifact.hyperparameters.C,
+        calibration: result.artifact.calibration, selection: result.artifact.selection,
+        metrics: result.metrics, promoted: false, note: 'Training never promotes. Use `models gate` and `models promote`.',
+      };
+    }
+    case 'train-all': {
+      const datasetVersion = str(args,'dataset') ?? (await buildDataset()).manifest.version;
+      const selected = args.flags['semantic-only'] === true ? semanticTasks : tasks;
+      const results = [];
+      for (const [index, target] of selected.entries()) {
+        const event = (stage: string, detail: string, percent: number) => progress({ stage, detail:`${target} · ${detail}`, percent:Math.round((index+percent/100)*100/selected.length) });
+        try {
+          const result = await train({ task:target,datasetVersion,onProgress:e=>event(e.stage,e.detail ?? '',e.percent) });
+          const evaluation = result.metrics.validation ? await evaluateModel({ task:target,version:result.artifact.modelVersion,datasetVersion }) : null;
+          results.push({task:target,status:'trained',version:result.artifact.modelVersion,evaluation,validation:result.metrics.validation});
+        } catch (error) {
+          if (!(error instanceof LabError) || error.code !== 'INSUFFICIENT_DATA') throw error;
+          results.push({task:target,status:'needs-labels',reason:error.message});
+          event('skipped',error.message,100);
+        }
+      }
+      return { datasetVersion, results };
     }
     case 'evaluate': {
       if (args.flags.interpreter) return evaluateInterpreter({ split: (str(args, 'split') ?? 'validation') as SplitName | 'all', datasetVersion: str(args, 'dataset'), allowTest: args.flags['allow-test'] === true || str(args, 'split') === 'test', rerun: args.flags['no-rerun'] !== true, interpreter: typeof args.flags.interpreter === 'string' ? args.flags.interpreter : undefined });

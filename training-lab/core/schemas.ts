@@ -1,6 +1,7 @@
 // Versioned Training Lab schemas. Every persisted file carries `schemaVersion`;
 // readers pass through `migrate()` (migrations.ts) before validation.
 import { z } from 'zod';
+import { observationSchema, semanticIdSchema, semanticTasks } from './semanticSchema';
 
 export const LAB_SCHEMA_VERSION = 1;
 
@@ -57,6 +58,21 @@ export const recordValueSchema = z.record(z.string().max(40), scalar);
 export type RecordValue = z.infer<typeof recordValueSchema>;
 
 const stamp = z.object({ actor: actorSchema, at: z.string(), valueHash: z.string() }).strict();
+const semanticRevision = z.object({
+  observation: observationSchema.nullable(), actor: actorSchema, at: z.string(),
+  reason: z.string().min(1).max(1000).optional(),
+  source: z.array(evidenceSchema).max(100).optional(),
+}).strict();
+export const semanticEntrySchema = z.object({
+  id: semanticIdSchema,
+  original: observationSchema.nullable(),
+  originalSource: z.array(evidenceSchema).max(100).optional(),
+  reviewed: semanticRevision.optional(),
+  proposals: z.array(semanticRevision).max(20),
+  verifiedBy: z.array(stamp).max(20),
+  disputed: z.boolean().optional(),
+}).strict();
+export type SemanticEntry = z.infer<typeof semanticEntrySchema>;
 export const annotatedRecordSchema = z.object({
   id: z.string().min(1).max(80),
   kind: z.enum(recordKinds),
@@ -105,6 +121,7 @@ export const annotationSchema = z.object({
   records: z.array(annotatedRecordSchema).max(1000),
   sections: z.array(sectionLabelSchema).max(2000),
   dateMentions: z.array(dateLabelSchema).max(4000),
+  semantics: z.array(semanticEntrySchema).max(12000).optional(),
   flags: z.array(z.object({ actor: actorSchema, at: z.string(), note: z.string().max(2000), resolved: z.boolean().optional() }).strict()).max(100),
   updatedAt: z.string(),
 }).strict();
@@ -140,6 +157,7 @@ export const documentMetaSchema = z.object({
     hasText: z.boolean(), twoColumn: z.boolean(), tableHeavy: z.boolean(),
   }).strict().optional(),
   fingerprint: z.array(z.number().int()).max(256).optional(),
+  textHash: z.string().length(16).optional(),
   tags: z.array(z.string().max(60)).max(30).optional(),
 }).strict();
 export type DocumentMeta = z.infer<typeof documentMetaSchema>;
@@ -163,6 +181,7 @@ export const labSettingsSchema = z.object({
   auditEvery: z.number().int().min(2).max(100),
   templateThreshold: z.number().min(0.3).max(1),
   seed: z.number().int(),
+  holdoutInstitutions: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
 }).strict();
 export type LabSettings = z.infer<typeof labSettingsSchema>;
 
@@ -179,6 +198,8 @@ export type SplitsFile = z.infer<typeof splitsSchema>;
 
 /** One reviewer operation. Ops are validated, applied and logged atomically. */
 const field = z.string().min(1).max(40);
+export const semanticOpSchema = z.object({ op: z.literal('reviewSemantic'), id: semanticIdSchema, observation: observationSchema.nullable(), reason: z.string().min(1).max(1000).optional() }).strict();
+const dismissSemanticOpSchema = z.object({ op: z.literal('dismissSemanticProposal'), id: semanticIdSchema, actor: actorSchema, reason: z.string().trim().min(1).max(1000) }).strict();
 export const opSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('approveField'), recordId: z.string(), field }).strict(),
   z.object({ op: z.literal('approveRecord'), recordId: z.string() }).strict(),
@@ -197,9 +218,11 @@ export const opSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('labelSection'), id: z.string(), label: z.enum(sectionKinds) }).strict(),
   z.object({ op: z.literal('labelDateMention'), id: z.string(), label: z.enum(dateRoles) }).strict(),
   z.object({ op: z.literal('addCheck'), recordId: z.string(), values: recordValueSchema, note: z.string().max(500).optional() }).strict(),
+  semanticOpSchema,
+  dismissSemanticOpSchema,
 ]);
 export type ReviewOp = z.infer<typeof opSchema>;
 export const patchSchema = z.object({ baseRev: z.number().int().nonnegative().optional(), ops: z.array(opSchema).min(1).max(2000) }).strict();
 
-export const tasks = ['date-role', 'section-kind'] as const;
+export const tasks = ['date-role', 'section-kind', ...semanticTasks] as const;
 export type TaskName = typeof tasks[number];

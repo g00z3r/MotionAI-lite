@@ -39,7 +39,16 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
     dates.push(date);
   };
   if (!datePattern.test(text)) return {dates,options,reasons};
-  const normalized = text.replace(/\b\d+(?:\.\d+)?\s*(?:%|percent\b)/gi,' ').replace(/Sept\b/gi,'Sep').replace(/(\d)\s+(st|nd|rd|th)\b/gi,'$1$2').replace(/[–—]/g,'-').replace(/\b([A-Za-z]{3,9}) (\d{1,2})\s*-\s*(\d{1,2})\b/g,'$1 $2 to $3');
+  const normalized = text
+    .replace(/\b\d+(?:\.\d+)?\s*(?:%|percent\b)/gi,' ')
+    .replace(/Sept\b/gi,'Sep')
+    .replace(/(\d)\s+(st|nd|rd|th)\b/gi,'$1$2')
+    .replace(/[–—]/g,'-')
+    // Prevent leading week/module/session numbers (e.g. "Week 1 Jan 12", "2 Jan 13", "12 Mar 31") from colliding with Month Day as DD Mon YY.
+    .replace(/(^|\s)(?:(?:week|wk|module|unit|class|session|meeting|lecture)\s*#?\s*)?\d{1,2}\s+(?=(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b(?!\d))/gi,'$1 | ')
+    // Normalize explicit Month Day - Month Day ranges (e.g. "Jan 27-Jan 31") so chrono does not misread the trailing day as a 2-digit year.
+    .replace(/\b((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?)\s*-\s*(?=(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2}\b)/gi,'$1 to ')
+    .replace(/\b([A-Za-z]{3,9}) (\d{1,2})\s*-\s*(\d{1,2})\b/g,'$1 $2 to $3');
   const prose = normalized.replace(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g,(_match,a:string,b:string,c?:string)=>{
     const first=Number(a),second=Number(b);
     const contextualYears=years.length?years:useSemesterYear?semesterYears:[];
@@ -57,10 +66,13 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
   });
   for (const p of chrono.parse(prose,new Date(`${state.semester.start}T12:00:00Z`))) {
     if (!p.start.isCertain('month') || !p.start.isCertain('day')) continue;
+    // Only trust chrono's parsed year when a 4-digit year or explicit apostrophe year ('26) appears in the matched span,
+    // preventing adjacent table weights, chapter numbers, or week numbers from being hallucinated as 2-digit years.
+    const hasExplicitYear = /\b(?:19|20)\d{2}\b|['’]\d{2}\b/.test(p.text);
     for (const part of [p.start,p.end]) if (part?.isCertain('day')) {
       const preceding=prose.slice(Math.max(0,p.index-15),p.index).match(/(?:^|\s)(\p{L}+)\.?\s*,?\s*$/u)?.[1]||'';
       const weekday = weekdayPatterns.findIndex(pattern=>pattern.test(p.text)||pattern.test(preceding))+1;
-      add(part.get('month')!,part.get('day')!,part.isCertain('year')?part.get('year')!:undefined,part===p.start?weekday:undefined);
+      add(part.get('month')!,part.get('day')!,hasExplicitYear && part.isCertain('year')?part.get('year')!:undefined,part===p.start?weekday:undefined);
     }
   }
   return {dates:[...new Set(dates)],options:[...new Set(options)],reasons:[...new Set(reasons)]};

@@ -10,6 +10,15 @@ export interface GradeEvaluationResult {
 
 type GradedItem = Pick<Assessment, 'title' | 'weightPercent' | 'gradePercent'>;
 
+export function gradingSelection(text: string): GradingPolicy['selection'] {
+  const scheme = '(?:schemes?|options?|methods?|plans?)';
+  const higher = '(?:higher|highest|greater|better|maximum|best)';
+  const grade = '(?:grade|mark|result|score)';
+  const automatic = new RegExp(`\\b(?:whichever\\s+${scheme}.{0,65}\\b${higher}|\\b${higher}\\b.{0,24}\\b(?:final\\s+)?${grade}.{0,50}\\b${scheme}|\\b${grade}.{0,35}\\b${higher}\\s+of\\s+(?:the\\s+)?(?:two|both|all)|\\b${higher}\\s+(?:of|between)\\s+.{0,30}\\b${scheme})\\b`,'i').test(text);
+  const choice = new RegExp(`\\b(?:choose|select|elect|opt for)\\b.{0,45}\\b${scheme}\\b`,'i').test(text);
+  return automatic === choice ? undefined : automatic ? 'highest' : 'studentChoice';
+}
+
 function normalizeFamily(text: string): string {
   return text
     .toLowerCase()
@@ -29,6 +38,29 @@ function matchesRule(title: string, rule: GradingRule): boolean {
   if (normTitle.startsWith(normPattern + ' ') || normTitle.includes(normPattern)) return true;
   const singular = normPattern.replace(/ies$/, 'y').replace(/s$/, '');
   return singular.length >= 3 && (normTitle === singular || normTitle.startsWith(singular + ' ') || normTitle.includes(singular));
+}
+
+export function describeAssessmentContribution(
+  title: string,
+  weightPercent: number | null | undefined,
+  policy?: GradingPolicy,
+  parentTitle?: string,
+): string {
+  const contributions = (policy?.schemes ?? []).flatMap(scheme => {
+    const matches = scheme.rules.filter(rule => matchesRule(title, rule));
+    if (matches.length !== 1) return [];
+    const rule = matches[0];
+    const label = (policy?.schemes?.length ?? 0) > 1 ? `${scheme.label} · ` : '';
+    if (rule.kind === 'bestOf') return [`${label}${rule.weightPercent}% across the best ${rule.count ?? 'eligible'}${rule.of ? ` of ${rule.of}` : ''}`];
+    if (rule.kind === 'dropLowest') return [`${label}${rule.weightPercent}% after dropping the lowest ${rule.dropCount ?? 1}`];
+    if (rule.kind === 'redistribution') return [`${label}Conditional contribution`];
+    if (rule.perItemWeight !== undefined) return [`${label}${rule.perItemWeight}% each`];
+    return [`${label}${rule.weightPercent}%${parentTitle ? ' for the group' : ''}`];
+  });
+  if (contributions.length) return contributions.join(' / ');
+  if (weightPercent != null) return `${weightPercent}%`;
+  if (parentTitle) return `Counts toward ${parentTitle}`;
+  return 'Weight unknown';
 }
 
 function evaluateRule(rule: GradingRule, items: GradedItem[]): { earned: number; coveredWeight: number } {
@@ -87,6 +119,7 @@ function evaluateScheme(scheme: GradingScheme, items: GradedItem[]): { score: nu
 export function evaluateCourseGrade(
   course: Pick<Course, 'details'>,
   assessments: GradedItem[],
+  selectedSchemeId?: string,
 ): GradeEvaluationResult {
   const policy: GradingPolicy | undefined = course.details?.gradingPolicy;
   const mode = policy?.mode ?? course.details?.gradingMode ?? 'weighted';
@@ -108,6 +141,13 @@ export function evaluateCourseGrade(
   }
 
   if (policy && policy.mode === 'schemes' && policy.schemes?.length) {
+    if (policy.schemes.some(scheme => scheme.rules.some(rule => rule.kind === 'redistribution'))) {
+      return { currentGrade: 0, executable: false, limitationNote: 'Conditional redistribution requires manual calculation.' };
+    }
+    const requiresSelection = policy.selection !== 'highest' && policy.schemes.length > 1;
+    if (requiresSelection && !policy.schemes.some(s => s.id === selectedSchemeId)) {
+      return { currentGrade: 0, executable: false, limitationNote: 'A grading scheme must be selected before calculating the course grade.' };
+    }
     const breakdown = policy.schemes.map(scheme => {
       const res = evaluateScheme(scheme, assessments);
       return { id: scheme.id, label: scheme.label, score: res.score, coveredWeight: res.coveredWeight };
@@ -116,7 +156,8 @@ export function evaluateCourseGrade(
     if (!valid.length) {
       return { currentGrade: 0, executable: true, schemeBreakdown: breakdown };
     }
-    const best = valid.reduce((a, b) => (b.score > a.score ? b : a), valid[0]);
+    const best = requiresSelection ? breakdown.find(b => b.id === selectedSchemeId)!
+      : valid.reduce((a, b) => (b.score > a.score ? b : a), valid[0]);
     return {
       currentGrade: Math.round(best.score),
       executable: true,

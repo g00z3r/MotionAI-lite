@@ -8,6 +8,8 @@ import { predict } from './learn/predict';
 import { mentionInput } from './tasks/dateRole';
 import { words } from './tasks/common';
 import { sha256 } from './storage';
+import { semanticCandidates } from './semanticCandidates';
+import { semanticItems } from './semanticReview';
 
 interface Candidate { docId: string; status: string; uncertainty: number; unusualness?: number; disagreement?: number; score: number; reasons: string[] }
 
@@ -35,12 +37,27 @@ export async function rankDocuments() {
   const candidates: Candidate[] = [];
   for (const doc of docs) {
     const annotation = doc.annotation!;
-    if (annotation.status === 'complete') continue;
+    const semantics = doc.interpretation && doc.layout
+      ? semanticItems(semanticCandidates(doc.interpretation.draft, doc.layout), annotation) : [];
+    const coverage = semantics.find(item => item.id === 'coverage');
+    const coverageFact = coverage?.reviewed?.observation?.fact;
+    const semanticComplete = coverageFact?.kind === 'coverage' && coverageFact.complete &&
+      (coverage?.verification === 'verified' || coverage?.verification === 'independently-validated');
+    if (annotation.status === 'complete' && (!semantics.length || semanticComplete)) continue;
     const reasons: string[] = [];
     const uncertainRecords = annotation.records.filter(r => r.confidence !== undefined && r.confidence < 0.8).length;
     const issues = (doc.interpretation?.reviewIssues.length ?? 0) + (doc.interpretation?.resolutionTasks.length ?? 0);
     const noRecords = annotation.records.filter(r => r.kind === 'assessment').length === 0;
-    const uncertainty = Math.min(1, (uncertainRecords + issues + (noRecords ? 5 : 0)) / 15);
+    const findings = semantics.filter(item => item.candidate?.fact.kind === 'audit' && (!item.reviewed || item.verification === 'disputed'));
+    const disagreementCount = semantics.filter(item => item.verification === 'disputed' || item.proposals.length > 1).length;
+    const rare = new Set(semantics.flatMap(item => {
+      const fact = item.candidate?.fact;
+      return fact?.kind === 'grading' && 'clause' in fact.rule ? [fact.rule.kind] : [];
+    })).size;
+    const uncertainty = Math.min(1, (uncertainRecords + issues + Math.min(4, findings.length) + (noRecords ? 5 : 0)) / 15);
+    if (findings.length) reasons.push(`${findings.length} source audit finding(s)`);
+    if (disagreementCount) reasons.push(`${disagreementCount} items with disputed reviews or multiple proposals`);
+    if (rare) reasons.push(`${rare} conditional grading rule type(s)`);
     if (uncertainRecords) reasons.push(`${uncertainRecords} uncertain record(s)`);
     if (issues) reasons.push(`${issues} review question(s)`);
     if (noRecords) reasons.push('no assessments found');
@@ -54,7 +71,7 @@ export async function rankDocuments() {
     }
     const resume = annotation.status === 'in-progress' ? 0.5 : 0;
     if (resume) reasons.push('review in progress');
-    const score = resume + uncertainty + (unusualness ?? 0) * 0.6 + (disagreement ?? 0);
+    const score = resume + uncertainty + (unusualness ?? 0) * 0.6 + (disagreement ?? 0) + Math.min(0.6, (rare + disagreementCount) * 0.12);
     candidates.push({ docId: annotation.docId, status: annotation.status, uncertainty, unusualness, disagreement, score: Math.round(score * 1000) / 1000, reasons });
   }
   candidates.sort((a, b) => b.score - a.score || a.docId.localeCompare(b.docId));

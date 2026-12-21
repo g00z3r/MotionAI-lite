@@ -9,6 +9,7 @@ import { EntryRow, type StudyBlockStart } from './Planner';
 import type { ChangeSelection } from './ProvisionalChangeMenu';
 import { clockLabel, dateInput, longDate, monthDay, shortDate, timestamp } from './workspaceDates';
 import { resolveClock } from '../../../shared/clock';
+import { evaluateCourseGrade } from '../../../shared/gradingEngine';
 import { GradeButton, type Workflow } from './CommandCentre';
 import { Profile, SemesterDetails, type EditorProps } from './Editors';
 import { WorkloadSummary } from './Workload';
@@ -277,7 +278,9 @@ export function Progress({ s, grade, report, openCourse }: {
   const flexible = useQuery({ queryKey: ['progress', s.semester.id, s.revision], queryFn: () => services.getAcademicProgress({}) });
   // Course weekly targets only limit optional review, so show them only when optional review is on.
   const reviewTargets = !!s.profile.studyPlanning?.optionalReview;
-  const gradedCourses = s.courses.filter(c => (!c.details?.gradingMode || c.details.gradingMode === 'weighted') && (grades(c.id).length > 0 || c.currentGrade > 0));
+  const gradeAvailability = new Map(s.courses.map(course => [course.id,evaluateCourseGrade(course,[])]));
+  const gradedCourses = s.courses.filter(c => gradeAvailability.get(c.id)?.executable &&
+    (!c.details?.gradingMode || c.details.gradingMode === 'weighted') && (grades(c.id).length > 0 || c.currentGrade > 0));
   const avgGrade = gradedCourses.length
     ? Math.round(gradedCourses.reduce((sum, c) => sum + c.currentGrade, 0) / gradedCourses.length)
     : null;
@@ -358,12 +361,14 @@ export function Progress({ s, grade, report, openCourse }: {
         </>}
         {s.courses.map(course => {
           const assessed = grades(course.id);
-          const weighted = !course.details?.gradingMode || course.details.gradingMode === 'weighted';
+          const availability = gradeAvailability.get(course.id);
+          const weighted = availability?.executable && (!course.details?.gradingMode || course.details.gradingMode === 'weighted');
           return <details className="workspace-disclosure" key={course.id}>
             <summary>
               {course.code} · {weighted && (assessed.length > 0 || course.currentGrade > 0) ? `${course.currentGrade}% current`
                 : weighted ? 'No grades yet' : course.details?.gradingMode === 'passFail' ? 'Pass/fail' : 'Alternative grading'}
             </summary>
+            {availability?.limitationNote && <p className="quiet">{availability.limitationNote}</p>}
             {assessed.map(a => (
               <div className="session" key={a.id}>
                 <div><strong>{a.title}</strong><p>{a.gradePercent}%</p></div>

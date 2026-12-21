@@ -5,16 +5,16 @@ import { latestDataset, readExamples, readGoldDocuments, readManifest } from './
 import type { GoldDocument } from './examples';
 import { readMeta, readSource, sourcePath } from './corpus';
 import { classification, ratio } from './metrics';
-import { taskDefinitions } from './learn/predict';
+import { predict, taskDefinitions } from './learn/predict';
 import { alignRecords, draftRecords, sameValue, type DraftRecord } from './records';
 import { recordFields, recordKinds, type SplitName, type TaskName } from './schemas';
 import { LabError, codeCommit, labPath, now, readJson, writeJson } from './storage';
-import { loadModel, predictLabels } from './train';
+import { loadModel } from './train';
 import { surfaceIndex } from './tasks/dateRole';
 import { getInterpreter, readInterpretation } from './interpreters';
 
 const runsDir = () => labPath('evaluations');
-async function saveRun<T extends object>(kind: string, run: T): Promise<T & { id: string; kind: string; at: string; testPeeks?: number }> {
+export async function saveRun<T extends object>(kind: string, run: T): Promise<T & { id: string; kind: string; at: string; testPeeks?: number }> {
   const id = `${now().replace(/[:.]/g, '-')}-${kind}`;
   const testPeeks = (run as { split?: string }).split === 'test' ? (await listRuns()).filter(r => r.split === 'test').length + 1 : undefined;
   const record = { id, kind, at: now(), codeCommit: codeCommit(), command: process.argv.slice(2).join(' '), ...(testPeeks ? { testPeeks } : {}), ...run };
@@ -45,16 +45,33 @@ export async function evaluateModel(options: { task: TaskName; version: string; 
   const artifact = await loadModel(options.task, options.version);
   const loadMs = performance.now() - loadStart;
   const start = performance.now();
-  const predicted = predictLabels(artifact, examples);
+  const predictions = examples.map(example => predict(artifact, example.input));
+  const predicted = predictions.map(prediction => prediction.label);
   const inferMs = performance.now() - start;
   const classes = taskDefinitions[options.task].classes;
   const gold = examples.map(e => e.label);
-  const disagreements = examples.map((e, i) => ({ id: e.id, gold: e.label, model: predicted[i], baseline: e.baseline, text: (e.input as { text?: string; heading?: string }).text?.slice(0, 160) ?? (e.input as { heading?: string }).heading }))
+  const bins = Array.from({length:10},(_,i) => ({minimum:i/10,count:0,confidenceSum:0,correct:0}));
+  let brier = 0;
+  for (const [index, prediction] of predictions.entries()) {
+    const bin = bins[Math.min(9,Math.floor(prediction.confidence*10))];
+    bin.count++;
+    bin.confidenceSum += prediction.confidence;
+    if (prediction.label === gold[index]) bin.correct++;
+    for (const label of classes) brier += ((prediction.probabilities[label] ?? 0) - Number(label === gold[index])) ** 2;
+  }
+  const disagreements = examples.map((e, i) => {
+    const input = e.input as { text?: string; heading?: string; anchors?: string[] };
+    return { id: e.id, gold: e.label, model: predicted[i], baseline: e.baseline, text: (input.text ?? input.heading ?? input.anchors?.join(' '))?.slice(0, 200) };
+  })
     .filter(d => d.model !== d.gold || d.baseline !== d.gold).slice(0, 60);
   const result = {
     task: options.task, model: options.version, datasetVersion, split, documents: new Set(examples.map(e => e.docId)).size,
     modelMetrics: classification(gold, predicted, classes), baselineMetrics: classification(gold, examples.map(e => e.baseline), classes),
-    performance: { loadMs: Math.round(loadMs * 10) / 10, perExampleMs: Math.round(inferMs / examples.length * 1000) / 1000, heapDeltaMb: Math.round((process.memoryUsage().heapUsed - heapBefore) / 1e5) / 10, rssMb: Math.round(process.memoryUsage().rss / 1e5) / 10, artifactFeatures: artifact.vectorizer.vocab.length },
+    calibration: { brier: ratio(brier, examples.length),
+      expectedCalibrationError: ratio(bins.reduce((sum,bin)=>sum+Math.abs(bin.confidenceSum-bin.correct),0),examples.length),
+      bins: bins.filter(bin=>bin.count).map(bin=>({ minimum:bin.minimum, count:bin.count,
+        meanConfidence:ratio(bin.confidenceSum,bin.count), accuracy:ratio(bin.correct,bin.count) })) },
+    performance: { loadMs: Math.round(loadMs * 10) / 10, perExampleMs: Math.round(inferMs / examples.length * 1000) / 1000, heapDeltaMb: Math.round((process.memoryUsage().heapUsed - heapBefore) / 1e5) / 10, rssMb: Math.round(process.memoryUsage().rss / 1e5) / 10, artifactFeatures: artifact.vectorizer.vocab.length, artifactBytes: Buffer.byteLength(JSON.stringify(artifact)) },
     errors: disagreements,
   };
   return options.save === false ? result : saveRun(`model-${options.task}`, result);
@@ -127,9 +144,14 @@ export function compareDocument(predicted: DraftRecord[], gold: GoldDocument, qu
   const fieldErrors = Object.values(fields).reduce((s, c) => s + c.fp + c.fn, 0);
   const missingByKind = Object.fromEntries(recordKinds.map(k => [k, unmatchedGold.filter(i => goldLive[i].kind === k).length]).filter(([, n]) => n));
   const fabricatedByKind = Object.fromEntries(recordKinds.map(k => [k, unmatchedPredicted.filter(i => predicted[i].kind === k).length]).filter(([, n]) => n));
+  const recordsByKind = Object.fromEntries(recordKinds.map(kind => [kind,{
+    gold:goldLive.filter(item => item.kind === kind).length,
+    predicted:predicted.filter(item => item.kind === kind).length,
+    matched:matches.filter(([,index]) => goldLive[index].kind === kind).length,
+  }]));
   return {
     docId: gold.docId, goldRecords: goldLive.length, predictedRecords: predicted.length, matched: matches.length,
-    missing: unmatchedGold.length, fabricated: unmatchedPredicted.length, missingByKind, fabricatedByKind,
+    missing: unmatchedGold.length, fabricated: unmatchedPredicted.length, missingByKind, fabricatedByKind, recordsByKind,
     missingTitles: unmatchedGold.map(i => `${goldLive[i].kind}: ${goldLive[i].value.title ?? goldLive[i].value.name ?? goldLive[i].value.courseCode ?? goldLive[i].id}`),
     fabricatedTitles: unmatchedPredicted.map(i => `${predicted[i].kind}: ${predicted[i].value.title ?? predicted[i].value.name ?? predicted[i].id}`),
     fields, fieldErrors, deadlineChecked, deadlineCorrect, releaseChecked, releaseCorrect, roleSwaps, relationsChecked, relationsCorrect,
@@ -177,6 +199,14 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
   for (const t of Object.values(fieldTotals)) { t.precision = ratio(t.tp, t.tp + t.fp); t.recall = ratio(t.tp, t.tp + t.fn); }
   const micro = Object.values(fieldTotals).reduce((a, t) => ({ tp: a.tp + t.tp, fp: a.fp + t.fp, fn: a.fn + t.fn }), { tp: 0, fp: 0, fn: 0 });
   const sorted = [...latencies].sort((a, b) => a - b);
+  const byKind = Object.fromEntries(recordKinds.map(kind => {
+    const totals = perDocument.reduce((total, doc) => ({
+      gold:total.gold+doc.recordsByKind[kind].gold,
+      predicted:total.predicted+doc.recordsByKind[kind].predicted,
+      matched:total.matched+doc.recordsByKind[kind].matched,
+    }),{gold:0,predicted:0,matched:0});
+    return [kind,{...totals,precision:ratio(totals.matched,totals.predicted),recall:ratio(totals.matched,totals.gold)}];
+  }));
   const result = {
     interpreter: `${interpreter.id}@${interpreter.version}`, datasetVersion, split,
     coverage: {
@@ -184,7 +214,7 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
       documentsInDataset: manifest.documents.length,
       note: 'Document-level metrics use only fully reviewed (complete) documents whose records meet the label policy.',
     },
-    records: { gold: sum('goldRecords'), predicted: sum('predictedRecords'), matched: sum('matched'), precision: ratio(sum('matched'), sum('predictedRecords')), recall: ratio(sum('matched'), sum('goldRecords')), missing: sum('missing'), fabricatedOrDuplicate: sum('fabricated') },
+    records: { gold: sum('goldRecords'), predicted: sum('predictedRecords'), matched: sum('matched'), precision: ratio(sum('matched'), sum('predictedRecords')), recall: ratio(sum('matched'), sum('goldRecords')), missing: sum('missing'), fabricatedOrDuplicate: sum('fabricated'), byKind },
     fields: { micro: { ...micro, precision: ratio(micro.tp, micro.tp + micro.fp), recall: ratio(micro.tp, micro.tp + micro.fn) }, byField: fieldTotals },
     deadlines: { accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), checked: sum('deadlineChecked') },
     releaseDates: { accuracy: ratio(sum('releaseCorrect'), sum('releaseChecked')), checked: sum('releaseChecked'), releaseReportedAsDeadline: sum('roleSwaps') },

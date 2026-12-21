@@ -10,6 +10,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
 const port = Number(process.env.LAB_PORT || 3101);
 const url = `http://127.0.0.1:${port}`;
+const targetStore = resolve(process.env.LAB_DIR || 'data/training-lab-2026');
 
 if (!existsSync('node_modules/tsx') || !existsSync('node_modules/vite')) {
   console.log('Installing dependencies (first run)…');
@@ -29,9 +30,13 @@ if (!existsSync(built) || statSync(built).mtimeMs < sources) {
   if (result.status !== 0) { console.error('The interface build failed.'); process.exit(1); }
 }
 
-async function running() {
-  try { const r = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1000) }); return r.ok && (await r.json()).ok; }
-  catch { return false; }
+async function health() {
+  try {
+    const r = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1000) });
+    if (!r.ok) return null;
+    const payload = await r.json();
+    return payload?.ok ? (payload.result ?? payload) : null;
+  } catch { return null; }
 }
 
 function openBrowser() {
@@ -40,10 +45,18 @@ function openBrowser() {
   execFile(command, args, error => { if (error) console.log(`Open ${url} in your browser.`); });
 }
 
-if (await running()) { console.log(`The Training Lab is already running at ${url}.`); openBrowser(); process.exit(0); }
+const existing = await health();
+if (existing) {
+  console.log(`The Training Lab is already running at ${url} (store ${existing.store ?? 'unknown'}).`);
+  if (existing.store && resolve(existing.store) !== targetStore) {
+    console.warn(`Warning: running server uses ${existing.store}, but this launcher targets ${targetStore}. Stop the running server and relaunch to switch stores.`);
+  }
+  openBrowser();
+  process.exit(0);
+}
 const server = spawn(process.execPath, ['--import', 'tsx', 'training-lab/server.ts'], { stdio: 'inherit', env: process.env });
 server.on('exit', code => process.exit(code ?? 0));
-for (let i = 0; i < 120 && !(await running()); i++) await delay(250);
-if (await running()) { openBrowser(); console.log('Press Ctrl+C to stop the Training Lab.'); }
+for (let i = 0; i < 120 && !(await health()); i++) await delay(250);
+if (await health()) { openBrowser(); console.log(`Training Lab store: ${targetStore}\nPress Ctrl+C to stop the Training Lab.`); }
 else console.error(`The server did not respond at ${url}.`);
 process.on('SIGINT', () => { server.kill('SIGINT'); });

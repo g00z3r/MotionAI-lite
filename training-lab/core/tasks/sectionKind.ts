@@ -3,7 +3,7 @@
 import { gradingPolicy } from '../../../server/features/academic/syllabusAssessments';
 import type { LayoutFile } from '../interpreters';
 import type { SectionKind } from '../schemas';
-import { words, type Featurized } from './common';
+import { bigrams, words, type Featurized } from './common';
 
 export interface SectionBlock {
   id: string; firstRow: number; lastRow: number; page: number; box?: { x: number; y: number; width: number; height: number };
@@ -57,11 +57,74 @@ export function sectionInput(block: SectionBlock): SectionInput {
   return input;
 }
 
-export const sectionNumeric = ['position', 'tableFraction', 'emails', 'percents', 'dates', 'rowCount'];
+export const sectionNumeric = ['position', 'tableFraction', 'emails', 'percents', 'dates', 'rowCount', 'headMatchesBody', 'bodyLength'];
+
+export const sectionFieldWeights: Record<string, number> = {
+  H: 1.25, H1: 0.9, H2: 1.15,
+  BO: 1.2, BO2: 1.0,
+  RULE: 1.35, CUE: 1.3,
+  B: 0.9, _: 0.8,
+};
+
 export function featurizeSection(input: SectionInput): Featurized {
   const head = words(input.heading);
+  const bodyWords = words(input.body);
+  const bodyOpen = bodyWords.slice(0, 18);
+  const normHead = input.heading.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normBodyStart = input.body.slice(0, Math.max(40, input.heading.length + 20)).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const headMatchesBody = normHead.length >= 3 && normBodyStart.startsWith(normHead.slice(0, Math.min(normHead.length, 24))) ? 1 : 0;
+  const noisyHead = !normHead || /^[\d.\s–—-]+$/.test(input.heading.trim()) || normHead.length <= 2;
+
+  const ruleHead = ruleSectionKind(input);
+  const ruleBodyOpen = ruleSectionKind({ heading: '', body: input.body.slice(0, 220), position: input.position });
+  const ruleBodyFull = ruleSectionKind({ heading: '', body: input.body.slice(0, 450), position: input.position });
+  const courseCodeOrNoiseHead = noisyHead || /^(?:[A-Z]{2,8}\s*\d{3,4}[A-Z0-9/-]*|\d+\s*(?:of\s*\d+)?|[-_=*•]{3,}|[A-Z]{1,4}\d{1,4}\s*[-–—]?.*)$/.test(input.heading.trim());
+
+  const bodyLower = input.body.toLowerCase();
+  const cues: string[] = [
+    `RULE:head_${ruleHead}`,
+    `RULE:body_${ruleBodyOpen}`,
+    `RULE:bodyfull_${ruleBodyFull}`,
+    head.length ? 'CUE:has_heading' : 'CUE:no_heading',
+    headMatchesBody ? 'CUE:head_matches_body' : 'CUE:head_carried_over',
+  ];
+  if (noisyHead) cues.push('CUE:noisy_head');
+  if (courseCodeOrNoiseHead) cues.push('CUE:course_code_or_noise_head');
+  if (/\btotal\b.{0,15}100\s*%/i.test(input.body) || input.percents >= 3) cues.push('CUE:weight_table');
+  if (/\b(?:a\+|a-|b\+|c\+|grade point|gpa|letter grade|numerical scale|85\s*[-–]\s*100)\b/i.test(bodyLower)) cues.push('CUE:letter_scale');
+  if (/\b(?:academic integrity|plagiarism|accommodat|accessib|missed (?:work|exam)|late (?:submission|penalt|assignment)|copyright|privacy|land acknowledg|religious|senate)\b/i.test(bodyLower)) cues.push('CUE:policy_body');
+  if (/\b(?:office hours?|instructor|professor|teaching assistant|@|coordinator)\b/i.test(bodyLower)) cues.push('CUE:contact_body');
+  if (/\b(?:week\s*\d+|lecture\s*\d+|tentative schedule|class schedule|classes begin|reading week)\b/i.test(bodyLower)) cues.push('CUE:schedule_body');
+  if (/\b(?:textbook|isbn|required (?:text|reading)|edition|chapters?\s+\d|bibliography)\b/i.test(bodyLower)) cues.push('CUE:readings_body');
+  if (/\b(?:course description|prerequisite|learning outcome|course objective|calendar description|credit|antirequisite)\b/i.test(bodyLower)) cues.push('CUE:courseinfo_body');
+  if (/\b(?:submission|submitted|rubric|will be held|covers content|final exam:|midterm|group assignment|assignment \d|essay|report|presentation)\b/i.test(bodyLower) && input.percents <= 1) {
+    cues.push('CUE:assessment_prose');
+  }
+  if (!headMatchesBody && /\b(?:exam|assignment|project|quiz|lab|essay|presentation|paper|report|submission)\b/i.test(input.body.slice(0, 120))) {
+    cues.push('CUE:carried_assessment_subblock');
+  }
+  if (input.position < 0.12) cues.push('CUE:top_of_doc');
+  if (input.position > 0.70) cues.push('CUE:bottom_of_doc');
+
   return {
-    tokens: [...head.map(t => `H:${t}`), ...head.slice(0, 1).map(t => `H1:${t}`), ...words(input.body).slice(0, 80).map(t => `B:${t}`), head.length ? 'HAS_HEADING' : 'NO_HEADING'],
-    numeric: [input.position, input.tableFraction, Math.log1p(input.emails), Math.log1p(input.percents), Math.log1p(input.dates), Math.log1p(input.rowCount)],
+    tokens: [
+      ...head.map(t => `H:${t}`),
+      ...head.slice(0, 1).map(t => `H1:${t}`),
+      ...bigrams(head, 'H2:'),
+      ...bodyOpen.map(t => `BO:${t}`),
+      ...bigrams(bodyOpen.slice(0, 12), 'BO2:'),
+      ...bodyWords.slice(0, 80).map(t => `B:${t}`),
+      ...cues,
+    ],
+    numeric: [
+      input.position,
+      input.tableFraction,
+      Math.log1p(input.emails),
+      Math.log1p(input.percents),
+      Math.log1p(input.dates),
+      Math.log1p(input.rowCount),
+      headMatchesBody,
+      Math.log1p(input.body.length),
+    ],
   };
 }

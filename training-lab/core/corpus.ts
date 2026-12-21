@@ -68,6 +68,9 @@ export async function importDocument(filename: string, bytes: Uint8Array, option
   const docId = hash.slice(0, 16);
   return withLock(async () => {
     if (await exists(join(docDir(docId), 'meta.json'))) return { filename: name, status: 'duplicate' as const, docId, duplicateOf: docId };
+    const { checkScreenedOut } = await import('./dedupe');
+    const screenedReason = await checkScreenedOut(docId);
+    if (screenedReason) return { filename: name, status: 'rejected' as const, docId, error: `Previously screened out: ${screenedReason}` };
     const meta: DocumentMeta = {
       schemaVersion: LAB_SCHEMA_VERSION, docId, sha256: hash, filename: name, format, size: bytes.length,
       importedAt: now(), importedBy: options.actor,

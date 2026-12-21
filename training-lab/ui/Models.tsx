@@ -4,12 +4,14 @@ import { ClassTable } from './Evaluation';
 
 export function Models() {
   const models = useApi('/models');
+  const overview = useApi('/overview');
   const [detail, setDetail] = useState<any>();
   const [gate, setGate] = useState<any>();
   const [compare, setCompare] = useState<{ a?: string; b?: string; result?: any }>({});
   const [message, setMessage] = useState<string>();
   const all: any[] = models.data?.models ?? [];
   const tasks = [...new Set(all.map(m => m.task))];
+  const overviewByTask = new Map<string, any>((overview.data?.models?.tasks ?? []).map((t: any) => [t.task, t]));
   const open = async (m: any) => { setGate(undefined); setMessage(undefined); setDetail(await api(`/models/${m.task}/${m.version}`)); };
   async function doPromote(force = false) {
     const reason = force ? prompt('Why promote despite the failed gate?') : undefined;
@@ -25,12 +27,24 @@ export function Models() {
     {tasks.map(task => {
       const list = all.filter(m => m.task === task);
       const history = models.data?.history?.[task]?.history ?? [];
+      const taskSummary = overviewByTask.get(task);
       return <section key={task} className="panel">
-        <div className="section-head"><h2>{task}</h2>
+        <div className="section-head">
+          <div className="row">
+            <h2>{task}</h2>
+            {taskSummary?.promotionStatus === 'champion' && <span className="chip v-verified">Champion promoted (Lab-only)</span>}
+            {taskSummary?.promotionStatus === 'rejected' && <span className="chip warn">Latest candidate rejected</span>}
+            {taskSummary?.promotionStatus === 'eligible' && <span className="chip busy">Eligible for promotion</span>}
+          </div>
           <div className="row">
             <span className="muted">Champion: <span className="mono">{models.data?.champions?.[task] ?? 'none (interpreter only)'}</span></span>
-            {models.data?.champions?.[task] && <button type="button" className="secondary small" onClick={async () => { const reason = prompt('Reason for rolling back?') ?? undefined; try { await api(`/models/${task}/rollback`, { reason }); await models.reload(); } catch (e) { setMessage((e as Error).message); } }}>Roll back</button>}
-          </div></div>
+            {models.data?.champions?.[task] && <button type="button" className="secondary small" onClick={async () => { const reason = prompt('Reason for rolling back?') ?? undefined; try { await api(`/models/${task}/rollback`, { reason }); await models.reload(); await overview.reload(); } catch (e) { setMessage((e as Error).message); } }}>Roll back</button>}
+          </div>
+        </div>
+        {taskSummary?.rejectionReasons?.length > 0 && <div className="warn-box">
+          <strong>Why latest model ({taskSummary.latestModel?.version}) was not promoted:</strong>
+          <ul>{taskSummary.rejectionReasons.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul>
+        </div>}
         <table className="compact">
           <thead><tr><th>Version</th><th>Validation macro-F1</th><th>Interpreter</th><th>Accuracy</th><th>Features</th><th>Dataset</th><th/></tr></thead>
           <tbody>{list.map(m => <tr key={m.version}>

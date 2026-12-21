@@ -57,6 +57,7 @@ export function Evaluation() {
       <div className="row">
         <label>Split<select value={split} onChange={e => setSplit(e.target.value)}><option value="validation">Validation</option><option value="test">Test (held out)</option></select></label>
         <button type="button" disabled={job?.status === 'running'} onClick={() => void start({ kind: 'interpreter' })}>Evaluate the interpreter</button>
+        <button type="button" className="secondary" disabled={job?.status === 'running'} onClick={() => void start({ kind: 'semantic-audit' })}>Evaluate completeness audit</button>
         {Object.entries(champions as Record<string, string | null>).map(([task, version]) => version && <button key={task} type="button" className="secondary" disabled={job?.status === 'running'} onClick={() => void start({ kind: 'model', task, model: version })}>Evaluate {task} champion</button>)}
       </div>
       <JobLog job={job?.status === 'done' ? undefined : job}/>
@@ -70,6 +71,16 @@ export function Evaluation() {
       <section className="panel">
         {!selected && <p className="muted">Choose a run.</p>}
         {selected?.kind === 'interpreter' && <><h2>{selected.interpreter} · {selected.split}</h2><InterpreterRun run={selected}/></>}
+        {selected?.kind === 'semantic-audit' && <>
+          <h2>Completeness audit · {selected.split}</h2>
+          <p>Existing questions surfaced {selected.totals.baselineFlagged} of {selected.totals.missedRecords} verified gaps. The audit surfaced {selected.totals.auditFlagged} and raised {selected.totals.auditPrompts} findings across {selected.legacyGoldDocuments ?? selected.documents.length} documents with baseline gold records.</p>
+          <p>{selected.totals.verifiedAudit} findings independently reviewed · {selected.totals.falseAlarms} false alarms · {selected.totals.completeSemanticReviews} documents with verified semantic coverage.</p>
+          <table className="compact"><thead><tr><th>Document</th><th>Verified omission</th><th>Audit cue</th></tr></thead>
+            <tbody>{selected.documents.flatMap((doc: any) => doc.missed.map((item: any, i: number) =>
+              <tr key={`${doc.id}-${i}`}><td>{doc.course ?? doc.id}</td><td>{item.title ?? item.kind}</td><td>{item.auditFlagged ? 'Found' : 'Missed'}</td></tr>))}</tbody>
+          </table>
+          <p className="muted">{selected.note}</p>
+        </>}
         {selected?.kind?.startsWith('model') && <>
           <h2>{selected.model} · {selected.split}</h2>
           <p className="muted">Dataset {selected.datasetVersion} · {selected.documents} documents · {selected.performance.perExampleMs} ms per prediction · {selected.performance.artifactFeatures} features</p>

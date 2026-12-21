@@ -55,13 +55,13 @@ Open [Fall 2026 Demo](http://127.0.0.1:3002). To reopen the saved demo, reuse th
 
 ## Syllabus Training Lab (developer tool)
 
-`training-lab/` is a separate, local-first development tool for improving syllabus interpretation with measured evidence. It is not part of the student app and never changes the app's database or importer. In it you can import syllabi, review and correct interpretations against the source, build versioned datasets, train small TF-IDF/logistic-regression models, evaluate them on held-out documents and manage model versions. Its store is `data/training-lab/`, which is gitignored and must stay out of Git.
+`training-lab/` is a local development tool for improving syllabus interpretation. In **Progress**, inspect the canonical store, corpus coverage, annotation history, dataset growth, champion performance, gate rejections and experiment logs. In **Review → Semantics**, inspect and correct source-backed assessments, teaching activities, grading rules, relationships and completeness findings. Build datasets from verified reviews and train local models through the GUI or CLI. The Lab uses its canonical store under `data/training-lab-2026/`, which stays out of Git.
 
-- GUI: double-click `training-lab/Start Training Lab.bat` (Windows) or `training-lab/start-lab.command` (macOS), or run `npm run lab:start`. It opens http://127.0.0.1:3101.
-- CLI (same operations, with machine-readable `--json` output): `npm run lab -- help`
-- Optional permitted-source collector: `npm run lab:collect` prints its plan and downloads nothing without `--run`.
+- Run `npm run lab:start` or open the launcher in `training-lab/`.
+- Run `npm run lab -- help` for the CLI and `npm run lab -- train-all` to build a dataset and run each eligible training task.
+- Run `npm run lab:collect` to preview permitted sources. Add `-- --run` to collect them.
 
-See [docs/TRAINING_LAB_GUIDE.md](docs/TRAINING_LAB_GUIDE.md) for every command, schema and procedure.
+See the [Training Lab guide](docs/TRAINING_LAB_GUIDE.md) and [academic semantic review protocol](docs/ACADEMIC_SEMANTIC_REVIEW.md).
 
 ## Verification
 

@@ -175,6 +175,8 @@ export async function interpretDocument(docId: string, interpreterId = 'motion-d
     fresh.characteristics = { pages: layout.pages, rows: layout.rows.length, tables: layout.tables, hasText: true,
       twoColumn: columns.size > 1, tableHeavy: tableRows > layout.rows.length * 0.3 };
     fresh.fingerprint = templateFingerprint(layout.text);
+    const { normalizedTextHash } = await import('./dedupe');
+    fresh.textHash = normalizedTextHash(layout.text);
     await writeMeta(fresh);
     // A newer interpreter replaces proposals nobody has touched (rev 0, unreviewed); reviews are never overwritten.
     const existing = await readAnnotation(docId);

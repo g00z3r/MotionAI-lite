@@ -72,10 +72,11 @@ export function getInterpreter(id = 'motion-deterministic'): CandidateInterprete
 
 // ---------- Layout snapshot (features + evidence linking) ----------
 
-export interface LayoutCell { text: string; x: number; width: number; font?: string }
+export interface LayoutCell { text: string; x: number; width: number; y?: number; height?: number; font?: string }
 export interface LayoutRow {
   page: number; text: string; box?: { x: number; y: number; width: number; height: number }; heading?: string; method: PdfRow['method'];
-  locator?: string; column?: number; furniture?: boolean; pageHeight?: number; cells: LayoutCell[]; tableColumns?: { x: number; role: string }[];
+  locator?: string; column?: number; furniture?: boolean; pageHeight?: number; originalText?: string;
+  cells: LayoutCell[]; tableColumns?: { x: number; role: string }[];
 }
 export interface LayoutFile { schemaVersion: number; pages: number; tables: number; text: string; rows: LayoutRow[]; extractedAt: string }
 
@@ -86,8 +87,8 @@ export async function extractLayout(filename: string, bytes: Buffer): Promise<La
       schemaVersion: LAB_SCHEMA_VERSION, pages: layout.pages, tables: layout.tables, text: layout.text, extractedAt: now(),
       rows: layout.rows.slice(0, 5000).map(row => ({
         page: row.page, text: row.text, box: row.originalBox ?? row.box, heading: row.heading, method: row.method, locator: row.locator,
-        column: row.column, furniture: row.furniture, pageHeight: row.pageHeight,
-        cells: row.cells.map(c => ({ text: c.text, x: c.x, width: c.width, ...(c.font ? { font: c.font } : {}) })),
+        column: row.column, furniture: row.furniture, pageHeight: row.pageHeight, originalText: row.originalText,
+        cells: row.cells.map(c => ({ text: c.text, x: c.x, y: c.y, width: c.width, height: c.height, ...(c.font ? { font: c.font } : {}) })),
         ...(row.tableColumns ? { tableColumns: row.tableColumns.map(c => ({ x: c.x, role: c.role })) } : {}),
       })),
     };
