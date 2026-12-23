@@ -258,3 +258,29 @@ The Training Lab interpreted 843 newly collected outlines that passed intake scr
 - Completed the four queued source reviews and added 122 date-role examples and four document answer keys to `ds-b80755cb5c56`. Frozen validation and test data matched the preceding snapshot.
 - Re-imported nine development and three locked outlines. The standard importer matched 80/96 development records and 42/52 locked records, with zero fully correct outlines. Cross-section links between assessments, grade groups and dates are the main remaining weakness. [Evaluation, row citations and follow-up evidence](docs/SYLLABUS_WHOLE_OUTLINE_EVALUATION.md)
 
+### Cross-section assessment reconciliation
+
+- Importer `15B.3` combines complete grade lists with matching schedule entries and explicitly named deadlines. It links named project components and numbered coursework to their grade groups when the source states the breakdown. Competing dates and unresolved course weeks remain reviewable.
+- With the same nine development answers, exact dates rose from 8/19 to 13/19 and exact individual weights from 27/32 to 32/32. On the frozen benchmark, correct group links rose from 2/12 to 5/12. Record, date and weight recall on that benchmark held steady. Focused checks on two additional unreviewed outlines held steady against a fresh baseline run.
+- The production build, all 151 tests and the HTTP adaptation smoke passed. The older PDF evaluator was blocked by a missing corpus fixture. Further work includes compound headings, alternate weights and different names for the same obligation. [Reconciliation results and source checks](docs/SYLLABUS_ASSESSMENT_RECONCILIATION.md)
+
+### McMaster First
+
+- Audited the active 868-document corpus and Ontario collection attempts. The McMaster portal showed 1,164 public listings across Fall 2026 and Winter 2027. Automated collection requires written permission from the platform. No portal-sourced files are established in the current Lab. [Ontario source registry](docs/ONTARIO_SYLLABUS_SOURCES.md)
+- Applied 45 source-verified date labels on 11 McMaster train outlines. The 33 added examples entered the local SVM fit. Validation macro F1 was 67.50% versus 69.69% for the matched control and 71.83% for the registered champion. The existing models were retained.
+- Prepared a PDF assessment-window challenger behind `MOTION_SYLLABUS_ASSESSMENT_WINDOWS=1`. Three focused McMaster outlines improved from 19/28 to 28/28 exact closing dates and 0/28 to 28/28 openings. The nine complete development outlines were unchanged, and all 153 tests passed. The isolated HTTP check confirmed saved deadlines and rollback. Keep default `15B.3` until independent release evidence expands. [Results, reproducible checkpoints and ordered training roadmap](docs/McMASTER_FIRST.md)
+
+### Deployment-first importer release preparation
+
+- Established the [permanent Training Lab protocol](TRAINING_PROTOCOL.md) for `Train` and paired release benchmarks.
+- Compared the committed `15B.2` reference, workspace `15B.3` and strongest registered-model hybrid on the same nine verified development outlines. The hybrid recovered more dates and introduced a wrong association.
+- Prepared `15B.3.1` for staging. Teaching-week columns keep assignment deadlines open. The release candidate retained 35/36 matched assessments and 32/32 exact weights against the committed 31/36 and 27/32. It recovered 10/19 verified deadlines against 8/19 committed and restored all assessment dates on the five available public PDFs to their verified values.
+- The separately staged test-list fix corrected all three McMaster ME 4H03 deadlines and passed the website confirmation and rollback check. Both flags await independently validated layout coverage. The app build, all 155 tests and adaptation smoke passed. [Benchmarks, release order and remaining work](docs/SYLLABUS_DEPLOYMENT_FIRST.md)
+
+### Progressive syllabus review and local release
+
+The local production website serves 15B.3.1 with both staging flags off. The shared resolver presents source-supported choices, focused manual entry and a shared date-year preview. The detailed editor still supports confidently extracted assessments, groups and recurrence. The fixed validation benchmark estimates 3.44 review interactions per syllabus versus 4.00 with the prior controls. The mobile browser walkthrough confirmed five simultaneous files, and the copied-workspace rollback rehearsal preserved saved records. See the [release and verification report](docs/SYLLABUS_PROGRESSIVE_REVIEW.md) for evidence, recovery and remaining candidate work.
+
+### Standalone syllabus deadlines
+
+The PDF importer can recover a definitive standalone `Due` date within a uniquely named, weighted assessment description when `MOTION_SYLLABUS_PROSE_DEADLINES=1`. Frozen validation improved from 10/19 to 11/19 exact deadlines with no new wrong associations. Assessment and weight scores held steady. The isolated website preview, confirmation and rollback passed. The flag awaits independently checked positive layout coverage before default activation. [Source review and paired verification](docs/SYLLABUS_PROSE_DEADLINES.md)

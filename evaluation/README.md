@@ -57,6 +57,12 @@ The eight cached outlines matched all 75 annotated assessments and nine timetabl
 
 `evaluate-syllabus-resolution.ts` checks the manually annotated public development and challenge papers. It also runs a 12-case constrained correction comparison, where abstention can be the correct answer. `evaluate-syllabus-onboarding.mjs` uses Playwright and an isolated production server to exercise the three public onboarding runs and a multi-format mobile correction and reload. The [Pass 10 report](../docs/PASS_10_SYLLABUS_RESOLUTION.md) gives the source downloads, fixture filenames, comparison commands and measured limits.
 
+## Progressive syllabus review
+
+`npm run lab -- evaluate --interpreter motion-deterministic --dataset ds-b80755cb5c56 --split validation --json` includes `reviewEffort` in its fixed-validation report. It measures simulated corrections, interactions, manual entry, supported choices in the first two or three positions, and incorrect populated values. Its prior-control comparison applies both control designs to the same imported draft. See the [release report](../docs/SYLLABUS_PROGRESSIVE_REVIEW.md) for coverage and limits.
+
+After building Motion, run `node --import tsx evaluation/evaluate-progressive-syllabus.mjs` for the mobile five-file onboarding and persistence check. It needs the three public McGill PDFs named in the [Pass 10 report](../docs/PASS_10_SYLLABUS_RESOLUTION.md) and Playwright. `MOTION_EVAL_PLAYWRIGHT` and `MOTION_EVAL_BROWSER` can point to an existing Playwright `index.mjs` and Chromium-based executable. The harness uses its own temporary database and upload directory.
+
 ## Pass 11 verification
 
 `evaluate-syllabus-reliability.ts` compares annotated contact fields, office-hours relationships, policy and weekly passage completeness, review questions, and warmed import wall time. It loads the importer and resolver from each revision. Use the cached source names and checksums embedded in the evaluator. The optional UBC outline is scored separately with `--holdout`. The [Pass 11 report](../docs/PASS_11_IMPORT_RELIABILITY.md) records the result, scope, and reproduction commands.

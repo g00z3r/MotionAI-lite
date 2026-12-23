@@ -196,8 +196,8 @@ function nearbyGradeRows(first: PdfRow, previous: PdfRow, row: PdfRow) {
 }
 
 
-export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, timezone:string) {
-  const assessments:DraftAssessment[]=[], consumed=new Set<number>();
+export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, timezone:string, alreadyHandled?: ReadonlySet<number>) {
+  const assessments:DraftAssessment[]=[], consumed=new Set(alreadyHandled);
   for(let i=0;i<rows.length;i++){
     if(consumed.has(i))continue;
     const interpreted = offsetGradingTable(rows, i, parseDates) ?? alignedGradeList(rows, i, parseDates);

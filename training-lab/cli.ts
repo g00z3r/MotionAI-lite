@@ -10,6 +10,7 @@ import { listExperiments, summarizeExperiments } from './core/experiments';
 import { trainingOverview } from './core/overview';
 import { buildDataset, exportDataset, importDataset, listDatasets, readManifest } from './core/dataset';
 import { evaluateInterpreter, evaluateModel, listRuns } from './core/evaluate';
+import { evaluateHybridEndToEnd } from './core/hybridEvaluate';
 import { importLegacyFixtures } from './core/legacy';
 import { backupStore, migrate } from './core/migrations';
 import { nextDocument } from './core/prioritize';
@@ -42,7 +43,7 @@ Queue
   queue status | run [--limit N] | retry-failed | recover | enqueue <docId...> [--force]
 Review
   next                                     Next document by priority (with audit picks)
-  focus --task T [--split train|validation|both] [--limit N] [--max-per-doc N] [--target a,b] [--disagreements]
+  focus --task T [--split train|validation|both] [--institution X] [--limit N] [--max-per-doc N] [--target a,b] [--disagreements]
                                            AI-native active learning queue with compact source packets
   review-batch <patches.json> --actor TYPE:ID [--mode verify|propose] [--dry-run]
                                            Validate and apply verified patches across multiple docs
@@ -69,6 +70,7 @@ Models
   train-all [--dataset V] [--semantic-only]
   evaluate --interpreter [--split validation|test|all] [--allow-test] [--no-rerun]
   evaluate --task T [--model VERSION|champion] [--split validation|test] [--dataset V]
+  evaluate --hybrid [--date-role-model VERSION] [--split validation|test] [--dataset V] [--no-rerun]
   diagnose --task T [--model VERSION|champion] [--split validation|test] [--dataset V]
                                            Per-class, institution/structure slices, calibration, abstention & critical errors
   experiment [summary | list [--limit N]]  Inspect persistent experiment history and best models
@@ -299,6 +301,10 @@ export async function run(argv: string[], emit: (line: string) => void = console
     }
     case 'evaluate': {
       if (args.flags.interpreter) return evaluateInterpreter({ split: (str(args, 'split') ?? 'validation') as SplitName | 'all', datasetVersion: str(args, 'dataset'), allowTest: args.flags['allow-test'] === true || str(args, 'split') === 'test', rerun: args.flags['no-rerun'] !== true, interpreter: typeof args.flags.interpreter === 'string' ? args.flags.interpreter : undefined });
+      if (args.flags.hybrid) return evaluateHybridEndToEnd({
+        split: split(args), datasetVersion: str(args, 'dataset'), models: { 'date-role': str(args, 'date-role-model') },
+        rerun: args.flags['no-rerun'] !== true, allowTest: str(args, 'split') === 'test',
+      });
       const t = task(str(args, 'task'));
       const requested = str(args, 'model') ?? 'champion';
       const version = requested === 'champion' ? await championOf(t) : requested;

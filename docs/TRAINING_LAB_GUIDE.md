@@ -182,7 +182,7 @@ gone returns to `pending` on the next run. The GUI server runs the same worker e
 | Command | Result |
 | --- | --- |
 | `next` | next document by priority: `{docId, reason, score, signals, queue}` (`reason` says whether it is an audit pick; `queue` is the top 10 with reasons). Every `auditEvery`-th pick (default 5) is a seeded random audit. |
-| `focus --task T [--split train\|validation\|both] [--limit N] [--target a,b] [--disagreements]` | item-level active-learning queue with compact `±2`-row source-evidence packets (excludes locked test, cross-split leaks, and redundant clones) |
+| `focus --task T [--split train\|validation\|both] [--institution X] [--limit N] [--target a,b] [--disagreements]` | item-level active-learning queue with compact `±2`-row source-evidence packets (excludes locked test, cross-split leaks, and redundant clones) |
 | `review-batch <patches.json> --actor T:ID [--mode verify\|propose] [--dry-run]` | validates and applies multi-document verified review patches atomically per document (blocks locked test split) |
 | `review show <docId> [--history] [--no-rows]` | the full review view: meta, annotation with per-record verification, interpretation summary, date mentions and sections with model predictions, source rows |
 | `annotate <docId> --patch ops.json --actor T:ID [--mode propose\|verify]` | applies `{baseRev?, ops:[...]}` atomically. A stale `baseRev` gives `CONFLICT`. |
@@ -240,7 +240,8 @@ pageFraction, isTable, datesInRow, position, ...}}`.
 | Command | Result |
 | --- | --- |
 | `train --task T [--dataset V] [--arch auto\|logistic\|linear-svm] [--grid 0.3,1,3,10] [--epochs 250] [--lr 0.05] [--min-df 2] [--class-weight auto\|sqrt-balanced\|balanced\|none] [--selection auto\|grouped-cv\|validation] [--no-calibrate] [--numeric-weight 0.5]` | selects architecture/class-weight/C via document-grouped CV (or validation on tiny sets), fits OOF temperature scaling, and saves `models/T/<T>-<hash10>/`. It **never promotes**. Needs at least 10 train examples and 2 labels. |
-| `evaluate --interpreter [NAME] [--split validation\|test\|all] [--allow-test] [--no-rerun]` | document-level interpreter metrics on `complete` documents |
+| `evaluate --interpreter [NAME] [--split validation\|test\|all] [--allow-test] [--no-rerun]` | document-level interpreter metrics on `complete` documents. Compare `motion-deterministic`, `motion-assessment-windows`, `motion-date-first-tests` and `motion-prose-deadlines` independently of the app flags. Exact date denominators include missing assessment records. |
+| `evaluate --hybrid [--date-role-model V] [--split validation\|test] [--dataset V] [--no-rerun]` | paired Lab refinement and deterministic evaluation. By default re-imports each PDF through the current application champion. Stored results record the model versions. |
 | `evaluate --task T [--model V\|champion] [--split validation\|test] [--dataset V]` | model vs baseline: accuracy, macro-F1, per-class P/R/F1, confusion, errors, latency, memory |
 | `diagnose --task T [--model V\|champion] [--split validation\|test] [--dataset V]` | deep diagnostics: per-class, institution & structure slices, calibration (ECE/Brier/T), selective abstention curve, critical error counts, top confusion pairs, promotion gate |
 | `experiment [summary \| list [--limit N]]` | reads persistent experiment log (`experiments.jsonl`) with hypotheses, fixed-benchmark deltas, and best models |

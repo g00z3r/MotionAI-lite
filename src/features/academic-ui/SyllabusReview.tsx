@@ -86,7 +86,12 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
  };
  const resolveCandidate=(index:number,patch:Partial<DraftAssessment>)=>{
    const row={...draft.assessments[index],...patch};
-   setAssessment(index,{...patch,replace:false,quality:row.dateOptions?.length||row.weightOptions?.length?row.quality:{status:'uncertain',reasons:[]}});
+   const editsDate='dueDate' in patch, editsWeight='weightPercent' in patch;
+   setAssessment(index,{...patch,replace:false,
+     ...(editsDate?{deadlineYearSuggestion:undefined,deadlineStatus:row.dueDate?'stated':'unknown'}:{}),
+     reviewDecisions:{...row.reviewDecisions,...(editsDate?{date:row.dueDate?'student-entry':'left-open'}:{}),
+       ...(editsWeight?{weight:row.weightPercent!==null?'student-entry':'left-open'}:{})},
+     quality:row.dateOptions?.length||row.weightOptions?.length||!editsDate&&row.deadlineStatus==='conflicting'?row.quality:{status:'uncertain',reasons:[]}});
  };
  const setActivity=(index:number,patch:Partial<DraftActivity>)=>update({...draft,activities:draft.activities?.map((row,i)=>i===index?{...row,...patch}:row)});
  const displayEvidence=(entry?:SourceEvidence)=>{
@@ -243,7 +248,10 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
         <p>{included.filter(row=>row.dueDate&&!row.aggregate&&!row.optional).length} calendar deadlines · {eligibleClasses.filter(row=>row.confirmed).length} confirmed class schedules</p>
       </div>
       {!!included.length&&<details className="workspace-disclosure"><summary>Preview assessments</summary><ul className="disclosure-body setup-summary-list">
-        {included.map((row,i)=><li key={i}><strong>{row.title}</strong><span> · {assessmentLabel(row,draft.details?.gradingPolicy)}</span></li>)}
+        {included.map(row=><li key={draft.assessments.indexOf(row)}><strong>{row.title}</strong><span> · {assessmentLabel(row,draft.details?.gradingPolicy)}</span>
+          <button type="button" className="text-button" aria-label={`Edit ${row.title}`} onClick={()=>{
+            setOpenedAssessment(draft.assessments.indexOf(row));setOnlyReview(false);showAdvanced('Assessments');
+          }}>Edit</button></li>)}
       </ul></details>}
       {!included.length&&<div className="form-actions"><span>No assessments were extracted.</span><button type="button" className="text-button" onClick={()=>showAdvanced('Assessments')}>Add assessments</button></div>}
       {!!eligibleClasses.length&&<details className="workspace-disclosure"><summary>Review class times</summary><div className="disclosure-body resolution-layout">
@@ -341,8 +349,11 @@ export function SyllabusReview({s,preview,source,save,onSaved,refresh,savedProgr
          {!a.aggregate&&         <label>Deadline<input type="date" value={a.dueDate||''} onChange={event=>resolveCandidate(i,{dueDate:event.target.value||null,deadlineStatus:event.target.value?'stated':'unknown',start:undefined,end:undefined,dateOptions:undefined})}/></label>}
          <label>Weight (%)<input type="number" min="0" max="100" step="any" value={a.weightPercent??''} onChange={event=>resolveCandidate(i,{weightPercent:event.target.value===''?null:Number(event.target.value),weightOptions:undefined})}/></label>
         </div>
-        {!!a.dateOptions?.length&&<div className="syllabus-actions">{a.dateOptions.map(date=><button key={date} type="button" className="secondary" onClick={()=>resolveCandidate(i,{dateOptions:undefined,dueDate:date,deadlineStatus:'stated',start:undefined,end:undefined,replace:false})}>Use {date}</button>)}</div>}
-        {!!a.weightOptions?.length&&<div className="syllabus-actions">{a.weightOptions.map(weight=><button key={weight} type="button" className="secondary" onClick={()=>resolveCandidate(i,{weightOptions:undefined,weightPercent:weight,replace:false})}>Use {weight}%</button>)}</div>}
+        {tasks.filter(task=>task.index===i&&(task.field==='date'||task.field==='weight')&&task.candidates.length>0).map(task=>
+          <div key={task.id} className="syllabus-actions">{task.candidates.map(candidate=><button key={candidate.value} type="button" className="secondary" onClick={()=>{
+            try { update(applyResolution(draft,reviewedSemester,task.id,{kind:'candidate',value:candidate.value},usedCodes));setNotice(''); }
+            catch(error){setNotice(error instanceof Error?error.message:task.validation);}
+          }}>{candidate.tentative?candidate.label:`Use ${candidate.label}`}</button>)}</div>)}
          {a.quality?.status==='conflicting'&&<button type="button" className="secondary" onClick={()=>resolveCandidate(i,{...(a.dateOptions?.length?{dateOptions:undefined,dueDate:null,start:undefined,end:undefined}:{}),...(a.weightOptions?.length?{weightOptions:undefined,weightPercent:null}:{})})}>Leave unknown</button>}
          <label><input type="checkbox" checked={!!a.aggregate} onChange={event=>{const group=event.target.checked;update({...draft,assessments:draft.assessments.map((row,index)=>i===index?{...row,aggregate:group,flexible:undefined,...(group?{parentTitle:undefined,dueDate:null,start:undefined,end:undefined,dateOptions:undefined}:{})}:!group&&row.parentTitle===a.title?{...row,parentTitle:undefined}:row)});}}/>Assessment group</label>
          {a.aggregate&&<><label><input type="checkbox" checked={!!a.flexible} onChange={e=>setAssessment(i,{flexible:e.target.checked?{}:undefined})}/>Track flexible completions</label>

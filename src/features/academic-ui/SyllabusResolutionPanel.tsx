@@ -50,9 +50,10 @@ export function ResolutionQuestion({ task, source, preview, sourceUrl, onAnswer,
   onAnswer: (answer: ResolutionAnswer) => void; onDefer?: () => void;
 }) {
   const [value, setValue] = useState(task.value ?? '');
-  const [choice, setChoice] = useState('');
+  const [manual, setManual] = useState(!task.candidates.length);
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
+  const manualInput = useRef<HTMLInputElement>(null);
   const validationId = useId();
   useEffect(() => { heading.current?.focus(); }, []);
   const answer = (response: ResolutionAnswer) => {
@@ -61,21 +62,39 @@ export function ResolutionQuestion({ task, source, preview, sourceUrl, onAnswer,
   };
   const hasInput = task.response !== 'choice' && task.response !== 'acknowledge';
   const canLeaveUnknown = !!task.unresolved && task.field !== 'courseCode' && task.field !== 'courseName';
-  const selected = task.candidates.find((_, index) => String(index) === choice);
+  const inputLabel = task.field === 'courseCode' ? 'Course code' : task.field === 'courseName' ? 'Course name' :
+    task.field === 'contact' ? 'Name' : task.field === 'date' ? 'Deadline' :
+    task.field === 'duplicate' ? 'Distinct assessment title' : 'Weight (%)';
   return <div className="resolution-layout">
     <div className="resolution-intro">
       <h3 tabIndex={-1} ref={heading}>{task.question}</h3>
       <p className="quiet">{task.entity}</p>
     </div>
-    {source && preview && <FocusedSyllabusEvidence key={selected?.value ?? task.id} entries={[...(selected?.evidence ?? []), ...task.evidence]} file={source} preview={preview} sourceUrl={sourceUrl ?? ''}/>}
     <section className="resolution-question">
       {task.context.length > 0 && <details><summary>Why this needs review</summary><ul>{task.context.map((text, i) => <li key={i}>{text}</li>)}</ul></details>}
-      {!!task.candidates.length && <label>Choices from the review<select value={choice} onChange={e => setChoice(e.target.value)}>
-        <option value="">Choose a value</option>
-        {task.candidates.map((candidate, i) => <option key={i} value={i}>{candidate.label}</option>)}
-      </select></label>}
-      {hasInput && !selected && <label>{task.candidates.length ? 'Or enter a value' : task.field === 'courseCode' ? 'Course code' : task.field === 'courseName' ? 'Course name' : task.field === 'contact' ? 'Name' : task.field === 'date' ? 'Deadline' : task.field === 'duplicate' ? 'Distinct assessment title' : 'Weight (%)'}
-        <input type={task.response === 'date' ? 'date' : task.response === 'percentage' ? 'number' : 'text'}
+      {!!task.candidates.length && <ul className="resolution-choices">
+        {task.candidates.map(candidate => <li key={candidate.value}>
+          <button type="button" className="secondary" onClick={() => answer({kind: 'candidate', value: candidate.value})}>
+            {candidate.tentative ? candidate.label : `Use ${candidate.label}`}
+          </button>
+          {candidate.inferredYear && <small>Year from your semester</small>}
+          {task.candidates.length > 1 && candidate.evidence?.[0] && <small>{candidate.evidence[0].text.slice(0, 220)}</small>}
+        </li>)}
+      </ul>}
+      {task.sharedDeadlines && <details>
+        <summary>Review {task.sharedDeadlines.length} dates together</summary>
+        <ul className="resolution-choices">
+          {task.sharedDeadlines.map(deadline => <li key={deadline.id}>
+            <strong>{deadline.entity} · {deadline.value}</strong>
+            <small>{deadline.evidence[0].text.slice(0, 220)}</small>
+          </li>)}
+        </ul>
+        <button type="button" onClick={() => answer({kind: 'shared-year', deadlines: task.sharedDeadlines!.map(({id, value}) => ({id, value}))})}>
+          Use {task.sharedDeadlines[0].value.slice(0, 4)} for these dates
+        </button>
+      </details>}
+      {hasInput && manual && <label>{inputLabel}
+        <input ref={manualInput} type={task.response === 'date' ? 'date' : task.response === 'percentage' ? 'number' : 'text'}
           min={task.response === 'percentage' ? 0 : undefined} max={task.response === 'percentage' ? 100 : undefined} step="any"
           aria-describedby={error ? validationId : undefined} aria-invalid={!!error || undefined}
           value={value} onChange={event => setValue(event.target.value)} onKeyDown={event => {
@@ -83,13 +102,17 @@ export function ResolutionQuestion({ task, source, preview, sourceUrl, onAnswer,
           }}/>
       </label>}
       {error && <p className="syllabus-issue" id={validationId} role="alert">{error}</p>}
-      {!hasInput && !task.unresolved && <p>{task.validation}</p>}
+      {!hasInput && !task.candidates.length && <p>{task.validation}</p>}
       <div className="form-actions">
-        {(hasInput || task.candidates.length > 0) && <button type="button" disabled={!selected && (!hasInput || !value.trim())} onClick={() => answer(selected ? {kind: 'candidate', value: selected.value} : {kind: 'value', value})}>Use this answer</button>}
-        {canLeaveUnknown && <button type="button" className="secondary" onClick={() => answer({kind: 'unresolved'})}>{task.unresolved}</button>}
+        {hasInput && manual && <button type="button" disabled={!value.trim()} onClick={() => answer({kind: 'value', value})}>Use this answer</button>}
+        {hasInput && !manual && <button type="button" className="text-button" onClick={() => {
+          setManual(true);requestAnimationFrame(() => manualInput.current?.focus());
+        }}>Enter another value</button>}
+        {canLeaveUnknown && <button type="button" className="text-button" onClick={() => answer({kind: 'unresolved'})}>{task.unresolved}</button>}
         {onDefer && <button type="button" className="text-button" onClick={onDefer}>Review later</button>}
       </div>
     </section>
+    {source && preview && <FocusedSyllabusEvidence key={task.id} entries={[...task.candidates.flatMap(candidate => candidate.evidence ?? []), ...task.evidence]} file={source} preview={preview} sourceUrl={sourceUrl ?? ''}/>}
   </div>;
 }
 

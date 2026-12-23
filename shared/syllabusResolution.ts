@@ -1,7 +1,8 @@
 import type { DraftAssessment, SourceEvidence, StudentContext, SyllabusDraft, SyllabusSourceRow } from './types';
 import { academicTitleKey } from './syllabusReview';
 
-type Candidate = { value: string; label: string; tentative?: true; evidence?: SourceEvidence[] };
+type Candidate = { value: string; label: string; tentative?: true; evidence?: SourceEvidence[]; inferredYear?: true };
+type SharedDeadline = { id: string; entity: string; value: string; evidence: SourceEvidence[] };
 type Field = 'courseCode' | 'courseName' | 'date' | 'weight' | 'group' | 'contact' | 'duplicate' | 'conflict';
 export type ResolutionTask = {
   id: string;
@@ -17,8 +18,10 @@ export type ResolutionTask = {
   unresolved?: string;
   required: boolean;
   value?: string;
+  sharedDeadlines?: SharedDeadline[];
 };
-export type ResolutionAnswer = { kind: 'candidate' | 'value'; value: string } | { kind: 'unresolved' };
+export type ResolutionAnswer = { kind: 'candidate' | 'value'; value: string } | { kind: 'unresolved' } |
+  { kind: 'shared-year'; deadlines: Pick<SharedDeadline, 'id' | 'value'>[] };
 type Term = Pick<StudentContext['semester'], 'start' | 'end'>;
 
 const has = (options?: unknown[]) => !!options?.length;
@@ -29,11 +32,18 @@ function matchingDateEvidence(value: string, entries: SourceEvidence[]) {
   if (!Number.isFinite(date.getTime())) return [];
   const month = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(date);
   const day = date.getUTCDate();
-  const named = new RegExp(`\\b${month.slice(0, 3)}\\w*\\.?\\s+0?${day}(?:st|nd|rd|th)?\\b|\\b0?${day}(?:st|nd|rd|th)?\\s+${month.slice(0, 3)}\\w*\\b`, 'i');
-  return entries.filter(entry => entry.text.includes(value) || named.test(entry.text));
+  const word = month === 'September' ? '(?:September|Sept|Sep)' : `(?:${month}|${month.slice(0, 3)})`;
+  const named = new RegExp(`\\b${word}\\.?\\s+0?${day}(?:st|nd|rd|th)?\\b(?:,?\\s+((?:19|20)\\d{2})\\b)?|\\b0?${day}(?:st|nd|rd|th)?\\s+${word}\\b(?:,?\\s+((?:19|20)\\d{2})\\b)?`, 'gi');
+  return entries.filter(entry => entry.text.includes(value) || [...entry.text.matchAll(named)].some(match =>
+    !(match[1] ?? match[2]) || (match[1] ?? match[2]) === value.slice(0, 4)) ||
+    [...entry.text.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/g)].some(([, first, second, year]) =>
+      (!year || value.slice(0, 4).endsWith(year)) &&
+      [[first, second], [second, first]].some(([m, d]) => Number(m) === date.getUTCMonth() + 1 && Number(d) === day)));
 }
 
 const groupKey = (a: DraftAssessment) => academicTitleKey(a.title);
+const rank = (candidates: Candidate[]) => candidates.filter(c => c.evidence?.length)
+  .sort((a, b) => b.evidence!.length - a.evidence!.length).slice(0, 3);
 
 export function surroundingSource(evidence: SourceEvidence, rows: SyllabusSourceRow[] = []) {
   const index = rows.findIndex(row => row.page === evidence.page && (evidence.locator ? row.locator === evidence.locator :
@@ -83,27 +93,35 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
       return;
     }
     const outside = !!row.dueDate && (row.dueDate < term.start || row.dueDate > term.end);
-    const dates = !row.aggregate && (has(row.dateOptions) || outside || row.deadlineStatus === 'tentative' || row.deadlineStatus === 'conflicting');
+    const year = !row.dueDate && !row.reviewDecisions?.date ? row.deadlineYearSuggestion : undefined;
+    const needsYear = !row.dueDate && !row.reviewDecisions?.date && row.deadlineStatus === 'unknown' &&
+      (row.quality?.reasons.includes('Year is unresolved.') ?? false);
+    const dates = !row.aggregate && (has(row.dateOptions) || outside || row.deadlineStatus === 'tentative' && !row.reviewDecisions?.date || row.deadlineStatus === 'conflicting' || !!year || needsYear);
     const weights = has(row.weightOptions);
     if (dates || row.aggregate && (row.dueDate || row.start || row.end)) {
-      const candidates: Candidate[] = [...new Set(row.dateOptions ?? [])].map(value => ({ value, label: value, evidence: matchingDateEvidence(value, base.evidence) }));
+      const inTerm = (value: string) => value >= term.start && value <= term.end && (!row.releaseDate || value >= row.releaseDate);
+      const candidates: Candidate[] = [...new Set(row.dateOptions ?? [])].filter(inTerm)
+        .map(value => ({ value, label: value, evidence: matchingDateEvidence(value, row.evidence ?? []) }));
+      if (year && inTerm(year.value)) candidates.push({ value: year.value, label: year.value, evidence: year.evidence, inferredYear: true });
       if (row.dueDate && row.deadlineStatus === 'tentative' && !outside) {
-        candidates.unshift({ value: row.dueDate, label: `Keep ${row.dueDate} as tentative`, tentative: true });
+        candidates.unshift({ value: row.dueDate, label: `Keep ${row.dueDate} as tentative`, tentative: true, evidence: matchingDateEvidence(row.dueDate, row.evidence ?? []) });
       }
-      tasks.push({ ...base, id: `date:${index}`, field: 'date', question: row.aggregate ? 'Clear the deadline from this grading group?' : 'When is this assessment due?',
-        candidates: candidates.filter(c => c.value >= term.start && c.value <= term.end), response: row.aggregate ? 'acknowledge' : 'date',
+      tasks.push({ ...base, context: year ? ['The syllabus gives a month and day. The suggested year comes from your semester.', ...base.context] : base.context,
+        id: `date:${index}`, field: 'date', question: row.aggregate ? 'Clear the deadline from this grading group?' : 'When is this assessment due?',
+        candidates: rank(candidates), response: row.aggregate ? 'acknowledge' : 'date',
         validation: row.aggregate ? 'Grading groups cannot have an individual deadline.' : `Choose a date from ${term.start} through ${term.end}.`,
         unresolved: 'Leave deadline unknown', required: outside || !!row.aggregate || row.quality?.status === 'conflicting', value: row.dueDate ?? undefined });
     }
     if (weights) tasks.push({ ...base, id: `weight:${index}`, field: 'weight', question: 'What percentage is this worth?',
-      candidates: [...new Set(row.weightOptions)].map(value => ({ value: String(value), label: `${value}%`, evidence: base.evidence.filter(entry =>
-        [...entry.text.matchAll(/\b(\d+(?:\.\d+)?)\s*(?:%|percent\b)/gi)].some(match => Number(match[1]) === value)) })), response: 'percentage',
+      candidates: rank([...new Set(row.weightOptions)].map(value => ({ value: String(value), label: `${value}%`, evidence: (row.evidence ?? []).filter(entry =>
+        [...entry.text.matchAll(/\b(\d+(?:\.\d+)?)\s*(?:%|percent\b)/gi)].some(match => Number(match[1]) === value)) }))), response: 'percentage',
       validation: 'Enter a percentage from 0 to 100.', unresolved: 'Leave weight unknown', required: row.quality?.status === 'conflicting' });
     if (!dates && !weights && row.quality?.status === 'conflicting') tasks.push({ ...base, id: `conflict:${index}`, field: 'conflict',
       question: 'Keep these details for later review?', candidates: [], response: 'acknowledge', validation: 'Review the source before confirming the import.',
       unresolved: 'Keep as shown', required: true });
     if (row.parentTitle && !parent) tasks.push({ ...base, id: `group:${index}`, field: 'group', question: 'Which grading group contains this assessment?',
-      candidates: groups.filter(g => g !== row).map(g => ({ value: g.title, label: g.title, evidence: g.evidence?.slice(0, 1) })), response: 'choice',
+      candidates: rank(groups.filter(g => g !== row).map(g => ({ value: g.title, label: g.title,
+        evidence: (row.evidence ?? []).filter(entry => academicTitleKey(entry.text).includes(groupKey(g))) }))), response: 'choice',
       validation: 'Choose an included group, or keep the assessment on its own.', unresolved: 'Keep as standalone', required: true });
   });
   if (includeOptionalContacts) draft.details?.people?.forEach((person, index) => {
@@ -112,6 +130,19 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
       evidence: person.evidence ?? [], context: [], candidates: [], response: 'text', validation: 'Enter a name, up to 150 characters.',
       unresolved: 'Keep email without a name', required: false });
   });
+  const sharedByYear = new Map<string, SharedDeadline[]>();
+  for (const task of tasks) {
+    const [candidate] = task.candidates;
+    if (task.field !== 'date' || task.required || task.candidates.length !== 1 || !candidate.inferredYear || !candidate.evidence?.length) continue;
+    const year = candidate.value.slice(0, 4);
+    const deadlines = sharedByYear.get(year) ?? [];
+    deadlines.push({ id: task.id, entity: task.entity, value: candidate.value, evidence: candidate.evidence });
+    sharedByYear.set(year, deadlines);
+  }
+  for (const task of tasks) {
+    const deadlines = sharedByYear.get(task.candidates[0]?.value.slice(0, 4));
+    if (deadlines && deadlines.length > 1 && deadlines.some(deadline => deadline.id === task.id)) task.sharedDeadlines = deadlines;
+  }
   return tasks.sort((a, b) => Number(b.required) - Number(a.required));
 }
 
@@ -119,6 +150,15 @@ export function resolutionTasks(draft: SyllabusDraft, term: Term, usedCodes: str
 export function applyResolution(draft: SyllabusDraft, term: Term, id: string, answer: ResolutionAnswer, usedCodes: string[] = []): SyllabusDraft {
   const task = resolutionTasks(draft, term, usedCodes, true).find(entry => entry.id === id);
   if (!task) throw new Error('This question has changed. Review the current details.');
+  if (answer.kind === 'shared-year') {
+    const deadlines = task.sharedDeadlines;
+    if (!deadlines || deadlines.length !== answer.deadlines.length || deadlines.some((deadline, i) =>
+      deadline.id !== answer.deadlines[i].id || deadline.value !== answer.deadlines[i].value)) {
+      throw new Error('The proposed dates have changed. Review the current dates.');
+    }
+    return deadlines.reduce((current, deadline) =>
+      applyResolution(current, term, deadline.id, { kind: 'candidate', value: deadline.value }, usedCodes), draft);
+  }
   if (answer.kind === 'unresolved' && !task.unresolved) throw new Error(task.validation);
   if (answer.kind === 'unresolved' && (task.field === 'courseCode' || task.field === 'courseName' || task.field === 'contact')) return draft;
   if (!['value', 'candidate', 'unresolved'].includes(answer.kind)) throw new Error(task.validation);
@@ -151,6 +191,7 @@ export function applyResolution(draft: SyllabusDraft, term: Term, id: string, an
     }
     row.dueDate = value ?? null;
     row.dateOptions = undefined;
+    row.deadlineYearSuggestion = undefined;
     row.deadlineStatus = value ? candidate && candidate.tentative ? 'tentative' : 'stated' : 'unknown';
     if (!row.dueDate || row.dueDate !== previous.dueDate) { row.start = undefined; row.end = undefined; }
   }
@@ -167,6 +208,11 @@ export function applyResolution(draft: SyllabusDraft, term: Term, id: string, an
     row.weightOptions = undefined;
   }
   if (task.field === 'group') row.parentTitle = value;
+  if (task.field === 'date' || task.field === 'weight' || task.field === 'group') {
+    row.reviewDecisions = { ...row.reviewDecisions, [task.field]: answer.kind === 'unresolved' ? 'left-open'
+      : candidate && candidate.inferredYear ? 'term-year'
+      : candidate && candidate.evidence?.length && task.field !== 'group' ? 'source-choice' : 'student-entry' };
+  }
   if (task.field === 'date' || task.field === 'weight' || task.field === 'conflict') {
     row.replace = false;
     if (!has(row.dateOptions) && !has(row.weightOptions) && row.deadlineStatus !== 'conflicting' && row.quality?.status === 'conflicting') {

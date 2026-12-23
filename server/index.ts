@@ -10,7 +10,8 @@ import { schemas } from './core/validation';
 import { ServiceError } from './core/errors';
 import { isPristineDemo } from './core/seed';
 import type { ServiceName } from '../shared/services';
-import { apiVersion, apiVersionHeader, importerVersion, importerVersionHeader } from '../shared/runtime';
+import { apiVersion, apiVersionHeader, importerVersionHeader } from '../shared/runtime';
+import { syllabusImporterVersion } from './features/academic/syllabus';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -59,7 +60,7 @@ async function start() {
   const store = await openStore();
   app.use('/api', (req, res, next) => {
     res.set(apiVersionHeader, apiVersion);
-    res.set(importerVersionHeader, importerVersion);
+    res.set(importerVersionHeader, syllabusImporterVersion());
     const clientVersion = req.get(apiVersionHeader);
     if (clientVersion && clientVersion !== apiVersion) {
       res.status(409).json({error:{code:'API_VERSION_MISMATCH',message:'Reload MotionAI to use the current API.'}});

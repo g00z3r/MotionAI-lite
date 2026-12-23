@@ -11,6 +11,8 @@ Before modifying anything, inspect:
 
 Syllabus interpretation improvements should be measured in the Training Lab (`data/training-lab-2026`, the canonical default `LAB_DIR`). Before starting any Training Lab review or training session, run `npm run lab -- overview --json` to inspect what has already been reviewed, underrepresented classes, promotion gate blockers, and prior experiments so work is never duplicated. See [docs/TRAINING_LAB_GUIDE.md](docs/TRAINING_LAB_GUIDE.md) for the agent review and training workflow. Agent labels must use `--mode verify` only after checking each value against the source.
 
+For **Train**, **Train McMaster**, **Train Ontario**, **Train Deep**, **Collect**, **Benchmark**, **Release Check** or **Training Status** requests about the importer, follow [TRAINING_PROTOCOL.md](TRAINING_PROTOCOL.md). Benchmark the website reference against the strongest available challenger before changing extraction. Close a specific release gap and stage passing components independently.
+
 Historical handoffs (`INTEGRATION_HANDOFF.md`, `FRONTEND_COMPANION_HANDOFF.md`, `VOICE_INTEGRATION_REPORT.md`), archived hackathon docs (`docs/archive/hackathon/`), and pre-pivot pass reports (`docs/PASS1_RESULTS.md`–`docs/PASS35_RESULTS.md`, `docs/REPOSITORY_AUDIT.md`) are provenance and reference material, not active instructions.
 
 ## 2. Product philosophy

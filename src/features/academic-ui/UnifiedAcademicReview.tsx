@@ -832,8 +832,7 @@ export function UnifiedAcademicReview({
                   {(course.classes.length > 0 || (primarySyn?.draft?.assessments.length ?? 0) > 0) && (
                     <details>
                       <summary>
-                        Preview details (
-                        {course.classes.length + course.datedAssessmentsCount})
+                        Preview classes and assessments
                       </summary>
                       <ul className="import-course-preview-list">
                         {course.classes.map(block => (
@@ -849,13 +848,15 @@ export function UnifiedAcademicReview({
                           </li>
                         ))}
                         {primarySyn?.draft?.assessments
-                          .filter(a => a.include !== false && a.dueDate && !a.aggregate && !a.optional)
+                          .filter(a => a.include !== false)
                           .map((a, idx) => (
                             <li key={`a-${idx}`}>
-                              <span>{a.title}</span>
+                              <span>{a.title}{a.parentTitle ? ` · ${a.parentTitle}` : ''}</span>
                               <span>
-                                {monthDay(a.dueDate!)}
-                                {a.weightPercent !== null ? ` · ${a.weightPercent}%` : ''}
+                                {[a.aggregate ? 'Grading group' : a.dueDate ? monthDay(a.dueDate) : a.dateOptions?.length ? 'Deadline needs review' :
+                                  a.deadlineStatus === 'unannounced' ? 'Date unannounced' : 'Date open',
+                                a.weightPercent !== null ? `${a.weightPercent}%` : a.weightOptions?.length ? 'Weight needs review' : null]
+                                  .filter(Boolean).join(' · ')}
                               </span>
                             </li>
                           ))}

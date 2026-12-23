@@ -129,7 +129,11 @@ export interface CheckInResult { checkIn: DailyCheckIn; proposal: ScheduleChange
 export interface SyllabusImport { filename: string; pdfBase64: string; useSemesterYear?:boolean; manual?:boolean }
 export interface ExtractionQuality { score?:number; status:'confident'|'uncertain'|'conflicting'|'missing'|'selection'; reasons:string[] }
 export type DeadlineStatus='stated'|'tentative'|'unknown'|'unannounced'|'ambiguous'|'conflicting';
-export interface DraftAssessment { title:string; dueDate:LocalDate|null; releaseDate?:LocalDate|null; weightPercent:number|null; start?:Timestamp;end?:Timestamp; evidence?:SourceEvidence[]; quality?:ExtractionQuality; aggregate?:boolean; submission?:string; include?:boolean; existingId?:string; replace?:boolean; dateOptions?:LocalDate[]; weightOptions?:number[]; deadlineStatus?:DeadlineStatus; parentTitle?:string; informational?:boolean; optional?:boolean; flexible?:FlexibleAssessment }
+export type SyllabusFieldDecision = 'source-choice' | 'term-year' | 'student-entry' | 'left-open';
+export interface DraftAssessment { title:string; dueDate:LocalDate|null; releaseDate?:LocalDate|null; weightPercent:number|null; start?:Timestamp;end?:Timestamp; evidence?:SourceEvidence[]; quality?:ExtractionQuality; aggregate?:boolean; submission?:string; include?:boolean; existingId?:string; replace?:boolean; dateOptions?:LocalDate[]; weightOptions?:number[]; deadlineStatus?:DeadlineStatus; parentTitle?:string; informational?:boolean; optional?:boolean; flexible?:FlexibleAssessment;
+  deadlineYearSuggestion?: { value: LocalDate; evidence: SourceEvidence[] };
+  reviewDecisions?: Partial<Record<'date' | 'weight' | 'group', SyllabusFieldDecision>>;
+}
 export type ActivityKind='lecture'|'tutorial'|'lab'|'seminar'|'workshop'|'class'|'officeHours'|'review'|'help'|'reading'|'preparation'|'assessment';
 export interface ActivitySchedule { startDate:LocalDate; endDate:LocalDate; weekdays:number[]; startTime:string; endTime:string; intervalWeeks?:number }
 export interface ActivityPatch { delivery?:string; title?:string; schedule?:ActivitySchedule; location?:string; cancelled?:boolean;kind?:ActivityKind;optional?:boolean;confirmed?:boolean;section?:string;person?:string;contactId?:ID|null;appointmentOnly?:boolean;dueDate?:LocalDate|null;weightPercent?:number|null;aggregate?:boolean;submission?:string }

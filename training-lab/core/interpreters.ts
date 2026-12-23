@@ -9,7 +9,7 @@ import { importerVersion } from '../../shared/runtime';
 import { resolutionTasks, type ResolutionTask } from '../../shared/syllabusResolution';
 import { reviewIssues } from '../../shared/syllabusReview';
 import { createSeed } from '../../server/core/seed';
-import { importSyllabus } from '../../server/features/academic/syllabus';
+import { assessmentWindowImporterVersion, importSyllabus, syllabusImporterVersion } from '../../server/features/academic/syllabus';
 import { extractDocumentLayout } from '../../server/features/academic/documentLayout';
 import { ServiceError } from '../../server/core/errors';
 import type { PdfRow } from '../../server/features/academic/pdfLayout';
@@ -32,16 +32,22 @@ export function studentState(period: Period) {
 
 const slimTasks = (tasks: ResolutionTask[]) => tasks.map(t => ({ id: t.id, field: t.field, index: t.index, entity: t.entity, question: t.question, required: t.required }));
 
-export const motionDeterministic: CandidateInterpreter = {
-  id: 'motion-deterministic',
-  version: importerVersion,
-  async interpret({ filename, bytes, period }) {
-    const state = studentState(period);
-    const result = await importSyllabus({ filename, pdfBase64: bytes.toString('base64') }, state);
-    const draft = result.draft!;
-    return { draft, reviewIssues: reviewIssues(draft, state), resolutionTasks: slimTasks(resolutionTasks(draft, period, [], false)) };
-  },
-};
+function motionInterpreter(id: string, version: string, useAssessmentWindows: boolean, useDateFirstTests = false, useProseDeadlines = false): CandidateInterpreter {
+  return {
+    id, version,
+    async interpret({ filename, bytes, period }) {
+      const state = studentState(period);
+      const result = await importSyllabus({ filename, pdfBase64: bytes.toString('base64') }, state, useAssessmentWindows, useDateFirstTests, useProseDeadlines);
+      const draft = result.draft!;
+      return { draft, reviewIssues: reviewIssues(draft, state), resolutionTasks: slimTasks(resolutionTasks(draft, period, [], false)) };
+    },
+  };
+}
+
+export const motionDeterministic = motionInterpreter('motion-deterministic', importerVersion, false);
+const motionAssessmentWindows = motionInterpreter('motion-assessment-windows', assessmentWindowImporterVersion, true);
+const motionDateFirstTests = motionInterpreter('motion-date-first-tests', syllabusImporterVersion(false, true, false), false, true);
+const motionProseDeadlines = motionInterpreter('motion-prose-deadlines', syllabusImporterVersion(false, false, true), false, false, true);
 
 /**
  * Any external extractor: LAB_EXTERNAL_INTERPRETER="python my_extractor.py" is run as
@@ -65,9 +71,12 @@ export function externalInterpreter(command = process.env.LAB_EXTERNAL_INTERPRET
 
 export function getInterpreter(id = 'motion-deterministic'): CandidateInterpreter {
   if (id === 'motion-deterministic') return motionDeterministic;
+  if (id === motionAssessmentWindows.id) return motionAssessmentWindows;
+  if (id === motionDateFirstTests.id) return motionDateFirstTests;
+  if (id === motionProseDeadlines.id) return motionProseDeadlines;
   const external = id === 'external' ? externalInterpreter() : undefined;
   if (external) return external;
-  throw new LabError('UNKNOWN_INTERPRETER', `Unknown interpreter ${id}. Available: motion-deterministic${process.env.LAB_EXTERNAL_INTERPRETER ? ', external' : ''}.`);
+  throw new LabError('UNKNOWN_INTERPRETER', `Unknown interpreter ${id}. Available: motion-deterministic, motion-assessment-windows, motion-date-first-tests, motion-prose-deadlines${process.env.LAB_EXTERNAL_INTERPRETER ? ', external' : ''}.`);
 }
 
 // ---------- Layout snapshot (features + evidence linking) ----------

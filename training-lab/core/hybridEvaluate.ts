@@ -5,6 +5,8 @@
 import { latestDataset, readGoldDocuments } from './dataset';
 import { compareDocument, saveRun } from './evaluate';
 import { loadDocument } from './examples';
+import { readSource, sourcePath } from './corpus';
+import { motionDeterministic } from './interpreters';
 import { predict, type ModelArtifact } from './learn/predict';
 import { ratio } from './metrics';
 import { draftRecords, type DraftRecord } from './records';
@@ -38,7 +40,9 @@ export const defaultHybridThresholds: HybridThresholds = {
 };
 
 async function loadBestModel(task: TaskName, explicit?: Record<string, string>): Promise<ModelArtifact | undefined> {
-  const version = explicit?.[task] ?? (await championOf(task))
+  const requested = explicit?.[task];
+  if (requested) return loadModel(task, requested);
+  const version = (await championOf(task))
     ?? (await listModels(task)).models.filter(m => !m.stale).sort((a, b) => (b.validationMacroF1 ?? -1) - (a.validationMacroF1 ?? -1))[0]?.version;
   return version ? loadModel(task, version).catch(() => undefined) : undefined;
 }
@@ -96,7 +100,11 @@ function summarizeDocs(perDocument: ReturnType<typeof compareDocument>[]) {
       byKind,
     },
     fieldsMicro: { ...micro, precision: ratio(micro.tp, micro.tp + micro.fp), recall: ratio(micro.tp, micro.tp + micro.fn) },
-    deadlines: { accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), correct: sum('deadlineCorrect'), checked: sum('deadlineChecked') },
+    deadlines: {
+      accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), correct: sum('deadlineCorrect'), checked: sum('deadlineChecked'),
+      incorrectAssociations: fieldTotals['assessment.dueDate']?.fp ?? 0,
+    },
+    weights: fieldTotals['assessment.weightPercent'] ?? {tp: 0, fp: 0, fn: 0},
     releaseDates: { accuracy: ratio(sum('releaseCorrect'), sum('releaseChecked')), checked: sum('releaseChecked'), roleSwaps: sum('roleSwaps') },
     gradingPolicy: { accuracy: ratio(perDocument.filter(d => d.policyCorrect).length, perDocument.filter(d => d.policyChecked).length), checked: perDocument.filter(d => d.policyChecked).length },
     manualCorrectionBurden: sum('missing') + sum('fabricated') + sum('fieldErrors'),
@@ -114,6 +122,7 @@ export async function evaluateHybridEndToEnd(options: {
   allowTest?: boolean;
   models?: Partial<Record<TaskName, string>>;
   thresholds?: Partial<HybridThresholds>;
+  rerun?: boolean;
   save?: boolean;
 } = {}) {
   const split = options.split ?? 'validation';
@@ -145,11 +154,15 @@ export async function evaluateHybridEndToEnd(options: {
 
   for (const gold of golds) {
     const doc = await loadDocument(gold.docId);
-    if (!doc.layout || !doc.interpretation || !doc.period) continue;
-    const draft = doc.interpretation.draft;
+    if (!doc.layout || !doc.period) continue;
+    const preview = options.rerun === false ? doc.interpretation : await motionDeterministic.interpret({
+      filename: doc.meta.filename, bytes: await readSource(doc.meta), period: doc.period, sourcePath: sourcePath(doc.meta),
+    });
+    if (!preview) continue;
+    const draft = preview.draft;
     const layout = doc.layout;
     const baseRecords = draftRecords(draft, layout.rows);
-    baseDocs.push(compareDocument(baseRecords, gold, doc.interpretation.resolutionTasks));
+    baseDocs.push(compareDocument(baseRecords, gold, preview.resolutionTasks));
 
     // Deep-clone predicted records for hybrid refinement
     let records: DraftRecord[] = JSON.parse(JSON.stringify(baseRecords));
@@ -306,7 +319,7 @@ export async function evaluateHybridEndToEnd(options: {
       }
     }
 
-    hybridDocs.push(compareDocument(records, gold, doc.interpretation.resolutionTasks));
+    hybridDocs.push(compareDocument(records, gold, preview.resolutionTasks));
   }
 
   const baseline = summarizeDocs(baseDocs);
@@ -335,7 +348,8 @@ export async function evaluateHybridEndToEnd(options: {
       base: { matched: b.matched, missing: b.missing, fabricated: b.fabricated, fieldErrors: b.fieldErrors, deadlines: `${b.deadlineCorrect}/${b.deadlineChecked}` },
       hybrid: { matched: hybridDocs[i].matched, missing: hybridDocs[i].missing, fabricated: hybridDocs[i].fabricated, fieldErrors: hybridDocs[i].fieldErrors, deadlines: `${hybridDocs[i].deadlineCorrect}/${hybridDocs[i].deadlineChecked}` },
     })),
-    limitations: 'Bounded Lab-only hybrid evaluation on 9 fully reviewed development-validation syllabi (McMaster, McGill, Carleton, Western, Queens); production importer remains unmodified. Audit prompt suppression measures candidate-cue filtering rate.',
+    preview: options.rerun === false ? 'cached' : `${motionDeterministic.id}@${motionDeterministic.version}`,
+    limitations: 'The Lab hybrid scores draft-record refinements. Audit cue suppression does not modify application review prompts.',
   };
   return options.save === false ? result : saveRun('hybrid-end-to-end', result);
 }

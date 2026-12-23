@@ -12,6 +12,7 @@ import { LabError, codeCommit, labPath, now, readJson, writeJson } from './stora
 import { loadModel } from './train';
 import { surfaceIndex } from './tasks/dateRole';
 import { getInterpreter, readInterpretation } from './interpreters';
+import { resolutionTasks, type ResolutionTask } from '../../shared/syllabusResolution';
 
 const runsDir = () => labPath('evaluations');
 export async function saveRun<T extends object>(kind: string, run: T): Promise<T & { id: string; kind: string; at: string; testPeeks?: number }> {
@@ -119,7 +120,15 @@ export function compareDocument(predicted: DraftRecord[], gold: GoldDocument, qu
     }
   }
   for (const pi of unmatchedPredicted) for (const f of recordFields[predicted[pi].kind]) if (present(predicted[pi].value[f])) addCount(fields, `${predicted[pi].kind}.${f}`, 'fp');
-  for (const gi of unmatchedGold) for (const f of recordFields[goldLive[gi].kind]) if (present(goldLive[gi].value[f]) && goldLive[gi].fields[f] !== 'ambiguous') addCount(fields, `${goldLive[gi].kind}.${f}`, 'fn');
+  for (const gi of unmatchedGold) {
+    const g = goldLive[gi];
+    for (const f of recordFields[g.kind]) {
+      if (!present(g.value[f]) || g.fields[f] === 'ambiguous') continue;
+      addCount(fields, `${g.kind}.${f}`, 'fn');
+      if (g.kind === 'assessment' && f === 'dueDate') deadlineChecked++;
+      if (g.kind === 'assessment' && f === 'releaseDate') releaseChecked++;
+    }
+  }
   for (const p of predicted) for (const f of ['dueDate', 'releaseDate', 'weightPercent', 'itemWeight']) {
     if (!present(p.value[f])) continue;
     valuesChecked++;
@@ -160,6 +169,71 @@ export function compareDocument(predicted: DraftRecord[], gold: GoldDocument, qu
   };
 }
 
+function estimateReviewEffort(predicted: DraftRecord[], gold: GoldDocument, tasks: ResolutionTask[]) {
+  const records = gold.records.filter(record => !record.deleted);
+  const { matches, unmatchedGold, unmatchedPredicted } = alignRecords(predicted, records);
+  const inScope = (record: {kind: string}) => ['identity', 'assessment', 'group'].includes(record.kind);
+  const fields = { courseCode: 'courseCode', courseName: 'courseName', date: 'dueDate', weight: 'weightPercent' };
+  const tasksByField = new Map(tasks.map(task => [task.id, task]));
+  const handled = new Set<string>();
+  const correctChoices = new Set<string>();
+  const missingRows = unmatchedGold.filter(i => inScope(records[i])).length;
+  const extraRows = unmatchedPredicted.filter(i => inScope(predicted[i])).length;
+  const result = {
+    corrections: missingRows + extraRows, interactions: missingRows + extraRows, typingFields: missingRows,
+    unresolvedVerifiedFields: 0, topTwo: 0, topThree: 0, suggestedResolutions: 0,
+    unsupportedSuggestions: tasks.flatMap(task => task.candidates).filter(candidate => !candidate.evidence?.length).length,
+    incorrectAutomaticValues: 0, sharedActionsSaved: 0, priorControlInteractions: 0, priorTypingFields: 0,
+  };
+  for (const [pi, gi] of matches) {
+    const draft = predicted[pi], expected = records[gi];
+    if (!inScope(draft)) continue;
+    for (const [kind, field] of Object.entries(fields)) {
+      if (!recordFields[draft.kind].includes(field) || expected.fields[field] === 'ambiguous') continue;
+      const id = draft.kind === 'identity' ? kind : `${kind}:${draft.id.split('-').at(-1)}`;
+      const task = tasksByField.get(id);
+      const wanted = expected.value[field], actual = draft.value[field];
+      if (sameValue(field, wanted, actual) && !task?.required) continue;
+      const needsValueChange = !sameValue(field, wanted, actual);
+      if (needsValueChange) result.corrections++;
+      if (needsValueChange && present(actual) && !task?.required && !(kind === 'date' && draft.value.deadlineStatus === 'tentative')) result.incorrectAutomaticValues++;
+      if (task) handled.add(id);
+      result.interactions++;
+      if (!present(wanted)) continue;
+      if (needsValueChange) result.unresolvedVerifiedFields++;
+      const candidateIndex = task?.candidates.findIndex(candidate => candidate.evidence?.length &&
+        sameValue(field, wanted, field === 'weightPercent' ? Number(candidate.value) : candidate.value)) ?? -1;
+      if (candidateIndex < 0) {
+        result.typingFields++;
+        result.interactions += task?.candidates.length ? 2 : 1;
+        if (task?.candidates.length) result.priorControlInteractions--;
+      } else {
+        const inferred = task?.candidates[candidateIndex].inferredYear;
+        result.priorControlInteractions++;
+        if (inferred) result.priorTypingFields++;
+      }
+      if (candidateIndex >= 0 && needsValueChange) {
+        result.suggestedResolutions++;
+        if (candidateIndex < 2) result.topTwo++;
+        if (candidateIndex < 3) result.topThree++;
+        correctChoices.add(id);
+      }
+    }
+  }
+  for (const task of tasks) if (task.required && !handled.has(task.id)) result.interactions++;
+  for (const task of tasks) {
+    const shared = task.sharedDeadlines;
+    if (shared?.[0].id === task.id && shared.every(deadline => correctChoices.has(deadline.id))) {
+      // Count both expanding the preview and applying it.
+      result.sharedActionsSaved += Math.max(0, shared.length - 2);
+    }
+  }
+  result.interactions -= result.sharedActionsSaved;
+  result.priorControlInteractions += result.interactions + result.sharedActionsSaved;
+  result.priorTypingFields += result.typingFields;
+  return result;
+}
+
 /** Interpreter vs fully reviewed documents of one split. Reruns the interpreter to measure the current code. */
 export async function evaluateInterpreter(options: { split?: SplitName | 'all'; datasetVersion?: string; interpreter?: string; allowTest?: boolean; rerun?: boolean; save?: boolean }) {
   const split = options.split ?? 'validation';
@@ -170,7 +244,7 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
   const golds = (await readGoldDocuments(datasetVersion)).filter(d => split === 'all' || d.split === split);
   const usable = golds.filter(d => d.usable);
   const interpreter = getInterpreter(options.interpreter);
-  const perDocument: (ReturnType<typeof compareDocument> & { milliseconds: number })[] = [];
+  const perDocument: (ReturnType<typeof compareDocument> & { institution?: string; region?: string; milliseconds: number; reviewEffort: ReturnType<typeof estimateReviewEffort> })[] = [];
   const latencies: number[] = [];
   let peakRss = process.memoryUsage().rss;
   const heapBefore = process.memoryUsage().heapUsed;
@@ -188,9 +262,13 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
     latencies.push(ms);
     peakRss = Math.max(peakRss, process.memoryUsage().rss);
     const predicted = draftRecords(output!.draft, []);
-    perDocument.push({ ...compareDocument(predicted, gold, output!.resolutionTasks), milliseconds: Math.round(ms) });
+    const reviewEffort = estimateReviewEffort(predicted, gold, resolutionTasks(output!.draft, stored?.period ?? meta.academicPeriod!.value));
+    perDocument.push({ ...compareDocument(predicted, gold, output!.resolutionTasks), reviewEffort, institution: meta.institution?.value,
+      region: meta.region?.value, milliseconds: Math.round(ms) });
   }
   const sum = (key: keyof typeof perDocument[number]) => perDocument.reduce((s, d) => s + (Number(d[key]) || 0), 0);
+  const effortSum = (key: keyof ReturnType<typeof estimateReviewEffort>) => perDocument.reduce((total, doc) => total + doc.reviewEffort[key], 0);
+  const unresolvedFields = effortSum('unresolvedVerifiedFields');
   const fieldTotals: Record<string, { tp: number; fp: number; fn: number; precision: number | null; recall: number | null }> = {};
   for (const doc of perDocument) for (const [key, c] of Object.entries(doc.fields)) {
     const t = fieldTotals[key] ??= { tp: 0, fp: 0, fn: 0, precision: null, recall: null };
@@ -222,9 +300,22 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
     gradingPolicy: { accuracy: ratio(perDocument.filter(d => d.policyCorrect).length, perDocument.filter(d => d.policyChecked).length), checked: perDocument.filter(d => d.policyChecked).length },
     unsupportedValues: { count: sum('unsupported'), checked: sum('valuesChecked'), rate: ratio(sum('unsupported'), sum('valuesChecked')) },
     reviewQuestions: { total: sum('questions'), unnecessary: sum('unnecessaryQuestions'), rate: ratio(sum('unnecessaryQuestions'), sum('questions')) },
+    reviewEffort: {
+      method: 'Simulated lower bounds for identity and assessment record, deadline, weight and group weight corrections. Counts selecting, typing and applying where applicable, before navigation and save. Prior controls use a selector and confirmation, with manual entry for new year suggestions. Missing rows count as one typed field. Ambiguous gold values are excluded.',
+      averageCorrections: ratio(effortSum('corrections'), perDocument.length),
+      averageInteractions: ratio(effortSum('interactions'), perDocument.length),
+      typingFields: effortSum('typingFields'),
+      noTypingRate: ratio(perDocument.filter(doc => !doc.reviewEffort.typingFields).length, perDocument.length),
+      unresolvedFields, topTwo: ratio(effortSum('topTwo'), unresolvedFields), topThree: ratio(effortSum('topThree'), unresolvedFields),
+      suggestionResolutionRate: ratio(effortSum('suggestedResolutions'), unresolvedFields),
+      unsupportedSuggestions: effortSum('unsupportedSuggestions'), incorrectAutomaticValues: effortSum('incorrectAutomaticValues'),
+      sharedActionsSaved: effortSum('sharedActionsSaved'),
+      priorControlAverageInteractions: ratio(effortSum('priorControlInteractions'), perDocument.length),
+      priorControlTypingFields: effortSum('priorTypingFields'),
+    },
     completeDocumentCorrectness: { correct: perDocument.filter(d => d.correct).length, of: perDocument.length, rate: ratio(perDocument.filter(d => d.correct).length, perDocument.length) },
     performance: { medianMs: sorted.length ? Math.round(sorted[Math.floor(sorted.length / 2)]) : null, maxMs: sorted.length ? Math.round(sorted[sorted.length - 1]) : null, heapDeltaMb: Math.round((process.memoryUsage().heapUsed - heapBefore) / 1e5) / 10, peakRssMb: Math.round(peakRss / 1e5) / 10 },
-    perDocument: perDocument.map(({ fields: _fields, ...rest }) => rest),
+    perDocument,
   };
   return options.save === false ? result : saveRun('interpreter', result);
 }

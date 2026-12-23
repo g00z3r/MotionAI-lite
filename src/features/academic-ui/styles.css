@@ -915,8 +915,12 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
 .resolution-form { gap: var(--s4); }
 .resolution-layout { display: grid; grid-template-columns: minmax(16rem, .85fr) minmax(0, 1.15fr); gap: var(--s4); align-items: start; }
 .resolution-question, .resolution-source, .resolution-summary, .resolution-intro { display: grid; gap: var(--s3); min-width: 0; overflow-wrap: anywhere; }
+.resolution-choices { display: grid; gap: var(--s2); list-style: none; margin: 0; padding: 0; }
+.resolution-choices li { display: grid; gap: var(--s1); justify-items: start; }
+.resolution-choices button { min-height: 44px; }
+.resolution-choices small { color: var(--muted); }
 .resolution-intro, .resolution-intro ~ .resolution-question { grid-column: 1; }
-.resolution-intro + .resolution-source { grid-column: 2; grid-row: 1 / span 2; }
+.resolution-intro ~ .resolution-source { grid-column: 2; grid-row: 1 / span 2; }
 .resolution-source { padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .resolution-layout > :only-child { grid-column: 1 / -1; }
 .resolution-question :is(h3, p), .resolution-source :is(h4, p), .resolution-summary :is(h3, p), .resolution-intro :is(h3, p) { margin: 0; }
@@ -929,7 +933,7 @@ details > form, details > fieldset, details > .disclosure-body { margin-top: var
 .course-identity { display: grid; gap: var(--s3); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 @media (max-width: 54rem) {
   .resolution-layout { grid-template-columns: minmax(0, 1fr); }
-  .resolution-intro + .resolution-source { grid-column: 1; grid-row: auto; }
+  .resolution-intro ~ .resolution-source { grid-column: 1; grid-row: auto; }
 }
 .docx-source-preview { padding: clamp(.75rem, 2.5cqi, 1.5rem); color-scheme: only light; background: var(--document-paper); color: var(--document-ink); line-height: 1.55; overflow-wrap: anywhere; }
 .docx-source-preview :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 .35em; line-height: 1.25; }

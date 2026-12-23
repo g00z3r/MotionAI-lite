@@ -32,6 +32,35 @@ test('resolving one field preserves the other conflict, source, and group constr
   assert.throws(()=>applyResolution(reviewed,term,'date:1',{kind:'unresolved'}),/changed/);
 });
 
+test('shared year preview targets only open deadlines with explicit source wording', async () => {
+  const state = createSeed();
+  state.semester = { ...state.semester, ...term };
+  const source = [
+    'Course code: DESN 207', 'Course name: Design Workshop', 'Assessment',
+    'Project 1 due Oct 8 (20%)', 'Project 2 due Nov 12 (30%)',
+    'Project 3 due Dec 3, 2026 (25%)', 'Project 4 opens Oct 9 (15%)',
+    'Project 5 due Oct 10 or Oct 12 (10%)',
+  ].join('\n');
+  const { draft } = await importSyllabus({ filename: 'outline.txt', pdfBase64: Buffer.from(source).toString('base64') }, state);
+  assert.ok(draft);
+  const tasks = resolutionTasks(draft, term);
+  const task = tasks.find(entry => entry.entity === 'Project 1');
+  assert.ok(task?.sharedDeadlines);
+  const deadlines = task.sharedDeadlines.map(({ id, value }) => ({ id, value }));
+  assert.deepEqual(task.sharedDeadlines.map(({ entity, value }) => [entity, value]), [
+    ['Project 1', '2026-10-08'], ['Project 2', '2026-11-12'],
+  ]);
+  assert.equal(draft.assessments.find(row => row.title === 'Project 1')?.dueDate, null);
+  const edited = applyResolution(draft, term, task.id, { kind: 'value', value: '2026-10-09' });
+  assert.throws(() => applyResolution(edited, term, deadlines[1].id, { kind: 'shared-year', deadlines }), /changed/);
+  const applied = applyResolution(draft, term, task.id, { kind: 'shared-year', deadlines });
+  assert.deepEqual(applied.assessments.map(row => [row.title, row.dueDate, row.reviewDecisions?.date]),
+    draft.assessments.map(row => {
+      const suggested = task.sharedDeadlines!.find(item => item.entity === row.title);
+      return [row.title, suggested?.value ?? row.dueDate, suggested ? 'term-year' : undefined];
+    }));
+});
+
 test('unresolved identity and duplicates do not ambiguously overwrite a course or linked assessment group', () => {
   const draft: SyllabusDraft = { courseCode: 'ARCH 102', courseName: 'Design', warnings: [], assessments: [
     { title: 'Reports', dueDate: null, weightPercent: 10, aggregate: true },
