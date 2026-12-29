@@ -10,6 +10,7 @@ import { resolutionTasks, type ResolutionTask } from '../../shared/syllabusResol
 import { reviewIssues } from '../../shared/syllabusReview';
 import { createSeed } from '../../server/core/seed';
 import { assessmentWindowImporterVersion, importSyllabus, syllabusImporterVersion } from '../../server/features/academic/syllabus';
+import { loadHybridModels } from '../../server/features/academic/syllabusHybridSuggestions';
 import { extractDocumentLayout } from '../../server/features/academic/documentLayout';
 import { ServiceError } from '../../server/core/errors';
 import type { PdfRow } from '../../server/features/academic/pdfLayout';
@@ -18,7 +19,7 @@ import { LabError, docDir, exists, now, readJson, stableHash } from './storage';
 
 export interface Period { start: string; end: string }
 export interface InterpretInput { filename: string; bytes: Buffer; period: Period; sourcePath: string }
-export interface InterpretOutput { draft: SyllabusDraft; reviewIssues: { message: string; blocking?: boolean }[]; resolutionTasks: Pick<ResolutionTask, 'id' | 'field' | 'index' | 'entity' | 'question' | 'required'>[] }
+export interface InterpretOutput { modelVersions?: string[]; timeZone?: string; draft: SyllabusDraft; reviewIssues: { message: string; blocking?: boolean }[]; resolutionTasks: Pick<ResolutionTask, 'id' | 'field' | 'index' | 'entity' | 'question' | 'required'>[] }
 export interface CandidateInterpreter { id: string; version: string; interpret(input: InterpretInput): Promise<InterpretOutput> }
 
 export function studentState(period: Period) {
@@ -32,22 +33,33 @@ export function studentState(period: Period) {
 
 const slimTasks = (tasks: ResolutionTask[]) => tasks.map(t => ({ id: t.id, field: t.field, index: t.index, entity: t.entity, question: t.question, required: t.required }));
 
-function motionInterpreter(id: string, version: string, useAssessmentWindows: boolean, useDateFirstTests = false, useProseDeadlines = false): CandidateInterpreter {
+function motionInterpreter(id: string, version: string, useAssessmentWindows: boolean, useDateFirstTests = false, useProseDeadlines = false, useHybridSuggestions = false, useAssessmentDetails = false): CandidateInterpreter {
   return {
     id, version,
     async interpret({ filename, bytes, period }) {
       const state = studentState(period);
-      const result = await importSyllabus({ filename, pdfBase64: bytes.toString('base64') }, state, useAssessmentWindows, useDateFirstTests, useProseDeadlines);
+      const result = await importSyllabus({ filename, pdfBase64: bytes.toString('base64') }, state, useAssessmentWindows, useDateFirstTests, useProseDeadlines, useHybridSuggestions, useAssessmentDetails);
       const draft = result.draft!;
-      return { draft, reviewIssues: reviewIssues(draft, state), resolutionTasks: slimTasks(resolutionTasks(draft, period, [], false)) };
+      const models = useHybridSuggestions ? Object.values(loadHybridModels()).flatMap(model => model ? [model.modelVersion] : []) : [];
+      return { draft, modelVersions: models, timeZone: state.profile.timezone, reviewIssues: reviewIssues(draft, state), resolutionTasks: slimTasks(resolutionTasks(draft, period, [], false)) };
     },
   };
 }
 
-export const motionDeterministic = motionInterpreter('motion-deterministic', importerVersion, false);
+export const motionDeterministic = motionInterpreter('motion-deterministic', syllabusImporterVersion(true, true, true, true, true), true, true, true, true, true);
+const [windows, dateFirst, prose, hybrid, details] = [
+  'MOTION_SYLLABUS_ASSESSMENT_WINDOWS', 'MOTION_SYLLABUS_DATE_FIRST_TESTS', 'MOTION_SYLLABUS_PROSE_DEADLINES',
+  'MOTION_SYLLABUS_HYBRID_SUGGESTIONS', 'MOTION_SYLLABUS_ASSESSMENT_DETAILS',
+].map(flag => process.env[flag] !== '0');
+export const motionProduction = motionInterpreter('motion-production', syllabusImporterVersion(), windows, dateFirst, prose, hybrid, details);
+const motionBaseline = motionInterpreter('motion-baseline', importerVersion, false);
 const motionAssessmentWindows = motionInterpreter('motion-assessment-windows', assessmentWindowImporterVersion, true);
 const motionDateFirstTests = motionInterpreter('motion-date-first-tests', syllabusImporterVersion(false, true, false), false, true);
 const motionProseDeadlines = motionInterpreter('motion-prose-deadlines', syllabusImporterVersion(false, false, true), false, false, true);
+const motionHybridSuggestions = motionInterpreter('motion-hybrid-suggestions', syllabusImporterVersion(false, false, false, true), false, false, false, true);
+const motionCombined = motionInterpreter('motion-combined', syllabusImporterVersion(false, false, true, true), false, false, true, true);
+const motionCombinedWindows = motionInterpreter('motion-combined-windows', syllabusImporterVersion(true, false, true, true), true, false, true, true);
+const motionAssessmentDetails = motionInterpreter('motion-assessment-details', syllabusImporterVersion(true, false, true, true, true), true, false, true, true, true);
 
 /**
  * Any external extractor: LAB_EXTERNAL_INTERPRETER="python my_extractor.py" is run as
@@ -71,12 +83,17 @@ export function externalInterpreter(command = process.env.LAB_EXTERNAL_INTERPRET
 
 export function getInterpreter(id = 'motion-deterministic'): CandidateInterpreter {
   if (id === 'motion-deterministic') return motionDeterministic;
+  if (id === motionProduction.id) return motionProduction;
   if (id === motionAssessmentWindows.id) return motionAssessmentWindows;
   if (id === motionDateFirstTests.id) return motionDateFirstTests;
   if (id === motionProseDeadlines.id) return motionProseDeadlines;
+  if (id === motionHybridSuggestions.id) return motionHybridSuggestions;
+  if (id === motionCombined.id) return motionCombined;
+  if (id === motionCombinedWindows.id) return motionCombinedWindows;
+  if (id === motionAssessmentDetails.id) return motionAssessmentDetails;
   const external = id === 'external' ? externalInterpreter() : undefined;
   if (external) return external;
-  throw new LabError('UNKNOWN_INTERPRETER', `Unknown interpreter ${id}. Available: motion-deterministic, motion-assessment-windows, motion-date-first-tests, motion-prose-deadlines${process.env.LAB_EXTERNAL_INTERPRETER ? ', external' : ''}.`);
+  throw new LabError('UNKNOWN_INTERPRETER', `Unknown interpreter ${id}. Available: motion-deterministic, motion-assessment-windows, motion-date-first-tests, motion-prose-deadlines, motion-hybrid-suggestions, motion-combined, motion-combined-windows, motion-assessment-details${process.env.LAB_EXTERNAL_INTERPRETER ? ', external' : ''}.`);
 }
 
 // ---------- Layout snapshot (features + evidence linking) ----------

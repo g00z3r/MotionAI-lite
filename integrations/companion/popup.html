@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion LMS Companion</title>
+<link rel="stylesheet" href="popup.css">
+<main>
+  <h1>Motion</h1>
+  <button id="discover" type="button">Find courses on this tab</button>
+  <p id="status" role="status">Open your signed-in school LMS tab first.</p>
+  <details><summary>Link with a code</summary>
+    <label for="code">Code from Motion Connections</label>
+    <input id="code" autocomplete="off" spellcheck="false">
+  </details>
+  <fieldset id="course-picker" hidden>
+    <legend id="semester">Courses</legend>
+    <div id="choices"></div>
+  </fieldset>
+  <label id="quiet-option" hidden><input id="quiet" type="checkbox"> Check these courses in the background in this browser</label>
+  <label id="material-option" hidden><input id="materials" type="checkbox"> Include course material links</label>
+  <label id="grade-option" hidden><input id="grades" type="checkbox"> Include my Brightspace grades and feedback</label>
+  <button id="scan" type="button" hidden>Review selected courses in Motion</button>
+</main>
+<script src="popup.js"></script>
+</html>

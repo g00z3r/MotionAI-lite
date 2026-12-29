@@ -1,3 +1,5 @@
+import { displayCourseCode } from '../../../shared/courseIdentity';
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, academicOccurrences, activityAt, calendarDay, calendarWeekday, isClassKind, seriesAt } from '../../../shared/academicCalendar';
@@ -146,7 +148,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
 
   return <div className="event-detail">
     <p className={'event-detail-kind entry-' + entry.type}>
-      {isProvisional ? 'Suggested study' : isGeneralBlock ? 'General study block' : entry.label}{course && ' · ' + course.code}
+      {isProvisional ? 'Suggested study' : isGeneralBlock ? 'General study block' : entry.label}{course && ' · ' + displayCourseCode(course.code, course.name)}
       {session?.seriesId && ' · Repeats weekly'}
     </p>
     <dl className="detail-list">
@@ -176,7 +178,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
             {blockRecs.data.map(rec => (
               <li key={rec.courseId + ':' + (rec.assessmentId || 'general')} className="recommendation-item">
                 <div>
-                  <strong>{rec.courseCode} · {rec.title}</strong>
+                  <strong>{displayCourseCode(rec.courseCode)} · {rec.title}</strong>
                   <small>{rec.reason}</small>
                   {rec.studyTip && <small className="quiet">Tip: {rec.studyTip}</small>}
                 </div>
@@ -221,7 +223,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
           {changingContender ? 'Hide alternatives' : 'Change task'}
         </button>
       )}
-      {session?.status === 'planned' && session.date <= s.today && <button className={isProvisional ? 'secondary' : undefined} onClick={() => workflow({ view: 'log', id: session.id })}>Report study</button>}
+      {session?.status === 'planned' && session.date <= s.today && <button className={isProvisional ? 'secondary' : undefined} onClick={() => workflow({ view: 'log', id: session.id })}>Log this session</button>}
       {canEditBlock && session.mode === 'flexible' && (
         <button className="secondary" onClick={() => workflow({ view: 'move', id: session.id })}>Reserve time</button>
       )}
@@ -249,7 +251,8 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
           Remove future series
         </button>
       )}
-      {deadline && <button className="secondary" onClick={()=>workflow({view:'workload',id:deadline.id})}>Review workload</button>}
+      {deadline && deadline.gradePercent === null && <button className="secondary" onClick={() => workflow({ view: 'progress', id: deadline.id })}>Update progress</button>}
+      {deadline && <button className="text-button" onClick={()=>workflow({view:'workload',id:deadline.id})}>Review workload</button>}
       {assessed && <button onClick={() => workflow({ view: 'grades', id: assessed.id })}>{assessed.gradePercent === null ? 'Record grade' : 'Edit grade'}</button>}
       {commitment && localParts(Date.parse(commitment.start), zone).date >= s.today && <button
         onClick={() => editEvent({ date: entry.date, commitmentId: commitment.id, category: commitment.category })}>Edit event</button>}
@@ -275,7 +278,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
             {blockRecs.data.map(rec => (
               <li key={rec.courseId + ':' + (rec.assessmentId || 'general')} className="recommendation-item">
                 <div>
-                  <strong>{rec.courseCode} · {rec.title}</strong>
+                  <strong>{displayCourseCode(rec.courseCode)} · {rec.title}</strong>
                   <small>{rec.reason}</small>
                 </div>
                 <button
@@ -323,7 +326,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       void save(() => services.previewScheduleChanges({reason:'Postpone '+session.title, applyIfSimple:true,
         intent:{postpone:{sessionId:session.id,date}}})).then(result => result.status === 'applied' ? close() : workflow({view:'review'})).catch(()=>{});
     }}>
-      <label>Move the recommendation to<input type="date" name="postpone-date" required min={calendarDay(session.date,1)} max={s.semester.end}
+      <label>Move the recommendation to<WorkspaceDateField type="date" name="postpone-date" required min={calendarDay(session.date,1)} max={s.semester.end}
         defaultValue={calendarDay(session.date,1)}/></label>
       <button disabled={busy}>Save day</button>
     </form>}
@@ -360,8 +363,8 @@ function ClassEdit({ s, occurrence, busy, save, close, back }: {
       <option value="one">This class only</option><option value="future">This and later classes</option><option value="all">All remaining classes</option>
     </select></label>
     <div className="form-grid" key={scope}>
-      <label>Starts<input name="from" type="time" required defaultValue={draft.startTime}/></label>
-      <label>Ends<input name="to" type="time" required defaultValue={draft.endTime}/></label>
+      <label>Starts<WorkspaceDateField name="from" type="time" required defaultValue={draft.startTime}/></label>
+      <label>Ends<WorkspaceDateField name="to" type="time" required defaultValue={draft.endTime}/></label>
       <label>Location or link<input name="place" maxLength={300} defaultValue={base.location || ''}/></label>
     </div>
     <div className="form-actions">

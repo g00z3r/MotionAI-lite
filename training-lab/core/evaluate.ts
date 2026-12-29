@@ -169,7 +169,7 @@ export function compareDocument(predicted: DraftRecord[], gold: GoldDocument, qu
   };
 }
 
-function estimateReviewEffort(predicted: DraftRecord[], gold: GoldDocument, tasks: ResolutionTask[]) {
+export function estimateReviewEffort(predicted: DraftRecord[], gold: GoldDocument, tasks: ResolutionTask[]) {
   const records = gold.records.filter(record => !record.deleted);
   const { matches, unmatchedGold, unmatchedPredicted } = alignRecords(predicted, records);
   const inScope = (record: {kind: string}) => ['identity', 'assessment', 'group'].includes(record.kind);
@@ -181,7 +181,7 @@ function estimateReviewEffort(predicted: DraftRecord[], gold: GoldDocument, task
   const extraRows = unmatchedPredicted.filter(i => inScope(predicted[i])).length;
   const result = {
     corrections: missingRows + extraRows, interactions: missingRows + extraRows, typingFields: missingRows,
-    unresolvedVerifiedFields: 0, topTwo: 0, topThree: 0, suggestedResolutions: 0,
+    unresolvedVerifiedFields: 0, topOne: 0, topTwo: 0, topThree: 0, suggestedResolutions: 0,
     unsupportedSuggestions: tasks.flatMap(task => task.candidates).filter(candidate => !candidate.evidence?.length).length,
     incorrectAutomaticValues: 0, sharedActionsSaved: 0, priorControlInteractions: 0, priorTypingFields: 0,
   };
@@ -214,6 +214,7 @@ function estimateReviewEffort(predicted: DraftRecord[], gold: GoldDocument, task
       }
       if (candidateIndex >= 0 && needsValueChange) {
         result.suggestedResolutions++;
+        if (candidateIndex < 1) result.topOne++;
         if (candidateIndex < 2) result.topTwo++;
         if (candidateIndex < 3) result.topThree++;
         correctChoices.add(id);
@@ -235,13 +236,13 @@ function estimateReviewEffort(predicted: DraftRecord[], gold: GoldDocument, task
 }
 
 /** Interpreter vs fully reviewed documents of one split. Reruns the interpreter to measure the current code. */
-export async function evaluateInterpreter(options: { split?: SplitName | 'all'; datasetVersion?: string; interpreter?: string; allowTest?: boolean; rerun?: boolean; save?: boolean }) {
+export async function evaluateInterpreter(options: { split?: SplitName | 'all'; datasetVersion?: string; interpreter?: string; allowTest?: boolean; rerun?: boolean; save?: boolean; docIds?: ReadonlySet<string> }) {
   const split = options.split ?? 'validation';
   if (split !== 'all') requireTestFlag(split, options.allowTest);
   if (split === 'all' && !options.allowTest) throw new LabError('TEST_SPLIT', '--split all includes the held-out test split; pass --allow-test to confirm.');
   const datasetVersion = options.datasetVersion ?? (await latestDataset()).version;
   const manifest = await readManifest(datasetVersion);
-  const golds = (await readGoldDocuments(datasetVersion)).filter(d => split === 'all' || d.split === split);
+  const golds = (await readGoldDocuments(datasetVersion)).filter(d => (split === 'all' || d.split === split) && (!options.docIds || options.docIds.has(d.docId)));
   const usable = golds.filter(d => d.usable);
   const interpreter = getInterpreter(options.interpreter);
   const perDocument: (ReturnType<typeof compareDocument> & { institution?: string; region?: string; milliseconds: number; reviewEffort: ReturnType<typeof estimateReviewEffort> })[] = [];
@@ -294,7 +295,7 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
     },
     records: { gold: sum('goldRecords'), predicted: sum('predictedRecords'), matched: sum('matched'), precision: ratio(sum('matched'), sum('predictedRecords')), recall: ratio(sum('matched'), sum('goldRecords')), missing: sum('missing'), fabricatedOrDuplicate: sum('fabricated'), byKind },
     fields: { micro: { ...micro, precision: ratio(micro.tp, micro.tp + micro.fp), recall: ratio(micro.tp, micro.tp + micro.fn) }, byField: fieldTotals },
-    deadlines: { accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), checked: sum('deadlineChecked') },
+    deadlines: { accuracy: ratio(sum('deadlineCorrect'), sum('deadlineChecked')), checked: sum('deadlineChecked'), incorrectAssociations: fieldTotals['assessment.dueDate']?.fp ?? 0 },
     releaseDates: { accuracy: ratio(sum('releaseCorrect'), sum('releaseChecked')), checked: sum('releaseChecked'), releaseReportedAsDeadline: sum('roleSwaps') },
     relationships: { accuracy: ratio(sum('relationsCorrect'), sum('relationsChecked')), checked: sum('relationsChecked') },
     gradingPolicy: { accuracy: ratio(perDocument.filter(d => d.policyCorrect).length, perDocument.filter(d => d.policyChecked).length), checked: perDocument.filter(d => d.policyChecked).length },
@@ -306,7 +307,7 @@ export async function evaluateInterpreter(options: { split?: SplitName | 'all'; 
       averageInteractions: ratio(effortSum('interactions'), perDocument.length),
       typingFields: effortSum('typingFields'),
       noTypingRate: ratio(perDocument.filter(doc => !doc.reviewEffort.typingFields).length, perDocument.length),
-      unresolvedFields, topTwo: ratio(effortSum('topTwo'), unresolvedFields), topThree: ratio(effortSum('topThree'), unresolvedFields),
+      unresolvedFields, topOne: ratio(effortSum('topOne'), unresolvedFields), topTwo: ratio(effortSum('topTwo'), unresolvedFields), topThree: ratio(effortSum('topThree'), unresolvedFields),
       suggestionResolutionRate: ratio(effortSum('suggestedResolutions'), unresolvedFields),
       unsupportedSuggestions: effortSum('unsupportedSuggestions'), incorrectAutomaticValues: effortSum('incorrectAutomaticValues'),
       sharedActionsSaved: effortSum('sharedActionsSaved'),

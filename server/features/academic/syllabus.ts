@@ -9,24 +9,50 @@ import { importerVersion } from '../../../shared/runtime';
 import { nextCourseColor } from '../../../shared/studyWorkload';
 import { columnsFromHeader, rowEvidence } from './pdfLayout';
 import { syllabusDates } from './syllabusDates';
+import { applyHybridSuggestions } from './syllabusHybridSuggestions';
+import { assessmentEvidence } from '../../../shared/syllabusResolution';
 
-export const assessmentWindowImporterVersion = `${importerVersion}+assessment-windows.1`;
-const assessmentWindowsEnabled = () => process.env.MOTION_SYLLABUS_ASSESSMENT_WINDOWS === '1';
-const dateFirstTestsEnabled = () => process.env.MOTION_SYLLABUS_DATE_FIRST_TESTS === '1';
-const proseDeadlinesEnabled = () => process.env.MOTION_SYLLABUS_PROSE_DEADLINES === '1';
-export const syllabusImporterVersion = (useAssessmentWindows = assessmentWindowsEnabled(), useDateFirstTests = dateFirstTestsEnabled(), useProseDeadlines = proseDeadlinesEnabled()) =>
-  (useAssessmentWindows ? assessmentWindowImporterVersion : importerVersion) + (useDateFirstTests ? '+date-first-tests.1' : '') + (useProseDeadlines ? '+prose-deadlines.1' : '');
+export const assessmentWindowImporterVersion = `${importerVersion}+assessment-windows.2`;
+const assessmentWindowsEnabled = () => process.env.MOTION_SYLLABUS_ASSESSMENT_WINDOWS !== '0';
+const dateFirstTestsEnabled = () => process.env.MOTION_SYLLABUS_DATE_FIRST_TESTS !== '0';
+const proseDeadlinesEnabled = () => process.env.MOTION_SYLLABUS_PROSE_DEADLINES !== '0';
+const hybridSuggestionsEnabled = () => process.env.MOTION_SYLLABUS_HYBRID_SUGGESTIONS !== '0';
+const assessmentDetailsEnabled = () => process.env.MOTION_SYLLABUS_ASSESSMENT_DETAILS !== '0';
+export const syllabusImporterVersion = (
+  useAssessmentWindows = assessmentWindowsEnabled(),
+  useDateFirstTests = dateFirstTestsEnabled(),
+  useProseDeadlines = proseDeadlinesEnabled(),
+  useHybridSuggestions = hybridSuggestionsEnabled(),
+  useAssessmentDetails = assessmentDetailsEnabled(),
+) =>
+  (useAssessmentWindows ? assessmentWindowImporterVersion : importerVersion)
+  + (useDateFirstTests ? '+date-first-tests.1' : '')
+  + (useProseDeadlines ? '+prose-deadlines.1' : '')
+  + (useHybridSuggestions ? '+hybrid-suggestions.2' : '')
+  + (useAssessmentDetails ? '+assessment-details.1' : '');
 
-export async function importSyllabus(input:SyllabusImport,state:StudentContext,useAssessmentWindows=assessmentWindowsEnabled(),useDateFirstTests=dateFirstTestsEnabled(),useProseDeadlines=proseDeadlinesEnabled()):Promise<SyllabusResult>{
+export async function importSyllabus(
+  input: SyllabusImport,
+  state: StudentContext,
+  useAssessmentWindows = assessmentWindowsEnabled(),
+  useDateFirstTests = dateFirstTestsEnabled(),
+  useProseDeadlines = proseDeadlinesEnabled(),
+  useHybridSuggestions = hybridSuggestionsEnabled(),
+  useAssessmentDetails = assessmentDetailsEnabled(),
+): Promise<SyllabusResult>{
  const bytes=syllabusBytes(input);
- const layout=await extractDocumentLayout(input,true).catch(error=>{
+ const layout=await extractDocumentLayout(input,true,useAssessmentDetails).catch(error=>{
    if(input.manual&&error instanceof ServiceError&&['NO_PDF_TEXT','NO_DOCUMENT_TEXT'].includes(error.code))return undefined;
    throw error;
  });
  const sourceRows=layout?.rows.slice(0,5000).map(row=>({...rowEvidence(row),column:row.column,tableHeader:columnsFromHeader(row)?true:undefined}));
  const pdf = /\.pdf$/i.test(input.filename);
- const draft:SyllabusDraft=input.manual?{courseName:null,courseCode:null,assessments:[],warnings:layout?[]:['This file has no readable text. Enter the information from your source.']}:interpretSyllabus(layout!,state,input,useAssessmentWindows&&pdf,useDateFirstTests&&pdf,useProseDeadlines&&pdf);
+ const draft:SyllabusDraft=input.manual?{courseName:null,courseCode:null,assessments:[],warnings:layout?[]:['This file has no readable text. Enter the information from your source.']}:interpretSyllabus(layout!,state,input,useAssessmentWindows&&pdf,useDateFirstTests&&pdf,useProseDeadlines&&pdf,useAssessmentDetails);
+ if (!input.manual && layout && useHybridSuggestions) {
+   applyHybridSuggestions(draft, layout, state);
+ }
  for (const assessment of draft.assessments) {
+   if (useAssessmentDetails && assessment.evidence?.length) assessment.evidence = assessmentEvidence(assessment);
    const suggestion = deadlineYearSuggestion(assessment, state);
    if (suggestion) assessment.deadlineYearSuggestion = suggestion;
  }
@@ -38,7 +64,7 @@ export async function importSyllabus(input:SyllabusImport,state:StudentContext,u
    if(individual)draft.warnings.push(`${exception.title}: select the affected recurring activity and edit one occurrence; this source will not cancel every class.`);
    return !individual;
  });
- return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,sourceRows,importKey:syllabusKey(bytes),importerVersion:syllabusImporterVersion(useAssessmentWindows,useDateFirstTests,useProseDeadlines),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
+ return {...syllabusResult(draft,state),text:layout?.text||'',docxPreview:layout?.docxPreview,sourceRows,importKey:syllabusKey(bytes),importerVersion:syllabusImporterVersion(useAssessmentWindows,useDateFirstTests,useProseDeadlines,useHybridSuggestions,useAssessmentDetails),sourceRevision:state.revision,semesterId:state.semester.id,extraction:layout&&{pages:layout.pages,rows:layout.rows.length,tables:layout.tables,milliseconds:layout.milliseconds}};
 }
 export const syllabusKey=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 

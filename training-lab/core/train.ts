@@ -3,6 +3,7 @@
 // probabilities via out-of-fold temperature scaling, and save a content-hashed artifact.
 import { join } from 'node:path';
 import { latestDataset, readExamples, type DatasetExample } from './dataset';
+import { evaluationOnlySource, readMeta } from './corpus';
 import { classification, type ClassificationMetrics } from './metrics';
 import { featurize, FEATURE_SPEC, taskDefinitions, type ModelArtifact } from './learn/predict';
 import { fitVectorizer, transform, vectorDimension } from './learn/tfidf';
@@ -44,6 +45,19 @@ export interface ModelMetrics {
 
 export const modelDir = (task: TaskName, version: string) => labPath('models', task, safeId(version));
 
+export async function restrictedFitSources(datasetVersion: string, task: TaskName, examples?: DatasetExample[]) {
+  const rows = examples ?? await readExamples(datasetVersion, task);
+  const ids = [...new Set(rows.filter(example => example.split === 'train').map(example => example.docId))];
+  const checked = await Promise.all(ids.map(async id => {
+    try { return evaluationOnlySource(await readMeta(id)); }
+    catch (error) {
+      if (error instanceof LabError && error.code === 'NOT_FOUND') return false;
+      throw error;
+    }
+  }));
+  return checked.filter(Boolean).length;
+}
+
 export function predictLabels(artifact: ModelArtifact, examples: DatasetExample[]) {
   const temp = artifact.calibration?.temperature ?? 1;
   return examples.map(e => {
@@ -83,6 +97,8 @@ export async function train(options: TrainOptions): Promise<TrainResult> {
   progress({ stage: 'load', detail: datasetVersion, percent: 2 });
 
   const all = await readExamples(datasetVersion, task);
+  const restricted = await restrictedFitSources(datasetVersion, task, all);
+  if (restricted) throw new LabError('SOURCE_SCOPE', `${restricted} fitting outlines in ${datasetVersion} permit evaluation only. Build a fresh dataset before training.`);
   const trainSet = all.filter(e => e.split === 'train');
   const validation = all.filter(e => e.split === 'validation');
   const classes = definition.classes.filter(c => trainSet.some(e => e.label === c));

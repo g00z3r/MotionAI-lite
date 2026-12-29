@@ -120,3 +120,89 @@ test('locally extracted ICS honors alternate weeks and exclusions and PDF listin
     assert.equal((await extractPdfLayout({filename:'scan.pdf',pdfBase64:imageOnlyPdf()},{allowImageOnly:true})).pages,1);
   });
 });
+
+test('timetable extraction generalizes across UofT ACORN, Waterloo Quest, Western/Carleton lists, and Windows ICS timezones', async () => {
+  const { daysIn, writtenRange, meetingKind, listingMeetings, axisTime } = await import('../server/features/academic/timetableText');
+  const { calendarTimetable } = await import('../server/features/academic/timetableIcs');
+
+  // 1. Compact & 2-letter portal day abbreviations
+  assert.deepEqual(daysIn('MoWeFr 10:30AM - 11:20AM'), [1, 3, 5]);
+  assert.deepEqual(daysIn('TuTh 2:30PM - 3:50PM'), [2, 4]);
+  assert.deepEqual(daysIn('MWF 9am - 10am'), [1, 3, 5]);
+  assert.deepEqual(daysIn('TR 1:00 - 2:30'), [2, 4]);
+  assert.deepEqual(daysIn('M/W/F 10:00 - 11:00'), [1, 3, 5]);
+
+  // 2. Whole-hour AM/PM and daytime disambiguation without AM/PM
+  const whole = writtenRange('10am - 12pm');
+  assert.equal(whole?.start, 600);
+  assert.equal(whole?.end, 720);
+  const afternoon = writtenRange('1:00 - 2:30');
+  assert.equal(afternoon?.start, 780);
+  assert.equal(afternoon?.end, 870);
+  const morning = writtenRange('10:00 - 11:00');
+  assert.equal(morning?.start, 600);
+  assert.equal(morning?.end, 660);
+
+  // 3. Bare hour axis (ACORN / modern calendar grids)
+  assert.equal(axisTime('9', true)?.value, 540);
+  assert.equal(axisTime('14', true)?.value, 840);
+  assert.equal(axisTime('14', true)?.absolute, true);
+
+  // 4. UofT ACORN attached type+section (LEC0101, PRA0201, TUT0101)
+  assert.equal(meetingKind('CSC108H1 F\nLEC0101\n10am - 11am'), 'lecture');
+  assert.equal(meetingKind('CSC108H1 F\nPRA0201\n2pm - 4pm'), 'lab');
+  assert.equal(meetingKind('CSC108H1 F\nTUT0101\n1pm - 2pm'), 'tutorial');
+
+  // 5. Waterloo Quest / PeopleSoft multi-component list view (1 course header -> LEC + TUT lines)
+  const questList = [
+    'CS 135 - Designing Functional Programs',
+    'LEC 001 MoWeFr 10:30AM - 11:20AM MC 2065',
+    'TUT 101 Th 1:30PM - 2:20PM MC 4020',
+    'MATH 135 - Algebra for Honours Mathematics',
+    'LEC 004 TuTh 2:30PM - 3:50PM STC 1012',
+  ].join('\n');
+  const questRows = listingMeetings(questList, 'quest', 1);
+  assert.equal(questRows.length, 6); // 3 CS LEC + 1 CS TUT + 2 MATH LEC
+  assert.deepEqual(
+    questRows.filter(r => r.code === 'CS 135' && r.kind === 'lecture').map(r => r.day),
+    [1, 3, 5]
+  );
+  const csTut = questRows.find(r => r.code === 'CS 135' && r.kind === 'tutorial');
+  assert.equal(csTut?.day, 4);
+  assert.equal(csTut?.start, '13:30');
+  assert.equal(csTut?.end, '14:20');
+  assert.equal(csTut?.location, 'MC 4020');
+  assert.equal(questRows.every(r => r.include), true);
+
+  // 6. UofT ACORN / Carleton Central list with 24h times and compact days
+  const acornList = [
+    'CSC108H1 F LEC0101 MWF 10am - 11am BA 1130',
+    'CSC108H1 F PRA0201 Th 14:00 - 16:00 BA 2220',
+    'COMP 1405 A Lecture TR 13:05 - 14:25 SA 304',
+  ].join('\n');
+  const acornRows = listingMeetings(acornList, 'acorn', 1);
+  assert.equal(acornRows.filter(r => r.code === 'CSC 108H1' && r.kind === 'lecture').length, 3);
+  const pra = acornRows.find(r => r.code === 'CSC 108H1' && r.kind === 'lab');
+  assert.equal(pra?.day, 4);
+  assert.equal(pra?.start, '14:00');
+  assert.equal(pra?.end, '16:00');
+  assert.equal(acornRows.filter(r => r.code === 'COMP 1405').length, 2);
+
+  // 7. Windows-timezone Outlook/PeopleSoft ICS export ("Eastern Standard Time" -> America/Toronto)
+  const winIcs = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:win-tz-1',
+    'SUMMARY:COMPSCI 1026A LEC001',
+    'DTSTART;TZID="Eastern Standard Time":20260907T103000',
+    'DTEND;TZID="Eastern Standard Time":20260907T112000',
+    'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261204',
+    'LOCATION:NS 145',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const icsRes = calendarTimetable(winIcs, 'win', 'America/Toronto');
+  assert.equal(icsRes.meetings.length, 3);
+  assert.equal(icsRes.meetings.every(m => m.include && m.kind === 'lecture' && m.start === '10:30' && m.end === '11:20'), true);
+});

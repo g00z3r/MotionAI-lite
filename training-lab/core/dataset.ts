@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { listDocIds } from './corpus';
+import { evaluationOnlySource, listDocIds } from './corpus';
 import { getDedupeReport } from './dedupe';
 import { defaultPolicy, documentExamples, goldDocument, loadDocument, type Example, type GoldDocument, type LabelPolicy } from './examples';
 import { migrate } from './migrations';
@@ -30,7 +30,7 @@ export type DatasetExample = Example<unknown> & { split: SplitName };
 
 const datasetDir = (version: string) => labPath('datasets', safeId(version));
 
-export async function buildDataset(policy: LabelPolicy = defaultPolicy, options: { dedupeClones?: boolean } = {}) {
+export async function buildDataset(policy: LabelPolicy = defaultPolicy, options: { dedupeClones?: boolean; humanDeadlines?: boolean } = {}) {
   await assignSplits();
   const splits = await readSplits();
   const excluded = new Set((await checkSplits()).excluded);
@@ -39,6 +39,7 @@ export async function buildDataset(policy: LabelPolicy = defaultPolicy, options:
   const examples = Object.fromEntries(tasks.map(task => [task, [] as DatasetExample[]])) as Record<TaskName, DatasetExample[]>;
   const documents: (GoldDocument & { split: SplitName })[] = [];
   const skipped: { docId: string; reason: string }[] = [];
+  const evaluationOnlyTrainDocs: string[] = [];
   for (const docId of await listDocIds()) {
     if (excluded.has(docId)) { skipped.push({ docId, reason: 'related documents cross frozen splits' }); continue; }
     if (redundant.has(docId)) { skipped.push({ docId, reason: `redundant near-duplicate of ${dedupe!.canonicalOf[docId]}` }); continue; }
@@ -47,12 +48,24 @@ export async function buildDataset(policy: LabelPolicy = defaultPolicy, options:
     const split = splits.groups[group].split;
     const doc = await loadDocument(docId);
     if (!doc.annotation || !doc.layout) { skipped.push({ docId, reason: 'not interpreted' }); continue; }
-    const { dateRole, sectionKind, semantic } = documentExamples(doc, policy);
-    examples['date-role'].push(...dateRole.map(e => ({ ...e, split })));
-    examples['section-kind'].push(...sectionKind.map(e => ({ ...e, split })));
-    for (const e of semantic) examples[e.task as TaskName].push({ ...e, split });
+    if (split === 'train' && evaluationOnlySource(doc.meta)) evaluationOnlyTrainDocs.push(docId);
+    else {
+      const { dateRole, sectionKind, semantic } = documentExamples(doc, policy, split === 'train');
+      examples['date-role'].push(...dateRole.map(e => ({ ...e, split })));
+      examples['section-kind'].push(...sectionKind.map(e => ({ ...e, split })));
+      for (const e of semantic) examples[e.task as TaskName].push({ ...e, split });
+    }
     const gold = goldDocument(doc, policy);
     if (gold) documents.push({ ...gold, split });
+  }
+  if (options.humanDeadlines) {
+    const { humanDateExamples } = await import('./humanPilot');
+    const existing = new Set(examples['date-role'].map(e => e.id));
+    for (const example of await humanDateExamples()) {
+      if (!existing.has(example.id) && (policy.minVerification !== 'independently-validated' || example.labelSource.verification === 'independently-validated')) {
+        examples['date-role'].push(example);
+      }
+    }
   }
   for (const task of tasks) examples[task].sort((a, b) => a.id.localeCompare(b.id));
   documents.sort((a, b) => a.docId.localeCompare(b.docId));
@@ -75,11 +88,11 @@ export async function buildDataset(policy: LabelPolicy = defaultPolicy, options:
   };
   return withLock(async () => {
     const dir = datasetDir(version);
-    if (await exists(join(dir, 'manifest.json'))) return { manifest: await readManifest(version), created: false, skipped };
+    if (await exists(join(dir, 'manifest.json'))) return { manifest: await readManifest(version), created: false, skipped, evaluationOnlyTrainDocs };
     for (const task of tasks) await writeFileAtomic(join(dir, `${task}.jsonl`), examples[task].map(e => JSON.stringify(e)).join('\n') + (examples[task].length ? '\n' : ''));
     await writeFileAtomic(join(dir, 'documents.jsonl'), documents.map(d => JSON.stringify(d)).join('\n') + (documents.length ? '\n' : ''));
     await writeJson(join(dir, 'manifest.json'), manifest);
-    return { manifest, created: true, skipped };
+    return { manifest, created: true, skipped, evaluationOnlyTrainDocs };
   });
 }
 

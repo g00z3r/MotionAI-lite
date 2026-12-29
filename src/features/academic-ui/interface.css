@@ -1,0 +1,633 @@
+@font-face {
+  font-family: "Motion DM Sans";
+  src: url("/fonts/dm-sans.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root, :root[data-appearance="original"] {
+  font-family: Aeonik, "Aeonik Pro", "Motion DM Sans", system-ui, sans-serif;
+  font-optical-sizing: auto;
+  --radius: .75rem;
+  --radius-lg: 1.12rem;
+  --dashboard-radius: 1.12rem;
+  --panel-border: var(--line);
+  --panel-fill: var(--surface);
+  --field-border: color-mix(in srgb, var(--strong-line) 60%, var(--line));
+  --overlay-shadow: 0 5px 22px var(--popover-shadow);
+  --solid-action: #292835;
+  --solid-action-hover: #413b54;
+  --solid-action-ink: #fff;
+}
+
+:root[data-appearance="dark"] {
+  --solid-action: #dbe1f4;
+  --solid-action-hover: #eef1fb;
+  --solid-action-ink: #202430;
+}
+
+/* Workspace and navigation */
+.workspace-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--dashboard-canvas);
+}
+.workspace-shell > main { min-width: 0; }
+.workspace-shell .workspace-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: .45rem;
+  min-height: 0;
+  padding: .65rem .95rem .45rem;
+  background: var(--dashboard-rail);
+  backdrop-filter: blur(20px) saturate(130%);
+  border-bottom: 1px solid var(--dashboard-grid);
+}
+.workspace-shell .brand-group { justify-content: space-between; align-items: center; gap: .3rem; }
+.workspace-shell .workspace-brand {
+  min-height: 2.7rem;
+  padding: .2rem;
+  gap: .54rem;
+  border-radius: .82rem;
+  font-size: 1.27rem;
+  font-weight: 740;
+  letter-spacing: -.055em;
+}
+.workspace-shell .brand-mark {
+  flex: none;
+  width: 2.23rem;
+  height: 2.23rem;
+  border-radius: 0;
+  background: url("/motion.svg") center / contain no-repeat;
+}
+.workspace-shell .rail-toggle {
+  display: grid;
+  width: 2.65rem;
+  min-width: 2.65rem;
+  min-height: 2.65rem;
+  place-items: center;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.workspace-shell .rail-toggle:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.workspace-shell .rail-toggle:active { transform: none; }
+.rail-toggle > span {
+  width: 1.04rem;
+  height: .86rem;
+  border: 1.5px solid currentColor;
+  border-radius: .23rem;
+  background: linear-gradient(to right, transparent 28%, currentColor 28% 40%, transparent 40%);
+}
+.workspace-shell[data-nav-expanded="true"] .rail-toggle { background: var(--hover); color: var(--ink); }
+.workspace-shell .primary-nav {
+  grid-area: auto;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: .24rem;
+  align-self: auto;
+  overflow: visible;
+  min-height: 0;
+}
+.workspace-shell .primary-nav button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  min-height: 2.7rem;
+  padding: .25rem .38rem;
+  border-radius: .77rem;
+  line-height: 1.15;
+  font-size: .86rem;
+  font-weight: 600;
+  white-space: normal;
+}
+.workspace-shell .primary-nav button[aria-current] {
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel-fill));
+}
+.workspace-shell .primary-nav button[aria-current]::after { display: none; }
+.workspace-shell .nav-caption { display: none; min-width: 0; }
+.workspace-shell[data-nav-expanded="true"] .nav-caption { display: inline; }
+
+@media (min-width: 850px) {
+  .workspace-shell { --nav-width: 4.55rem; grid-template-columns: var(--nav-width) minmax(0, 1fr); }
+  .workspace-shell[data-nav-expanded="true"] { --nav-width: 13.3rem; }
+  .workspace-shell .workspace-top {
+    position: sticky;
+    top: 0;
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    align-content: start;
+    min-width: 0;
+    height: 100dvh;
+    padding: .95rem .65rem;
+    gap: 1.2rem;
+    border: 0;
+    border-inline-end: 1px solid var(--dashboard-grid);
+    overflow-y: auto;
+  }
+  .workspace-shell > main { grid-column: 2; grid-row: 1; min-height: 100dvh; }
+  .workspace-shell .brand-group { display: grid; justify-content: start; gap: .38rem; }
+  .workspace-shell .brand-group > * { justify-self: start; }
+  .workspace-shell .brand-wordmark { display: none; }
+  .workspace-shell .primary-nav { grid-template-columns: minmax(0, 1fr); gap: .36rem; }
+  .workspace-shell[data-nav-expanded="true"] .brand-wordmark { display: inline; }
+  .workspace-shell[data-nav-expanded="true"] .primary-nav button {
+    justify-content: start;
+    padding-inline: .88rem;
+    gap: .7rem;
+    text-align: start;
+  }
+  .workspace-shell[data-nav-expanded="true"] .nav-caption { animation: motion-enter 150ms var(--ease) both; }
+}
+
+@media (max-width: 849px) {
+  .workspace-shell { align-content: start; }
+  .workspace-shell[data-nav-expanded="true"] .primary-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workspace-shell[data-nav-expanded="true"] .primary-nav button { justify-content: start; gap: .45rem; padding-inline: .62rem; }
+}
+
+.workspace-shell .page-content.wide-page { padding-top: 1.12rem; }
+.workspace-shell .page-content.wide-page:has(.planner) { padding-top: .75rem; }
+.workspace-shell .page-content.wide-page > .workspace-page { max-width: 94rem; margin-inline: auto; }
+.workspace-shell .page-content.wide-page > .settings-page { max-width: 68rem; }
+.workspace-shell .page-heading { margin-bottom: 1.55rem; }
+.workspace-shell .page-heading h1, .onboarding-hero h1 {
+  font-size: clamp(1.95rem, 3.25vw, 2.75rem);
+  font-weight: 690;
+  letter-spacing: -.052em;
+}
+.workspace-bar {
+  min-width: 0;
+  background: var(--dashboard-rail);
+  backdrop-filter: blur(20px) saturate(130%);
+  border-bottom: 1px solid var(--panel-border);
+}
+.workspace-bar .quick-trigger, .workspace-bar .semester-select { min-height: 2.62rem; }
+.workspace-bar .semester-select {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: start;
+  font-weight: 620;
+}
+.disclosure-chevron {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: .9rem;
+  block-size: .9rem;
+  color: var(--muted);
+}
+.disclosure-chevron::before {
+  content: "";
+  inline-size: .38rem;
+  block-size: .38rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.inline-navigation { display: inline-flex; align-items: center; gap: .22rem; }
+.inline-navigation .disclosure-chevron::before, .row-chevron::before { transform: rotate(-45deg); }
+
+/* Shared controls, surfaces, and nested content */
+button { font-weight: 620; }
+button:active:not(:disabled) { transform: scale(.98); }
+button.secondary { border-color: var(--field-border); background: var(--panel-fill); }
+:where(.edit-form, .form-actions, .settings-save-bar, .onboarding-footer, .dialog-footer) > button:not([class]),
+.dialog-footer > button:not(.secondary) {
+  background: var(--solid-action);
+  color: var(--solid-action-ink);
+}
+:where(.edit-form, .form-actions, .settings-save-bar, .onboarding-footer, .dialog-footer) > button:not([class]):hover:not(:disabled),
+.dialog-footer > button:not(.secondary):hover:not(:disabled) { background: var(--solid-action-hover); }
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea {
+  min-height: 2.55rem;
+  padding: .46rem .68rem;
+  border-color: var(--field-border);
+  background: color-mix(in srgb, var(--control-surface) 86%, var(--surface-subtle));
+  transition: border-color var(--control), background-color var(--control);
+}
+textarea { min-height: 5rem; }
+input[type="file"] { padding: .25rem; }
+input::file-selector-button {
+  font: inherit;
+  font-weight: 620;
+  color: var(--ink);
+  background: var(--hover);
+  border: 0;
+  padding: .37rem .65rem;
+  border-radius: .45rem;
+  margin-inline-end: .5rem;
+  cursor: pointer;
+}
+:is(input, textarea, select):focus:not([type="checkbox"]):not([type="radio"]):not([type="color"]) { border-color: var(--accent); }
+.form-grid { gap: .85rem; }
+.edit-form { row-gap: 1rem; }
+label { row-gap: .33rem; }
+fieldset { border-color: var(--panel-border); background: color-mix(in srgb, var(--surface-subtle) 62%, transparent); }
+legend { font-weight: 660; }
+
+.workspace-shell :is(.workspace-section, .course-detail, .settings-section, .metric-tile, .settings-disclosure, .import-course-card),
+.workspace-shell .import-page > .card {
+  background: var(--panel-fill);
+  border-color: var(--panel-border);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+.workspace-shell :is(.workspace-section, .course-detail, .settings-section) { overflow-wrap: anywhere; }
+.today-columns {
+  grid-template-areas: "schedule deadlines" "followup deadlines";
+  grid-template-rows: auto 1fr;
+}
+.today-schedule, .deadlines-section { padding: clamp(.9rem, 1.7vw, 1.5rem); }
+.today-schedule { grid-area: schedule; }
+.today-followup { grid-area: followup; display: grid; gap: var(--s4); min-width: 0; }
+.today-followup:empty { display: none; }
+.today-followup > .workload-outlook { margin-bottom: 0; }
+.today-schedule .agenda-description {
+  border-color: var(--course-color, var(--event-accent));
+  padding-inline-start: .68rem;
+}
+.today-schedule .agenda-time { width: clamp(6.6rem, 15vw, 8.9rem); }
+.today-schedule .agenda-entry { min-width: 0; }
+.today-columns .deadlines-section { grid-area: deadlines; container-type: inline-size; }
+.today-columns .deadline-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+  gap: .25rem .9rem;
+  padding: .65rem .45rem;
+}
+.deadline-row time { min-width: 0; text-align: end; overflow-wrap: anywhere; line-height: 1.35; }
+.deadline-row time[data-due-today="true"] { color: var(--warning); font-weight: 660; }
+@container (max-width: 20rem) {
+  .today-columns .deadline-row { grid-template-columns: minmax(0, 1fr); }
+  .deadline-row time { text-align: start; }
+}
+@media (max-width: 1050px) {
+  .today-columns {
+    grid-template-areas: "schedule" "deadlines" "followup";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+}
+.section-heading { margin-bottom: .78rem; }
+.section-heading :is(h2, h3), .settings-section h2 { font-weight: 670; letter-spacing: -.025em; }
+.settings-section h2 { font-size: 1.17rem; }
+.metric-tile { min-height: 6.1rem; align-content: center; }
+.metric-tile strong { font-size: 1.66rem; }
+.deadline-row, .agenda-entry { padding-inline: .65rem; }
+.status-badge { font-weight: 640; }
+.needs-attention-tag { white-space: nowrap; }
+.form-context, .review-ready-banner { border-radius: var(--radius); }
+
+.workspace-shell .course-nav {
+  padding: .36rem;
+  gap: .2rem;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-lg);
+  background: var(--dashboard-pane);
+}
+.workspace-shell .course-nav button { border-radius: .76rem; padding: .55rem .65rem; }
+.workspace-shell .course-nav button[aria-current] { border-color: transparent; }
+.course-nav .course-mark { width: .54rem; height: .54rem; }
+.course-nav button > span { min-width: 0; overflow-wrap: anywhere; }
+.course-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.course-header .course-colour { inline-size: 1.8rem; block-size: 1.8rem; }
+.course-title { display: grid; gap: .25rem; min-width: 0; }
+.course-title h2 { font-size: clamp(1.35rem, 2.2vw, 1.77rem); overflow-wrap: anywhere; }
+.course-title small { font-weight: 610; color: var(--muted); }
+.workspace-tabs {
+  width: fit-content;
+  max-width: 100%;
+  gap: .23rem;
+  padding: .23rem;
+  background: color-mix(in srgb, var(--hover) 73%, var(--panel-fill));
+  border: 1px solid var(--panel-border);
+  border-radius: .9rem;
+}
+.workspace-tabs button { min-height: 2.15rem; border: 1px solid transparent; border-radius: .63rem; }
+.workspace-tabs button[aria-current] {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--panel-border);
+  box-shadow: 0 1px 4px var(--dashboard-shadow);
+}
+.workspace-disclosure { padding-top: .6rem; }
+:is(.settings-disclosure, .workspace-disclosure, .duplicate-courses, .event-options) > summary {
+  position: relative;
+  display: block;
+  padding: .4rem 1.4rem .4rem .12rem;
+  color: var(--ink);
+  list-style: none;
+}
+:is(.settings-disclosure, .workspace-disclosure, .duplicate-courses, .event-options) > summary::-webkit-details-marker { display: none; }
+:is(.settings-disclosure, .workspace-disclosure, .duplicate-courses, .event-options) > summary::after {
+  content: "";
+  position: absolute;
+  inset: .82rem .26rem auto auto;
+  width: .43rem;
+  height: .43rem;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform var(--control) var(--ease);
+}
+:is(.settings-disclosure, .workspace-disclosure, .duplicate-courses, .event-options)[open] > summary::after { transform: rotate(45deg); }
+.settings-disclosure > summary { font-size: 1.04rem; }
+.settings-disclosure[open] > summary { border-bottom: 1px solid var(--panel-border); margin-bottom: .8rem; }
+.theme-fieldset { border: 0; padding: 0; background: transparent; }
+.theme-choices .theme-choice { display: grid; align-content: start; gap: .4rem; background: var(--surface-subtle); }
+.theme-choices .theme-choice:has(input:checked) { background: var(--accent-soft); }
+.theme-choices .theme-choice small { line-height: 1.35; }
+.study-day-buttons { gap: .28rem; }
+.study-day-buttons button { background: var(--surface); border-color: var(--panel-border); }
+.study-day-buttons button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-line); }
+
+/* Connections */
+.connections-page > .workspace-tabs { margin-bottom: 1rem; }
+.calendar-connections { display: grid; gap: 1.35rem; }
+.connection-section, .connection-source {
+  border-top: 1px solid var(--panel-border);
+  padding-top: 1rem;
+  min-width: 0;
+}
+.connection-providers { margin: 0; padding: 0; list-style: none; }
+.connection-provider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .45rem 1rem;
+  min-height: 3.25rem;
+  padding-block: .5rem;
+}
+.connection-provider + .connection-provider { border-top: 1px solid var(--panel-border); }
+.connection-provider-name { min-width: 0; display: flex; align-items: center; gap: .65rem; }
+.connection-provider button { min-height: 2.18rem; }
+.connection-provider small { font-size: .82rem; }
+.mail-symbol {
+  inline-size: .8rem;
+  block-size: .62rem;
+  position: relative;
+  flex: none;
+  border: 1.4px solid var(--muted);
+  border-radius: 2px;
+}
+.mail-symbol::after {
+  content: "";
+  position: absolute;
+  inset: -.07rem auto auto .13rem;
+  inline-size: .35rem;
+  block-size: .35rem;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.connection-source { display: grid; gap: .55rem; margin-top: .7rem; }
+.connection-source-heading { display: grid; gap: .16rem; }
+.connection-imports {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: 1.1rem 2rem;
+  margin-block: .6rem 1rem;
+}
+.connection-import { min-width: 0; display: grid; gap: .42rem; }
+.connection-import label, .connection-import input { min-width: 0; }
+.connection-import input[type="file"] { width: 100%; }
+.connection-section > details.workspace-disclosure:only-child { border: 0; padding: 0; margin: 0; }
+.school-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .72rem;
+}
+.school-provider {
+  display: grid;
+  gap: .55rem;
+  justify-items: center;
+  padding: .55rem .6rem .6rem;
+  text-align: center;
+}
+.school-provider-logo {
+  width: 100%;
+  min-height: 2.7rem;
+  display: grid;
+  place-items: center;
+  padding: .45rem;
+  border-radius: .48rem;
+  background: #fff;
+}
+.school-provider-logo img { display: block; width: 100%; max-width: 8rem; height: 1.65rem; object-fit: contain; }
+.course-update-list { list-style: none; padding: 0; margin: 0; }
+.course-update-list > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: .35rem 1.1rem;
+  padding: .65rem .16rem;
+}
+.course-update-list > li > :first-child { flex: 1 1 23rem; min-width: 0; }
+.course-update-list > li:last-child { border-bottom: 0; }
+
+.onboarding-hero { gap: .55rem; padding-block: .35rem; }
+.onboarding-steps { gap: .55rem; }
+.onboarding-steps li { gap: .37rem; }
+.onboarding-steps li::after { content: '›'; color: var(--muted); }
+.onboarding-step-num { background: var(--dashboard-pane); border-color: var(--field-border); }
+.onboarding-steps li[aria-current="step"] .onboarding-step-num { background: var(--solid-action); color: var(--solid-action-ink); border-color: transparent; }
+.onboarding-footer, .settings-save-bar {
+  border-color: var(--panel-border);
+  border-radius: var(--radius-lg);
+  background: var(--panel-fill);
+  box-shadow: none;
+}
+.onboarding-footer { padding-inline: clamp(.85rem, 2vw, 1.1rem); }
+.timetable-drop {
+  padding-block: clamp(1.5rem, 4vw, 3.2rem);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel-fill));
+}
+.timetable-drop.dragging { background: var(--accent-soft); }
+:is(.timetable-week-scroll, .timetable-edit, .syllabus-page-scroll) { border-color: var(--field-border); border-radius: var(--radius-lg); }
+.timetable-files li { border-color: var(--panel-border); background: var(--surface-subtle); border-radius: var(--radius); }
+.timetable-meeting-list li { padding: .3rem .55rem; border-radius: .65rem; }
+.timetable-edit { background: var(--panel-fill); padding: 1rem; }
+:is(.setup-step, .setup-step[aria-current="step"]) { border: 1px solid transparent; border-radius: .65rem; }
+.setup-step[aria-current="step"] { background: var(--accent-soft); color: var(--accent-ink); }
+.setup-stage-heading { border-color: var(--panel-border); }
+.setup-source-row { border-radius: .65rem; }
+.syllabus-page-status { border-top: 1px solid var(--panel-border); }
+.inline-assessment-group { background: var(--surface-subtle); border-color: var(--panel-border); }
+.inline-assessment-row:not(.needs-attention), .syllabus-row { border-color: var(--panel-border); }
+.syllabus-row { background: var(--panel-fill); }
+.proposal-table { border: 1px solid var(--panel-border); border-radius: var(--radius); }
+.proposal-table th { background: var(--surface-subtle); }
+.proposal-table tbody tr:last-child td { border-bottom: 0; }
+
+/* Dialogs, menus, and action search */
+.workspace-dialog {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: min(48rem, calc(100dvh - 2rem));
+  border: 1px solid var(--panel-border);
+  border-radius: 1.45rem;
+  background: var(--panel-fill);
+  box-shadow: 0 22px 75px var(--dialog-shadow), 0 3px 12px var(--dashboard-shadow);
+  scrollbar-width: thin;
+}
+.workspace-dialog[open] { display: flex; flex-direction: column; overflow: hidden; animation: motion-dialog-in 190ms var(--ease) both; }
+.workspace-dialog::backdrop { background: color-mix(in srgb, var(--backdrop) 73%, transparent); backdrop-filter: blur(3px); }
+.dialog-heading { position: relative; flex: none; padding: 1.02rem 1.28rem .95rem; border-color: var(--panel-border); background: var(--panel-fill); }
+.dialog-heading h2 { font-size: 1.27rem; font-weight: 690; letter-spacing: -.032em; }
+.workspace-dialog .dialog-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  color: var(--muted);
+  background: var(--hover);
+  border: 1px solid transparent;
+  border-radius: 50%;
+}
+.dialog-close span::before, .dialog-close span::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: .72rem;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.dialog-close span::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.dialog-content { padding: 1.15rem 1.28rem 1.3rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dialog-footer {
+  display: flex;
+  justify-content: end;
+  gap: .6rem;
+  padding: .85rem 1.28rem;
+  border-top: 1px solid var(--panel-border);
+  flex: none;
+}
+.dialog-footer button span { margin-inline-end: .2rem; }
+.dialog-search {
+  display: flex;
+  align-items: center;
+  gap: .44rem;
+  padding-inline: .68rem .24rem;
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: .85rem;
+}
+.dialog-search:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dialog-search input[type="search"] { background: transparent; border: 0; outline: 0; }
+.semester-picker { display: grid; gap: .7rem; }
+.semester-options { list-style: none; margin: 0; display: block; max-height: min(49dvh, 23rem); padding: .13rem; scrollbar-width: thin; }
+.semester-options li + li { border-top: 1px solid var(--panel-border); }
+.semester-options li { padding-block: .14rem; }
+.workspace-dialog button.semester-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  align-items: center;
+  gap: .68rem;
+  padding: .54rem .6rem;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+}
+.workspace-dialog button.semester-option[aria-current] { color: var(--ink); background: var(--accent-soft); }
+.semester-option-icon { display: grid; width: 2.1rem; height: 2.1rem; place-items: center; border-radius: .66rem; background: var(--hover); }
+.semester-option-copy { display: grid; min-width: 0; gap: .12rem; overflow-wrap: anywhere; }
+.semester-option small { font-weight: 450; }
+.active-term { color: var(--accent-ink); font-size: .75rem; font-weight: 650; }
+.quick-results { margin: 0; }
+.quick-results li + li { border-top: 1px solid var(--panel-border); }
+.quick-results button { align-items: center; gap: 1rem; padding: .58rem .7rem; color: var(--ink); min-height: 2.65rem; }
+.quick-results button:hover:not(:disabled) { border-radius: .6rem; }
+.planner .planner-popover, .provisional-menu {
+  border-color: var(--panel-border);
+  border-radius: .9rem;
+  box-shadow: 0 9px 28px var(--popover-shadow);
+}
+.planner .planner-popover label { padding: .26rem .44rem; border-radius: .48rem; white-space: normal; }
+.planner .planner-popover label:hover { background: var(--hover); }
+.workspace-toast { box-shadow: var(--overlay-shadow); }
+
+@supports (appearance: base-select) {
+  .workspace-shell select::picker(select) { padding: .24rem; border-color: var(--field-border); box-shadow: var(--overlay-shadow); }
+  .workspace-shell option { padding: .4rem .5rem; border-radius: .4rem; }
+  .workspace-shell option:checked { background: var(--accent-soft); color: var(--accent-ink); }
+}
+
+/* Timed calendar positioning and interaction */
+.planner .planner-navigation { flex-wrap: nowrap; align-items: center; gap: clamp(.6rem, 1.4vw, 1.12rem); }
+.calendar-step { display: flex; gap: .28rem; align-items: center; flex: none; }
+.planner .calendar-step button { min-height: 2.32rem; }
+.planner .calendar-step .calendar-arrow { inline-size: 2.32rem; }
+.calendar-period-copy { min-width: 0; }
+.planner .calendar-period-copy h2 { margin: 0; font-weight: 690; font-size: clamp(1.29rem, 2.45vw, 2rem); line-height: 1.06; letter-spacing: -.045em; }
+.planner .calendar-range { margin: .23rem 0 0; font-size: .79rem; line-height: 1.35; }
+.planner .calendar-term-jump { margin-top: .16rem; }
+.planner .time-date[data-selected="true"] button:not([aria-current]) { background: var(--accent-soft); color: var(--accent-ink); }
+.planner .time-date button[aria-current="date"] strong {
+  position: relative;
+  color: var(--accent-ink);
+  font-weight: 770;
+}
+.planner .time-date button[aria-current="date"] strong::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -.14rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.planner .calendar-draft-marker { border-style: solid; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.planner .calendar-grid-scroll { overflow-anchor: none; }
+
+@media (max-width: 680px) {
+  .workspace-shell .workspace-top { padding-inline: .7rem; }
+  .workspace-shell .workspace-bar button { min-height: 2.7rem; }
+  .workspace-shell .page-heading { margin-bottom: 1.15rem; }
+  .workspace-tabs { gap: .15rem; }
+  .workspace-tabs button { min-height: 2.55rem; padding-inline: .54rem; }
+  .workspace-shell .course-nav {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(8.5rem, 46%);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+  }
+  .workspace-shell .course-nav button { min-width: 0; border: 0; }
+  .course-nav button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .today-schedule .agenda-time { width: 6.65rem; }
+  .dialog-heading, .dialog-content, .dialog-footer { padding-inline: .9rem; }
+  .workspace-dialog .dialog-close { min-height: 2.65rem; width: 2.65rem; }
+  .semester-option-copy small { line-height: 1.3; }
+  .planner .calendar-step button { min-height: 2.7rem; }
+  .planner .calendar-step .calendar-arrow { inline-size: 2.7rem; }
+}
+
+@keyframes motion-enter { from { opacity: 0; transform: translateX(-3px); } to { opacity: 1; transform: none; } }
+@keyframes motion-dialog-in { from { opacity: 0; transform: translateY(6px) scale(.99); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce), (update: slow) {
+  .workspace-dialog[open], .workspace-shell[data-nav-expanded="true"] .nav-caption { animation: none; }
+  button:active:not(:disabled) { transform: none; }
+}

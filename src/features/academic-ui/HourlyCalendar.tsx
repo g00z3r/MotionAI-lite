@@ -1,3 +1,4 @@
+import { displayCourseCode } from '../../../shared/courseIdentity';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { calendarWeekday } from '../../../shared/academicCalendar';
 import { instant, localParts } from '../../../shared/calendarTime';
@@ -8,11 +9,13 @@ import { EntryRow, entryClass, entryStyle, entryTime, entryTitle, type CalendarD
 import { ProvisionalChangeMenu, type ChangeSelection } from './ProvisionalChangeMenu';
 import type { CalendarEntry } from './calendarLayout';
 import { useAdaptiveMotion } from './useAdaptiveMotion';
-import { clockLabel, clockMinute, longDate, shortDate } from './workspaceDates';
+import { clockLabel, clockMinute, dayDate, longDate, shortDate } from './workspaceDates';
+import type { CalendarSlot } from './CalendarDraft';
 
 type Drag = { entry: CalendarEntry; mode: 'move' | 'resize'; offset: number };
 type Drop = { date: string; start: number; end: number };
 type FocusedSlot = { date: string; start: number; end: number };
+const weekdayHeader = new Intl.DateTimeFormat('en-CA', { weekday: 'short', timeZone: 'UTC' });
 
 function useCurrentTime(s: StudentContext) {
   const zone = s.profile.timezone;
@@ -31,10 +34,13 @@ function useCurrentTime(s: StudentContext) {
 export function HourlyCalendar({
   s,
   days,
+  selectedDate,
   availability,
   visibility,
   addEvent,
   addStudyBlock,
+  draft,
+  setDraft,
   selectEntry,
   moveStudy,
   resizeStudy,
@@ -47,10 +53,13 @@ export function HourlyCalendar({
 }: {
   s: StudentContext;
   days: CalendarDay[];
+  selectedDate: string;
   availability: boolean;
   visibility: string;
   addEvent: (start: EventStart) => void;
   addStudyBlock: (start: { date: string; minute: number; endMinute?: number }) => void;
+  draft: CalendarSlot | null;
+  setDraft: (slot: CalendarSlot | null) => void;
   selectEntry: (entry: CalendarEntry) => void;
   moveStudy: (id: string, date: string, startMinute: number, endMinute: number) => void;
   resizeStudy: (id: string, date: string, startMinute: number, endMinute: number) => void;
@@ -71,6 +80,7 @@ export function HourlyCalendar({
   const [preview, setPreview] = useState<Drop | null>(null);
   const [focusedSlot, setFocusedSlot] = useState<FocusedSlot | null>(null);
   const [dragSelection, setDragSelection] = useState<FocusedSlot | null>(null);
+  const [hoverSlot, setHoverSlot] = useState<FocusedSlot | null>(null);
   const [untimedDate, setUntimedDate] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [colWidth, setColWidth] = useState<number>(() => (days.length > 1 ? 156 : 560));
@@ -78,24 +88,12 @@ export function HourlyCalendar({
   // Full 24-hour scrollable timeline with sensible initial positioning
   const firstMinute = 0;
   const lastMinute = 1440;
-  const hourHeight = 56;
+  const hourHeight = 68;
   const height = (minutes: number) => (minutes * hourHeight) / 60;
   const top = (minute: number) => height(minute - firstMinute);
   const tickMinutes = Array.from({ length: 24 }, (_, i) => i * 60);
   const first = days[0].date;
   const week = days.length > 1;
-  const blocks = days.flatMap(day => day.entries.flatMap(entry => (entry.block ? [entry.block] : [])));
-  const initialFocusMinute = useMemo(() => {
-    const todayVisible = days.some(d => d.date === now.date);
-    if (todayVisible && now.minutes >= 6 * 60 && now.minutes <= 21 * 60) {
-      return Math.max(0, Math.floor(now.minutes / 60) * 60 - 90);
-    }
-    if (blocks.length) {
-      const earliest = Math.min(...blocks.map(b => b.start));
-      return Math.max(0, Math.min(8 * 60, Math.floor(earliest / 60) * 60 - 60));
-    }
-    return 7 * 60 + 30;
-  }, [first, week, scrollTrigger]);
 
   useAdaptiveMotion(root, String(s.revision), first + ':' + days.length + ':' + visibility);
 
@@ -123,18 +121,38 @@ export function HourlyCalendar({
     [availability, days, s, zone]
   );
 
-  const courses = useMemo(() => new Map(s.courses.map(c => [c.id, c.code])), [s.courses]);
+  const courses = useMemo(() => new Map(s.courses.map(c => [c.id, displayCourseCode(c.code, c.name)])), [s.courses]);
 
   useLayoutEffect(() => {
-    if (scroll.current) {
-      scroll.current.scrollTop = top(initialFocusMinute);
-    }
-  }, [first, week, scrollTrigger]);
+    const pane = scroll.current;
+    if (!pane) return;
+    const current = resolveClock(zone, s.clock);
+    const starts = days.flatMap(day => day.entries.flatMap(entry => entry.block ? [entry.block.start] : []));
+    const focusMinute = selectedDate === current.date
+      ? Math.max(0, current.minutes - 90)
+      : starts.length ? Math.max(0, Math.min(...starts) - 45) : 7 * 60 + 30;
+    pane.scrollTop = top(focusMinute);
+
+    const column = gridBody.current?.querySelector<HTMLElement>(`[data-calendar-date="${selectedDate}"]`);
+    if (!column || pane.scrollWidth <= pane.clientWidth) return;
+    const columnBounds = column.getBoundingClientRect();
+    const paneBounds = pane.getBoundingClientRect();
+    const gutter = gridBody.current?.firstElementChild?.getBoundingClientRect().width ?? 0;
+    if (columnBounds.left < paneBounds.left + gutter) pane.scrollLeft += columnBounds.left - paneBounds.left - gutter;
+    else if (columnBounds.right > paneBounds.left + pane.clientWidth) pane.scrollLeft += columnBounds.right - paneBounds.left - pane.clientWidth;
+  }, [first, week, selectedDate, scrollTrigger, zone, s.clock?.simulatedNow]);
 
   useEffect(() => {
     setFocusedSlot(null);
     setOpenMenuId(null);
-  }, [first, week]);
+    setHoverSlot(null);
+  }, [first, week, selectedDate, scrollTrigger]);
+
+  useEffect(() => {
+    if (!draft) return;
+    setFocusedSlot(null);
+    setHoverSlot(null);
+  }, [draft]);
 
   useEffect(() => {
     const el = gridBody.current;
@@ -161,6 +179,7 @@ export function HourlyCalendar({
 
   function begin(event: DragEvent<HTMLElement>, entry: CalendarEntry, mode: Drag['mode']) {
     event.stopPropagation();
+    setHoverSlot(null);
     const offset = mode === 'move' ? (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60) : 0;
     drag.current = { entry, mode, offset };
     event.dataTransfer.setData('text/plain', entry.title);
@@ -190,7 +209,7 @@ export function HourlyCalendar({
 
   return (
     <div className="calendar-grid-wrapper">
-      {focusedSlot && (
+      {focusedSlot && !draft && !dragSelection && !preview && (
         <div className="slot-action-bar" role="region" aria-label="Selected time slot">
           <span>
             <strong>{shortDate(focusedSlot.date)}</strong> · {clockLabel(focusedSlot.start)}–{clockLabel(focusedSlot.end)}
@@ -198,6 +217,7 @@ export function HourlyCalendar({
           <div className="form-actions">
             <button
               type="button"
+              className="secondary"
               onClick={() => {
                 const slot = focusedSlot;
                 setFocusedSlot(null);
@@ -208,11 +228,10 @@ export function HourlyCalendar({
             </button>
             <button
               type="button"
-              className="secondary"
               onClick={() => {
                 const slot = focusedSlot;
                 setFocusedSlot(null);
-                addEvent({ date: slot.date, minute: slot.start, endMinute: slot.end });
+                setDraft(slot);
               }}
             >
               + Event
@@ -244,13 +263,13 @@ export function HourlyCalendar({
                   .find(part => part.type === 'timeZoneName')?.value}
               </span>
               {days.map(({ date }) => (
-                <div key={date} className="time-date">
+                <div key={date} className={'time-date' + (calendarWeekday(date) >= 6 ? ' is-weekend' : '')} data-selected={date === selectedDate}>
                   {openDay ? (
-                    <button aria-current={date === s.today ? 'date' : undefined} onClick={() => openDay(date)}>
-                      {shortDate(date)}
+                    <button aria-label={longDate(date)} aria-current={date === s.today ? 'date' : undefined} onClick={() => openDay(date)}>
+                      <span>{weekdayHeader.format(dayDate(date))}</span><strong>{Number(date.slice(-2))}</strong>
                     </button>
                   ) : (
-                    <strong>{shortDate(date)}</strong>
+                    <strong className="day-view-label">{shortDate(date)}</strong>
                   )}
                 </div>
               ))}
@@ -312,18 +331,35 @@ export function HourlyCalendar({
             {days.map(({ date, entries }, index) => (
               <div
                 key={date}
-                className={'time-column' + (date === s.today ? ' selected-day' : '')}
+                className={'time-column' + (date === selectedDate ? ' selected-day' : '') + (calendarWeekday(date) >= 6 ? ' is-weekend' : '')}
                 data-calendar-date={date}
                 aria-label={longDate(date)}
                 style={{ height: height(lastMinute - firstMinute) }}
                 onMouseDown={event => {
                   if (event.button !== 0 || !editable(date) || (event.target as HTMLElement).closest('button')) return;
+                  event.preventDefault();
+                  setHoverSlot(null);
                   const anchor = minuteFromEvent(event);
                   selectDrag.current = { date, anchor, moved: false };
                 }}
                 onMouseMove={event => {
                   const sel = selectDrag.current;
-                  if (!sel || sel.date !== date) return;
+                  if (!sel) {
+                    if (draft || !editable(date) || drag.current || (event.target as HTMLElement).closest('.time-event, button')) {
+                      setHoverSlot(null);
+                      return;
+                    }
+                    const start = minuteFromEvent(event);
+                    const end = Math.min(start + 60, 1440);
+                    if (end - start < 30 || now.date === date && start < now.minutes ||
+                      entries.some(entry => entry.block && entry.block.start < end && entry.block.end > start)) {
+                      setHoverSlot(null);
+                      return;
+                    }
+                    setHoverSlot(previous => previous?.date === date && previous.start === start ? previous : { date, start, end });
+                    return;
+                  }
+                  if (sel.date !== date) return;
                   const current = minuteFromEvent(event);
                   if (Math.abs(current - sel.anchor) >= 15) {
                     sel.moved = true;
@@ -340,15 +376,16 @@ export function HourlyCalendar({
                     const chosen = dragSelection;
                     setDragSelection(null);
                     setFocusedSlot(null);
-                    addStudyBlock({ date: chosen.date, minute: chosen.start, endMinute: chosen.end });
+                    setDraft(chosen);
                   } else {
                     setDragSelection(null);
-                    if (!editable(date) || (event.target as HTMLElement).closest('button')) return;
+                    if (draft || !editable(date) || (event.target as HTMLElement).closest('button')) return;
                     const start = minuteFromEvent(event);
                     setFocusedSlot({ date, start, end: Math.min(1440, start + 60) });
                   }
                 }}
                 onMouseLeave={() => {
+                  setHoverSlot(null);
                   if (selectDrag.current?.date === date) {
                     selectDrag.current = null;
                     setDragSelection(null);
@@ -358,7 +395,7 @@ export function HourlyCalendar({
                   if (!editable(date) || (event.target as HTMLElement).closest('button')) return;
                   const start = minuteFromEvent(event);
                   setFocusedSlot(null);
-                  addStudyBlock({ date, minute: start, endMinute: Math.min(1440, start + 60) });
+                  setDraft({ date, start, end: Math.min(1440, start + 60) });
                 }}
                 onDragOver={event => {
                   const next = target(event, date);
@@ -438,7 +475,7 @@ export function HourlyCalendar({
                   const showTextChange = density === 'full';
                   const showIconChange = density !== 'full' && blockWidth >= 68;
                   const showInlineConfirm = blockWidth >= 56;
-                  const displayTitle = density === 'micro' && blockWidth < 115 ? compactTitle : title;
+                  const displayTitle = density === 'micro' && blockWidth < 115 ? compactTitle : entry.title;
                   return (
                     <div
                       className={
@@ -448,7 +485,8 @@ export function HourlyCalendar({
                         (entry.result ? ' event-' + entry.result : '') +
                         (canMoveStudy ? ' is-movable' : '') +
                         (isJustConfirmed ? ' just-confirmed' : '') +
-                        (menuOpen ? ' is-menu-open' : '')
+                        (menuOpen ? ' is-menu-open' : '') +
+                        (blockHeight >= 65 && blockWidth >= 94 ? ' has-roomy-card' : '')
                       }
                       data-motion-id={entry.type + ':' + entry.id + (entry.block.event ? ':' + date : '')}
                       data-motion-version={[title, start, end, lane, lanes, entry.result, entry.provisional ? 'p' : 'c'].join(':')}
@@ -478,14 +516,16 @@ export function HourlyCalendar({
                       >
                         <strong>{displayTitle}</strong>
                         {!isProvisional && blockHeight >= 38 && blockWidth >= 96 && (
-                          <small>
-                            {entry.label} · {clockLabel(start)}
-                            {entry.result && ' · ' + entry.result}
+                          <small className="time-event-hours">
+                            {blockWidth >= 127 ? entryTime(entry) : clockLabel(start)}
                           </small>
                         )}
                         {isProvisional && density === 'full' && (
                           <small>{clockLabel(start)}</small>
                         )}
+                        {!isProvisional && blockHeight >= 60 && blockWidth >= 94 && <span className="time-event-category">
+                          <i aria-hidden="true"/>{courseCode || entry.label}{entry.result ? (entry.result === 'completed' ? ' · Reported' : ' · Missed') : ''}
+                        </span>}
                       </button>
                       {isProvisional && (showInlineConfirm || showTextChange || showIconChange) && (
                         <div className="provisional-controls" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
@@ -561,7 +601,12 @@ export function HourlyCalendar({
                     </div>
                   );
                 })}
-                {focusedSlot?.date === date && (
+                {hoverSlot?.date === date && !draft && !dragSelection && !preview && !focusedSlot && (
+                  <div className="time-slot-hover" aria-hidden="true" style={{ top: top(hoverSlot.start), height: height(hoverSlot.end - hoverSlot.start) }}>
+                    <span>+</span>
+                  </div>
+                )}
+                {focusedSlot?.date === date && !draft && !dragSelection && !preview && (
                   <div
                     className="time-slot-focused"
                     data-focused-slot={date + ':' + focusedSlot.start}
@@ -572,7 +617,7 @@ export function HourlyCalendar({
                     </span>
                   </div>
                 )}
-                {dragSelection?.date === date && (
+                {dragSelection?.date === date && !preview && (
                   <div
                     className="time-drop-preview"
                     style={{ top: top(dragSelection.start), height: height(dragSelection.end - dragSelection.start) }}
@@ -580,6 +625,8 @@ export function HourlyCalendar({
                     {clockLabel(dragSelection.start)}–{clockLabel(dragSelection.end)} ({dragSelection.end - dragSelection.start} min)
                   </div>
                 )}
+                {draft?.date === date && !dragSelection && !preview && <div className="time-drop-preview calendar-draft-marker"
+                  style={{ top: top(draft.start), height: height(draft.end - draft.start) }}>New block</div>}
                 {date === now.date && now.minutes >= firstMinute && now.minutes < lastMinute && (
                   <div
                     className="now-line"

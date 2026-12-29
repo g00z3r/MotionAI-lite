@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { WorkspaceDateField } from './WorkspaceDateField';
+import { useEffect, useState } from 'react';
+import { SemesterSetupFields } from './SemesterSetupFields';
+import { displayCourseCode, importedCourseCode } from '../../../shared/courseIdentity';
 import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
-import type { Assessment, StudentContext } from '../../../shared/types';
+import type { Assessment, StudentContext, StudySession } from '../../../shared/types';
 import { defaultStudyWorkload, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import { calendarEntries, type CalendarEntry, type CalendarType } from './calendarLayout';
 import { EntryRow, type StudyBlockStart } from './Planner';
 import type { ChangeSelection } from './ProvisionalChangeMenu';
 import { clockLabel, dateInput, longDate, monthDay, shortDate, timestamp } from './workspaceDates';
-import { resolveClock } from '../../../shared/clock';
+import { resolveClock, simulatedTimestampForDate } from '../../../shared/clock';
+import { AI_ASSIST_PROVIDERS, type AiAssistProviderId, type AiAssistPublicConfig } from '../../../shared/aiAssist';
 import { evaluateCourseGrade } from '../../../shared/gradingEngine';
 import { GradeButton, type Workflow } from './CommandCentre';
 import { Profile, SemesterDetails, type EditorProps } from './Editors';
@@ -17,6 +21,10 @@ import { TeachingExceptions } from './TeachingExceptions';
 import { applyTheme, resolveStoredTheme, themeOptions, type ThemeChoice } from './theme';
 import { LearningGuidanceSection, focusBySession, useLearningGuidance } from './LearningGuidance';
 import type { Save } from './CommandCentre';
+import { GradeFollowUps } from './GradeFollowUps';
+import { ClockPlayback } from './ClockPlayback';
+import { CalendarIntegration } from './CalendarIntegration';
+import { ClassUpdates, LmsIntegration } from './LmsIntegration';
 
 const primaryTypes = new Set<CalendarType>(['study', 'class', 'work', 'personal']);
 
@@ -28,7 +36,7 @@ const durationLabel = (minutes: number) => {
 
 export function Today({
   s, selectEntry, openWorkflow, goCalendar, startOnboarding, addCourseManual, editAvailability,
-  inviteDismissed, dismissInvite, confirmStudy, changeStudy, dismissStudy, justConfirmedId, addStudyBlock, save, busy = false
+  confirmStudy, changeStudy, dismissStudy, justConfirmedId, addStudyBlock, save, previews = [], busy = false, openConnections, openAssessment
 }: {
   s: StudentContext;
   selectEntry: (entry: CalendarEntry) => void;
@@ -37,26 +45,41 @@ export function Today({
   startOnboarding: () => void;
   addCourseManual: () => void;
   editAvailability: () => void;
-  inviteDismissed: boolean;
-  dismissInvite: () => void;
   confirmStudy?: (id: string) => void;
   changeStudy?: (id: string, selection: ChangeSelection) => void;
   dismissStudy?: (id: string) => void;
   justConfirmedId?: string | null;
   addStudyBlock?: (start: StudyBlockStart) => void;
   save?: Save;
+  previews?: StudySession[];
+  openConnections?: (tab?: 'updates') => void;
+  openAssessment?: (courseId: string, assessmentId: string) => void;
   busy?: boolean;
 }) {
   const [all, setAll] = useState(false);
-  const [briefingOpen, setBriefingOpen] = useState(false);
   const [moreRecommendations, setMoreRecommendations] = useState(false);
-  const today = calendarEntries(s, s.today, primaryTypes);
-  const recommendations = today.filter(item => item.type === 'study' && !item.block && !item.result)
+  const today = calendarEntries(s, s.today, primaryTypes, previews);
+  const actionableThrough = calendarDay(s.today, 13);
+  const actionableIds = new Set(academicDeadlines(s).filter(item => item.dueDate <= actionableThrough).map(item => item.id));
+  const suggestedAssessments = new Map(s.sessions.map(session => [session.id, session.assessmentId]));
+  const recommendations = today.filter(item => {
+    const assessmentId = suggestedAssessments.get(item.id);
+    return item.type === 'study' && !item.block && !item.result && (!assessmentId || actionableIds.has(assessmentId));
+  })
     .sort((a, b) => Number(a.studyKind === 'review') - Number(b.studyKind === 'review'));
   const appointments = today.filter(item => item.type !== 'study' || !!item.block);
-  const showUnscheduledList = todaySuggestionsEnabled(s.profile.studyPlanning) && s.courses.length > 0 && s.today >= s.semester.start && s.today <= s.semester.end;
+  const minutesNow = resolveClock(s.profile.timezone, s.clock).minutes;
+  const nextMeeting = appointments.filter(item => item.block && item.block.start > minutesNow)
+    .sort((a, b) => a.block!.start - b.block!.start)[0]?.block;
+  const openUntil = nextMeeting && nextMeeting.start - minutesNow >= 60 &&
+    !appointments.some(item => item.allDay || item.block && item.block.start <= minutesNow && item.block.end > minutesNow)
+    ? clockLabel(nextMeeting.start) : undefined;
+  const startingPlan = !s.availability.length && !s.profile.studyPlanning?.availabilityConfirmed &&
+    (!s.profile.studyPlanning || s.profile.studyPlanning.mode === 'timed');
+  const showUnscheduledList = (startingPlan || todaySuggestionsEnabled(s.profile.studyPlanning)) &&
+    s.courses.length > 0 && s.today >= s.semester.start && s.today <= s.semester.end;
   const scheduledAssessmentIdsToday = new Set(
-    s.sessions.filter(item => item.date === s.today && item.status !== 'missed' && item.assessmentId).map(item => item.assessmentId!)
+    [...s.sessions, ...previews].filter(item => item.date === s.today && item.status !== 'missed' && item.assessmentId).map(item => item.assessmentId!)
   );
   const unscheduledRecs = useQuery({
     queryKey: ['today-unscheduled-recs', s.semester.id, s.revision, s.today],
@@ -64,26 +87,28 @@ export function Today({
     enabled: showUnscheduledList
   });
   const extraSuggestions = (unscheduledRecs.data ?? []).filter(
-    rec => !rec.assessmentId || !scheduledAssessmentIdsToday.has(rec.assessmentId)
+    rec => !!rec.assessmentId && actionableIds.has(rec.assessmentId) && !scheduledAssessmentIdsToday.has(rec.assessmentId)
   );
   const previouslyPostponed = s.sessions.find(item => item.mode === 'flexible' && item.date >= s.today &&
     item.status === 'planned' && !!item.assessmentId && (item.postponements ?? 0) >= 2);
   const deadlines = academicDeadlines(s).filter(item => item.dueDate >= s.today && item.gradePercent === null)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (a.start || '').localeCompare(b.start || ''));
+  const nearDeadlines = deadlines.filter(item => item.dueDate <= calendarDay(s.today, 13));
   const pending = s.proposals.at(-1)?.status === 'pending';
   const lastApplied = s.proposals.filter(item => item.status === 'applied' && (item.changes.length || item.commitmentChange)).at(-1);
   const plan = s.sessions.filter(item => item.date === s.today && item.status === 'planned').reduce((minutes, item) => minutes + item.durationMinutes, 0);
   const logged = s.logs.filter(item => item.date === s.today).reduce((minutes, item) => minutes + item.actualMinutes, 0);
-  const unreported = s.sessions.filter(item => item.date < s.today && item.status === 'planned' && (item.mode === 'timed' || item.assessmentId)).length;
-  const hasTodayStudy = s.sessions.some(item => item.date === s.today && item.status === 'planned');
-  const briefing = useQuery({
-    queryKey: ['briefing', s.semester.id, s.revision, s.today],
-    queryFn: () => services.getDailyBriefing({ date: s.today }),
-    enabled: briefingOpen
-  });
-  const code = (id?: string) => s.courses.find(course => course.id === id)?.code;
+  const code = (id?: string) => {
+    const course = s.courses.find(row => row.id === id);
+    return course && (importedCourseCode(course.code, course.name) ?? course.code);
+  };
   const guidance = useLearningGuidance(s);
   const focus = focusBySession(guidance.data?.items);
+  const watchStatus = useQuery({
+    queryKey: ['lms-watches', s.semester.id], queryFn: () => services.listLmsWatches({}),
+    enabled: !!s.courses.length, refetchInterval: 30_000
+  });
+  const updatesPending = watchStatus.data?.some(watch => !!watch.reviewId);
 
   // Empty semester view when user explicitly skipped onboarding
   if (!s.courses.length) {
@@ -107,16 +132,11 @@ export function Today({
 
   // Show at most one high-priority contextual notice above the fold.
   const showShiftReminder = !pending && !!(s.profile.workSchedule?.reminderOn && s.today >= s.profile.workSchedule.reminderOn);
-  const showLegacyNotice = !pending && !showShiftReminder && !!s.legacyStudyPlan;
-  const showStudyInvite = !pending && !showShiftReminder && !showLegacyNotice && !s.sessions.length && !inviteDismissed;
 
   return <section className="workspace-page today-page">
     <div className="page-heading">
       <div><h1 tabIndex={-1}>Today</h1><p>{longDate(s.today)}</p></div>
-      <div className="form-actions">
-        {hasTodayStudy && <button className="secondary" onClick={() => openWorkflow({ view: 'check-in' })}>Daily check-in</button>}
-        <button className={s.sessions.length ? '' : 'secondary'} onClick={() => openWorkflow({ view: 'log' })}>Report study</button>
-      </div>
+      {deadlines.length > 0 && <button className="secondary" onClick={() => openWorkflow({ view: 'progress' })}>Update progress</button>}
     </div>
 
     {pending && <div className="schedule-notice">
@@ -132,30 +152,15 @@ export function Today({
       </div>
     </div>}
 
-    {showLegacyNotice && <div className="schedule-notice">
-      <div><strong>Review your study plan</strong><p>New plans use the weekly pace and protected time in Settings.</p></div>
-      <button className="secondary" onClick={() => openWorkflow({ view: 'plan' })}>Preview updated plan</button>
-    </div>}
-
-    {showStudyInvite && <div className="schedule-notice study-invite">
-      <div>
-        <strong>Want help pacing your study?</strong>
-        <p>Your classes and deadlines are in place. Preview tentative study recommendations anytime — nothing is added without your approval.</p>
-      </div>
-      <div className="form-actions">
-        <button onClick={() => openWorkflow({ view: 'plan' })}>Preview study recommendations</button>
-        <button className="text-button" onClick={dismissInvite}>Not now</button>
-      </div>
-    </div>}
-
-    <WorkloadSummary s={s} edit={id => openWorkflow({ view: 'workload', id })} openSettings={editAvailability}/>
-
     <div className="today-columns">
-      <section className="workspace-section">
+      <section className="workspace-section today-schedule" aria-labelledby="today-schedule-heading">
         <div className="section-heading">
-          <h2>On your calendar</h2>
-          <button className="text-button" onClick={goCalendar}>Open calendar →</button>
+          <h2 id="today-schedule-heading">On your calendar</h2>
+          <button className="text-button inline-navigation" onClick={goCalendar}>
+            Open calendar <span className="disclosure-chevron" aria-hidden="true"/>
+          </button>
         </div>
+        {openUntil && <p className="open-time-note">Open time until {openUntil}</p>}
         {appointments.length
           ? appointments.map(entry => (
               <EntryRow
@@ -171,7 +176,7 @@ export function Today({
                 focus={entry.type === 'study' ? focus.get(entry.id) : undefined}
               />
             ))
-          : <p className="quiet">Nothing timed on your calendar today.</p>}
+          : <p className="quiet">Your calendar is clear today.</p>}
 
         {(recommendations.length > 0 || (showUnscheduledList && extraSuggestions.length > 0)) && <div className="today-recommendations">
           <div className="section-heading">
@@ -191,7 +196,7 @@ export function Today({
           {showUnscheduledList && recommendations.length === 0 && extraSuggestions.slice(0, 4).map(rec => (
             <div className="session today-unscheduled-row" key={rec.courseId + ':' + (rec.assessmentId || 'course')}>
               <div>
-                <strong>{rec.courseCode} · {rec.title}</strong>
+                <strong>{code(rec.courseId)} · {rec.title}</strong>
                 <p>{rec.reason} · ~{durationLabel(rec.suggestedMinutes)}</p>
               </div>
               <div className="form-actions">
@@ -202,9 +207,9 @@ export function Today({
                     Add block
                   </button>
                 )}
-                <button type="button" className="text-button" onClick={() => openWorkflow({ view: 'log' })}>
-                  Report
-                </button>
+                {rec.assessmentId && <button type="button" className="text-button" onClick={() => openWorkflow({ view: 'progress', id: rec.assessmentId })}>
+                  Update progress
+                </button>}
               </div>
             </div>
           ))}
@@ -220,23 +225,15 @@ export function Today({
         </p>}
 
         {logged > 0 && <p className="day-summary">{durationLabel(logged)} reported today{plan > 0 && ' · ' + durationLabel(plan) + ' planned'}</p>}
-        {unreported > 0 && (
-          <button className="text-button under-list" onClick={() => openWorkflow({ view: 'log' })}>Report past study ({unreported})</button>
-        )}
-
-        <details className="workspace-disclosure" onToggle={event => setBriefingOpen(event.currentTarget.open)}>
-          <summary>Daily summary</summary>
-          {briefing.isPending && <p role="status">Loading summary…</p>}
-          {briefing.isError && <p role="alert">{briefing.error.message} <button className="text-button" onClick={() => void briefing.refetch()}>Retry</button></p>}
-          {briefing.data && <p>{briefing.data.text}</p>}
-        </details>
       </section>
 
-      <section className="workspace-section deadlines-section">
-        <div className="section-heading"><h2>Upcoming deadlines</h2></div>
-        {!deadlines.length && <p className="quiet">No upcoming deadlines.</p>}
-        {(all ? deadlines : deadlines.slice(0, 5)).map(item => (
-          <button className="deadline-row" key={item.id} onClick={() => selectEntry({
+      <aside className="workspace-section deadlines-section" aria-labelledby="today-deadlines-heading">
+        <div className="section-heading">
+          <h2 id="today-deadlines-heading">{all ? 'Semester deadlines' : 'Deadlines in the next two weeks'}</h2>
+        </div>
+        {!nearDeadlines.length && !all && <p className="quiet">No deadlines in the next two weeks.</p>}
+        {(all ? deadlines : nearDeadlines).map(item => (
+          <button type="button" className="deadline-row" key={item.id} onClick={() => selectEntry({
             id: item.id, date: item.dueDate, title: item.title, courseId: item.courseId, type: 'deadline',
             label: item.deadlineStatus === 'tentative' ? 'Tentative deadline' : 'Deadline'
           })}>
@@ -244,12 +241,14 @@ export function Today({
               <strong>{item.title}</strong>
               <small>{code(item.courseId)}{item.deadlineStatus === 'tentative' && ' · Tentative'}{item.weightPercent !== null && ' · ' + item.weightPercent + '%'}</small>
             </span>
-            <time dateTime={item.dueDate}>{item.dueDate === s.today ? 'Today' : monthDay(item.dueDate)}</time>
+            <time dateTime={item.dueDate} data-due-today={item.dueDate === s.today}>
+              {item.dueDate === s.today ? 'Today' : monthDay(item.dueDate)}
+            </time>
           </button>
         ))}
-        {deadlines.length > 5 && (
+        {deadlines.length > nearDeadlines.length && (
           <button className="text-button under-list" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? 'Show fewer deadlines' : `Show all ${deadlines.length} deadlines`}
+            {all ? 'Show next two weeks' : 'See semester deadlines'}
           </button>
         )}
         {lastApplied && lastApplied.changes.some(change => change.before?.mode === 'timed' || change.after?.mode === 'timed') && (
@@ -257,7 +256,13 @@ export function Today({
             <button className="text-button" onClick={() => openWorkflow({ view: 'review', id: lastApplied.id })}>View last calendar update</button>
           </div>
         )}
-      </section>
+      </aside>
+      <div className="today-followup">
+        <WorkloadSummary s={s} edit={id => openWorkflow({ view: 'workload', id })} openSettings={() => openWorkflow({ view: 'study-hours' })}/>
+        {updatesPending && openConnections && <p><button className="text-button" onClick={() => openConnections()}>Review new course updates</button></p>}
+        <ClassUpdates s={s} compact onAll={openConnections && (() => openConnections('updates'))} openAssessment={openAssessment}/>
+        <GradeFollowUps key={s.semester.id} s={s} grade={id => openWorkflow({ view: 'grades', id })}/>
+      </div>
     </div>
   </section>;
 }
@@ -271,7 +276,7 @@ export function Progress({ s, grade, report, openCourse }: {
   const finished = weeklyLogs.filter(log => log.outcome === 'finished');
   const bySession = new Map(s.sessions.map(session => [session.id, session]));
   const [allGrades, setAllGrades] = useState(false);
-  const pastAssessments = s.assessments.filter(item => item.dueDate <= s.today && item.gradePercent === null)
+  const pastAssessments = s.assessments.filter(item => item.dueDate <= s.today && item.gradePercent === null && item.deadlineStatus !== 'tentative')
     .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
   const grades = (courseId: string): Assessment[] => s.assessments.filter(a => a.courseId === courseId && a.gradePercent !== null)
     .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
@@ -289,7 +294,7 @@ export function Progress({ s, grade, report, openCourse }: {
     <div className="page-heading">
       <div><h1 tabIndex={-1}>Progress</h1><p>{s.semester.label}</p></div>
       <div className="form-actions">
-        <button className="secondary" onClick={report}>Report study</button>
+        <button className="secondary" onClick={report}>Update progress</button>
         <button onClick={() => grade()}>Record a grade</button>
       </div>
     </div>
@@ -330,7 +335,7 @@ export function Progress({ s, grade, report, openCourse }: {
               .reduce((total, log) => total + log.actualMinutes, 0);
             return <div className="session progress-row" key={course.id}>
               <div>
-                <strong>{course.code}</strong>
+                <strong>{displayCourseCode(course.code, course.name)}</strong>
                 <p>{durationLabel(minutes)} reported{reviewTargets && goal && goal.weeklyMinutes > 0 && ` of ${durationLabel(goal.weeklyMinutes)} weekly review`}</p>
                 {reviewTargets && goal && goal.weeklyMinutes > 0 && (
                   <progress aria-label={course.code + ' weekly study progress'} max={goal.weeklyMinutes} value={Math.min(minutes, goal.weeklyMinutes)}/>
@@ -346,10 +351,10 @@ export function Progress({ s, grade, report, openCourse }: {
       <section className="workspace-section">
         <h2>Grades</h2>
         {pastAssessments.length > 0 && <>
-          <p className="day-summary">Ready to record</p>
+          <p className="day-summary">Awaiting grades</p>
           {(allGrades ? pastAssessments : pastAssessments.slice(0, 3)).map(a => (
             <div className="session" key={a.id}>
-              <div><strong>{a.title}</strong><p>{s.courses.find(course => course.id === a.courseId)?.code} · {monthDay(a.dueDate)}</p></div>
+              <div><strong>{a.title}</strong><p>{displayCourseCode(s.courses.find(course => course.id === a.courseId)?.code)} · {monthDay(a.dueDate)}</p></div>
               <GradeButton assessment={a} open={grade}/>
             </div>
           ))}
@@ -365,7 +370,7 @@ export function Progress({ s, grade, report, openCourse }: {
           const weighted = availability?.executable && (!course.details?.gradingMode || course.details.gradingMode === 'weighted');
           return <details className="workspace-disclosure" key={course.id}>
             <summary>
-              {course.code} · {weighted && (assessed.length > 0 || course.currentGrade > 0) ? `${course.currentGrade}% current`
+              {displayCourseCode(course.code, course.name)} · {weighted && (assessed.length > 0 || course.currentGrade > 0) ? `${course.currentGrade}% current`
                 : weighted ? 'No grades yet' : course.details?.gradingMode === 'passFail' ? 'Pass/fail' : 'Alternative grading'}
             </summary>
             {availability?.limitationNote && <p className="quiet">{availability.limitationNote}</p>}
@@ -398,9 +403,30 @@ export function Progress({ s, grade, report, openCourse }: {
   </section>;
 }
 
-export function Settings({ editor, createSemester }: {
+export function Connections({ editor, busy, openTimetable, openAssessment, initialTab }: {
+  editor: EditorProps; busy: boolean; openTimetable: () => void; openAssessment: (courseId: string, assessmentId: string) => void;
+  initialTab: 'school' | 'updates';
+}) {
+  const [tab, setTab] = useState<'school' | 'calendar' | 'updates'>(initialTab);
+  return <section className="workspace-page connections-page">
+    <div className="page-heading"><div><h1 tabIndex={-1}>Connections</h1><p>{editor.s.semester.label}</p></div></div>
+    <nav className="workspace-tabs" aria-label="Connection sections">
+      <button className="text-button" aria-current={tab === 'school' ? 'page' : undefined} onClick={() => setTab('school')}>School platforms</button>
+      <button className="text-button" aria-current={tab === 'calendar' ? 'page' : undefined} onClick={() => setTab('calendar')}>Calendar and mail</button>
+      <button className="text-button" aria-current={tab === 'updates' ? 'page' : undefined} onClick={() => setTab('updates')}>Updates</button>
+    </nav>
+    <div hidden={tab !== 'school'}><LmsIntegration editor={editor} busy={busy}/></div>
+    <div hidden={tab !== 'calendar'}><CalendarIntegration editor={editor} openTimetable={openTimetable} busy={busy}/></div>
+    {tab === 'updates' && ((editor.s.integrationUpdates?.length ?? 0) > 0
+      ? <ClassUpdates s={editor.s} openAssessment={openAssessment}/>
+      : <p className="quiet">No course updates saved yet.</p>)}
+  </section>;
+}
+
+export function Settings({ editor, createSemester, openConnections }: {
   editor: EditorProps;
   createSemester: (name: string, start: string, end: string) => void;
+  openConnections: () => void;
 }) {
   const [theme, setTheme] = useState<ThemeChoice>(() => resolveStoredTheme());
 
@@ -414,7 +440,7 @@ export function Settings({ editor, createSemester }: {
       <h1 tabIndex={-1}>Settings</h1>
     </div>
 
-    <details className="settings-disclosure">
+    <details className="settings-disclosure" open>
       <summary>Appearance <small>{themeOptions.find(option=>option.id===theme)?.label}</small></summary>
       <fieldset className="theme-fieldset disclosure-body">
         <legend className="sr-only">Theme</legend>
@@ -443,12 +469,9 @@ export function Settings({ editor, createSemester }: {
 
     <Profile {...editor}/>
 
-    <details className="settings-disclosure">
-      <summary>
-        Semester dates, breaks &amp; new term
-        <small>{editor.s.semester.label} · {monthDay(editor.s.semester.start)} – {monthDay(editor.s.semester.end)}</small>
-      </summary>
-      <div className="disclosure-body">
+    <section className="workspace-section">
+      <h2>Semester</h2>
+      <div>
         <SemesterDetails {...editor}/>
         <TeachingExceptions {...editor}/>
         <details className="workspace-disclosure">
@@ -458,19 +481,174 @@ export function Settings({ editor, createSemester }: {
             const form = new FormData(event.currentTarget);
             createSemester(String(form.get('label')), String(form.get('start')), String(form.get('end')));
           }}>
-            <label>Semester name<input name="label" maxLength={80} required placeholder="Winter 2027"/></label>
-            <div className="form-grid">
-              <label>First day<input name="start" type="date" required/></label>
-              <label>Last day<input name="end" type="date" required/></label>
-            </div>
+            <SemesterSetupFields/>
             <button>Create &amp; open semester</button>
           </form>
         </details>
       </div>
-    </details>
+    </section>
 
-    <DebugClockDisclosure editor={editor}/>
+    <button className="secondary" onClick={openConnections}>Open Connections</button>
+
+    <details className="settings-disclosure">
+      <summary>Developer tools</summary>
+      <div className="disclosure-body"><OptionalAiAssistDisclosure/><DebugClockDisclosure editor={editor}/></div>
+    </details>
   </section>;
+}
+
+function OptionalAiAssistDisclosure() {
+  const [config, setConfig] = useState<AiAssistPublicConfig | null>(null);
+  const [provider, setProvider] = useState<AiAssistProviderId>('openai');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [model, setModel] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+
+  useEffect(() => {
+    void services.getAiAssistConfig({}).then(loaded => {
+      setConfig(loaded);
+      setProvider(loaded.provider);
+      setBaseUrl(loaded.baseUrl);
+      setModel(loaded.model);
+      setEnabled(loaded.enabled);
+    }).catch(() => {});
+  }, []);
+
+  const preset = AI_ASSIST_PROVIDERS.find(p => p.id === provider) ?? AI_ASSIST_PROVIDERS[0];
+
+  function selectProvider(next: AiAssistProviderId) {
+    setProvider(next);
+    const p = AI_ASSIST_PROVIDERS.find(item => item.id === next);
+    if (p && next !== 'custom') {
+      setBaseUrl(p.baseUrl);
+      setModel(p.defaultModel);
+    }
+  }
+
+  async function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setStatus('');
+    try {
+      const saved = await services.saveAiAssistConfig({
+        enabled,
+        provider,
+        baseUrl: baseUrl.trim() || undefined,
+        model: model.trim() || undefined,
+        apiKey: apiKey.trim() || undefined,
+      });
+      setConfig(saved);
+      setEnabled(saved.enabled);
+      setApiKey('');
+      setStatus(saved.enabled ? 'Saved. Optional AI assist is available during syllabus review.' : 'Saved. AI assist is off.');
+    } catch (failure) {
+      setStatus(failure instanceof Error ? failure.message.replace(/^[A-Z_]+:\s*/, '') : 'Could not save settings.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleClearKey() {
+    setSaving(true);
+    setStatus('');
+    try {
+      const saved = await services.saveAiAssistConfig({
+        enabled: false,
+        provider,
+        baseUrl: baseUrl.trim() || undefined,
+        model: model.trim() || undefined,
+        clearKey: true,
+      });
+      setConfig(saved);
+      setEnabled(false);
+      setApiKey('');
+      setStatus('API key removed. Motion uses local deterministic parsing only.');
+    } catch (failure) {
+      setStatus(failure instanceof Error ? failure.message.replace(/^[A-Z_]+:\s*/, '') : 'Could not clear key.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <details className="settings-disclosure">
+      <summary>
+        Optional AI assist
+        <small>{config?.enabled ? `On · ${AI_ASSIST_PROVIDERS.find(p => p.id === config.provider)?.label ?? config.provider}` : 'Off (local only)'}</small>
+      </summary>
+      <div className="disclosure-body">
+        <p className="quiet">
+          Motion works completely offline without AI. If you have your own OpenAI-compatible API key, you can optionally add it here to suggest answers for ambiguous syllabus review items. Keys stay local on this machine and are never required.
+        </p>
+        <form className="edit-form" onSubmit={e => void handleSave(e)}>
+          <label className="planning-toggle-card">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={e => setEnabled(e.target.checked)}
+            />
+            <span>
+              <strong>Enable AI suggestions during syllabus review</strong>
+              <small>Only sends the excerpt for the single question you ask it to help with. Never changes your records automatically.</small>
+            </span>
+          </label>
+          <div className="form-grid">
+            <label>
+              Provider
+              <select value={provider} onChange={e => selectProvider(e.target.value as AiAssistProviderId)}>
+                {AI_ASSIST_PROVIDERS.map(item => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Model
+              <input
+                maxLength={120}
+                value={model}
+                placeholder={preset.defaultModel || 'e.g. gpt-4o-mini'}
+                onChange={e => setModel(e.target.value)}
+              />
+            </label>
+          </div>
+          {provider === 'custom' && (
+            <label>
+              API base URL
+              <input
+                maxLength={300}
+                value={baseUrl}
+                placeholder="https://api.example.com/v1"
+                onChange={e => setBaseUrl(e.target.value)}
+              />
+            </label>
+          )}
+          <label>
+            API key {config?.keyPreview ? `(saved: ${config.keyPreview})` : ''}
+            <input
+              type="password"
+              autoComplete="off"
+              maxLength={500}
+              value={apiKey}
+              placeholder={config?.keyPreview ? 'Leave blank to keep saved key' : preset.keyHint}
+              onChange={e => setApiKey(e.target.value)}
+            />
+          </label>
+          {status && <p className="quiet" role="status">{status}</p>}
+          <div className="form-actions">
+            <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save AI settings'}</button>
+            {config?.keyPreview && (
+              <button type="button" className="text-button danger" disabled={saving} onClick={() => void handleClearKey()}>
+                Remove saved key
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </details>
+  );
 }
 
 function DebugClockDisclosure({ editor }: { editor: EditorProps }) {
@@ -495,12 +673,12 @@ function DebugClockDisclosure({ editor }: { editor: EditorProps }) {
         }}>
           <label>
             Simulated date and time
-            <input type="datetime-local" required value={simInput} onChange={e => setSimInput(e.target.value)} />
+            <WorkspaceDateField type="datetime-local" required value={simInput} onChange={e => setSimInput(e.target.value)} />
           </label>
           <div className="form-actions">
             <button type="submit">Set simulated clock</button>
             <button type="button" className="secondary" onClick={() => {
-              const nextIso = new Date(resolved.nowMs + 86_400_000).toISOString();
+              const nextIso = simulatedTimestampForDate(calendarDay(resolved.date, 1), resolved.minutes, s.profile.timezone);
               setSimInput(dateInput(nextIso, s.profile.timezone));
               void save(() => services.setSimulatedClock({ now: nextIso }), 'Advanced simulated clock by 1 day.').catch(() => {});
             }}>+1 day</button>
@@ -511,6 +689,8 @@ function DebugClockDisclosure({ editor }: { editor: EditorProps }) {
             )}
           </div>
         </form>
+        <h3>Timelapse</h3>
+        <ClockPlayback key={s.semester.id + ':' + simInput} s={s} initialTime={simInput}/>
       </div>
     </details>
   );

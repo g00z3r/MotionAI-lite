@@ -4,7 +4,7 @@ import type { StudentContext } from '../../../shared/types';
 
 const months = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
 export const datePattern = new RegExp(`\\b(?:${months})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${months})\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b`, 'i');
-export const unannounced = /\b(?:TBA|TBD|to be (?:announced|determined|scheduled)|registrar|exam(?:ination)? period)\b/i;
+export const unannounced = /\b(?:TBA|TBD|to be (?:announced|determined|scheduled|posted)|registrar|exam(?:ination)? period|unannounced)\b/i;
 export const weekdayPatterns = [/\bmon(?:day)?s?\b/i,/\btue(?:s(?:day)?)?s?\b/i,/\bwed(?:nesday)?s?\b/i,/\bthu(?:r(?:s(?:day)?)?)?s?\b/i,/\bfri(?:day)?s?\b/i,/\bsat(?:urday)?s?\b/i,/\bsun(?:day)?s?\b/i];
 const validDate = (date:string) => {
   const epoch = Date.parse(date);
@@ -18,16 +18,23 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
   if (years.length === 1 && /(?:19|20)\d{2}\s*[-–/]\s*\d{2}\b/.test(documentTerm || '')) years.push(years[0]+1);
   const semesterYears = [...new Set([Number(state.semester.start.slice(0,4)), Number(state.semester.end.slice(0,4))])];
   const inTerm = (date:string) => date >= state.semester.start && date <= state.semester.end;
-  const yearFor = (month:number, day:number, stated?:number) => {
+  const fullAcademicYear = years.length === 2 && years[1] === years[0] + 1 && /\bfall\s*[-–/&]\s*winter\b/i.test(documentTerm || '');
+  const yearFor = (month:number, day:number, stated?:number, weekday?:number) => {
     if (stated !== undefined) return stated;
     const candidates = (years.length ? years : useSemesterYear ? semesterYears : []).filter(y=>validDate(iso(y,month,day)));
     const matching = candidates.filter(y=>inTerm(iso(y,month,day)));
-    const year = matching.length === 1 ? matching[0] : years.length === 1 ? candidates[0] : undefined;
+    const weekdayMatch = weekday ? candidates.filter(y=>calendarWeekday(iso(y,month,day))===weekday) : [];
+    const academic = fullAcademicYear ? (month >= 9 ? years[0] : month <= 4 ? years[1] : undefined) : undefined;
+    const year = matching.length === 1 ? matching[0]
+      : years.length === 1 ? candidates[0]
+      : academic !== undefined && candidates.includes(academic) ? academic
+      : years.length === 2 && years[1] === years[0] + 1 && weekdayMatch.length === 1 ? weekdayMatch[0]
+      : undefined;
     reasons.push(year === undefined ? 'Year is unresolved.' : years.length ? 'Year comes from the document term.' : 'Year comes from the term selected for this review.');
     return year;
   };
   const add = (month:number, day:number, year?:number, weekday?:number) => {
-    year = yearFor(month, day, year);
+    year = yearFor(month, day, year, weekday);
     if (year === undefined) return;
     const date = iso(year,month,day);
     if (!validDate(date)) { reasons.push('Invalid calendar date.'); return; }
@@ -42,6 +49,8 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
   const normalized = text
     .replace(/\b\d+(?:\.\d+)?\s*(?:%|percent\b)/gi,' ')
     .replace(/Sept\b/gi,'Sep')
+    .replace(/\b(Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\.\s+/gi,'$1 ')
+    .replace(/\s+,/g,',')
     .replace(/(\d)\s+(st|nd|rd|th)\b/gi,'$1$2')
     .replace(/[–—]/g,'-')
     // Prevent leading week/module/session numbers (e.g. "Week 1 Jan 12", "2 Jan 13", "12 Mar 31") from colliding with Month Day as DD Mon YY.
@@ -51,6 +60,7 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
     .replace(/\b([A-Za-z]{3,9}) (\d{1,2})\s*-\s*(\d{1,2})\b/g,'$1 $2 to $3');
   const prose = normalized.replace(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g,(_match,a:string,b:string,c?:string)=>{
     const first=Number(a),second=Number(b);
+    if (!c && first === 24 && second === 7) return ' 24-7 ';
     const contextualYears=years.length?years:useSemesterYear?semesterYears:[];
     const year=c?.length===4?Number(c):c?contextualYears.find(value=>String(value).endsWith(c)):undefined;
     if(c&&year===undefined){reasons.push('The two-digit year does not match confirmed term context.');return ' | ';}

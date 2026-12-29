@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { WorkspaceDateField } from './WorkspaceDateField';
+import { useEffect, useRef, useState } from 'react';
 import type { AcademicActivity, DraftActivity } from '../../../shared/types';
-import { academicOccurrences, activityAt, calendarDay, activityLabels } from '../../../shared/academicCalendar';
+import { academicOccurrences, activityAt, calendarDay, activityLabels, isClassKind } from '../../../shared/academicCalendar';
+import { displayCourseHours, displayCourseLocation, sourceOfficeHours } from '../../../shared/courseSource';
 import { assessmentGroupId, assessmentGroups } from '../../../shared/syllabusReview';
 import { describeAssessmentContribution } from '../../../shared/gradingEngine';
 import { services } from '../../api';
@@ -8,10 +10,9 @@ import type { EditorProps } from './Editors';
 import { ActivityFields, Evidence } from './SyllabusReview';
 import { localTime } from './ProposalReview';
 import { monthDay } from './workspaceDates';
-import { classWeekdays } from './RecurrenceFields';
 
-export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false, openWorkload }: EditorProps & {
-  forCourse: string; assessments?: boolean; openWorkload?: (id: string) => void;
+export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false, openWorkload, selectedId }: EditorProps & {
+  forCourse: string; assessments?: boolean; openWorkload?: (id: string) => void; selectedId?: string;
 }) {
   const dirty = (value: boolean) => markDirty(value, 'activity-draft');
   const [edit, setEdit] = useState<DraftActivity | null>(null);
@@ -19,10 +20,14 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
   const [scope, setScope] = useState<'one' | 'future' | 'all'>('future');
   const [date, setDate] = useState(s.today);
   const [notice, setNotice] = useState('');
+  const selectedRow = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (selectedId) selectedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId]);
   const course = s.courses.find(item => item.id === forCourse);
   const groups = assessments ? assessmentGroups(s, forCourse) : [];
   const rows = (s.academicActivities || []).filter(item => item.courseId === forCourse &&
-    (assessments ? item.kind === 'assessment' && !item.aggregate && !assessmentGroupId(item, groups) : item.kind !== 'assessment'));
+    (assessments ? item.kind === 'assessment' && !item.aggregate && !assessmentGroupId(item, groups) : item.kind !== 'assessment' && !isClassKind(item.kind)));
   const next = assessments ? [] : academicOccurrences(s, s.today, calendarDay(s.today, 13)).filter(item =>
     item.courseId === forCourse && item.optional && ['officeHours', 'review', 'help'].includes(item.kind));
   function begin() {
@@ -59,7 +64,7 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
         <label>Apply to<select value={scope} onChange={event => setScope(event.target.value as typeof scope)}>
           <option value="one">This session only</option><option value="future">This and later sessions</option><option value="all">All remaining sessions</option>
         </select></label>
-        <label>Effective date<input required type="date" min={s.today} max={s.semester.end} value={date} onChange={event => {
+        <label>Effective date<WorkspaceDateField required type="date" min={s.today} max={s.semester.end} value={date} onChange={event => {
           setDate(event.target.value);
           const original = s.academicActivities?.find(item => item.id === id);
           if (original) setEdit(activityAt(original, event.target.value));
@@ -75,17 +80,24 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
     </form>}
     {rows.map(item => {
       const current = activityAt(item, s.today);
+      const evidence = current.kind === 'officeHours' && !current.appointmentOnly && !current.schedule
+        ? current.evidence?.map(source => sourceOfficeHours(source.text)).filter(value => value !== undefined) : undefined;
+      const suggested = evidence?.length === 1 ? evidence[0] : undefined;
       const detail = assessments
         ? [item.dueDate ? monthDay(item.dueDate) : 'Date to be announced',
-          describeAssessmentContribution(item.title,item.weightPercent,s.courses.find(course=>course.id===item.courseId)?.details?.gradingPolicy,item.parentTitle)]
+          describeAssessmentContribution(item.title,item.weightPercent,s.courses.find(course=>course.id===item.courseId)?.details?.gradingPolicy,item.parentTitle,item.optionalAssessment)]
         : [activityLabels[item.kind], current.optional ? 'Optional' : current.confirmed ? 'Confirmed' : 'Unconfirmed',
-          current.schedule ? current.schedule.weekdays.map(day => classWeekdays[day - 1]).join(', ') + ' · ' +
-            current.schedule.startTime + '–' + current.schedule.endTime : 'Times unknown', current.location, current.person];
-      return <article className="session" key={item.id}>
-        <div><strong>{current.title}</strong><p>{detail.filter(Boolean).join(' · ')}</p><Evidence evidence={item.evidence}/></div>
+          current.schedule ? displayCourseHours(current.schedule) : current.appointmentOnly ? 'By appointment' :
+            suggested ? displayCourseHours(suggested) : 'Times to be announced', displayCourseLocation(current.location)];
+      return <article className={'session' + (selectedId === item.id ? ' highlighted-row' : '')} key={item.id}
+        ref={selectedId === item.id ? selectedRow : undefined}>
+        <div><strong>{current.title}</strong><p>{detail.filter(Boolean).join(' · ')}</p>{id === item.id && edit && <Evidence evidence={item.evidence}/>}</div>
         {assessments && openWorkload && !item.optionalAssessment && <button className="text-button" disabled={!!edit} onClick={() => openWorkload(item.id)}>Workload</button>}
         <button className="secondary" disabled={!!edit} onClick={() => {
-          setId(item.id); setDate(s.today); setEdit(current); setNotice(''); dirty(true);
+          const startDate = s.today < s.semester.start ? s.semester.start : s.today;
+          setId(item.id); setDate(startDate);
+          setEdit(suggested ? { ...current, schedule: { ...suggested, startDate, endDate: s.semester.end } } : current);
+          setNotice(''); dirty(true);
         }}>Edit details</button>
       </article>;
     })}

@@ -11,8 +11,8 @@ export const themeOptions: readonly {
   {
     id: 'original',
     label: 'Original',
-    description: 'Soft lavender tint with Motion purple accents',
-    swatches: ['#f5f4fa', '#6250c4', '#ffffff']
+    description: 'Soft color across the workspace',
+    swatches: ['#e2ecfa', '#4964a2', '#fceee8']
   },
   {
     id: 'light',

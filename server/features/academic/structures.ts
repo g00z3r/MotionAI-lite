@@ -62,6 +62,8 @@ export function structureServices(store: Store): Pick<ApplicationServices,'saveA
     }),
     saveTeachingException: raw => store.mutate(state => {
       const input = exceptionInput.parse(raw);
+      if ('sourceRevision' in input && input.sourceRevision !== undefined && input.sourceRevision !== state.revision)
+        throw new ServiceError('STALE_PROPOSAL','Review the affected classes again. The semester changed.');
       if(input.courseId)requireRecord(state.courses.find(course=>course.id===input.courseId),'Course');
       if (input.removeId) {
         const prior=requireRecord(state.academicExceptions?.find(row=>row.id===input.removeId&&row.courseId===input.courseId),'Teaching break');

@@ -1,3 +1,4 @@
+import { displayCourseCode } from '../../../shared/courseIdentity';
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { BlockRecommendation, StudentContext } from '../../../shared/types';
@@ -84,7 +85,7 @@ export function ProvisionalChangeMenu({
               onClick={() => onSelect({ kind: 'task', rec })}
             >
               <span className="provisional-menu-title">
-                <strong>{rec.courseCode}</strong> {rec.title}
+                <strong>{displayCourseCode(rec.courseCode)}</strong> {rec.title}
               </span>
               <small>{rec.reason}</small>
             </button>
@@ -103,7 +104,7 @@ export function ProvisionalChangeMenu({
               onClick={() => onSelect({ kind: 'task', rec })}
             >
               <span className="provisional-menu-title">
-                <strong>{rec.courseCode}</strong> {rec.title}
+                <strong>{displayCourseCode(rec.courseCode)}</strong> {rec.title}
               </span>
               <small>{rec.reason}</small>
             </button>

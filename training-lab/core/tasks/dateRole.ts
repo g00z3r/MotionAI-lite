@@ -88,7 +88,7 @@ const titleInRow = (title: unknown, mention: DateMention) => {
 
 /**
  * Role implied by a set of records. `complete` means every dated record was reviewed,
- * so an unexplained date is genuinely 'other'; otherwise its role is unknown.
+ * so an unexplained date outside a schedule can be labeled 'other'.
  */
 export function deriveDateRole(mention: DateMention, records: GoldRecord[], complete: boolean): { label: DateRole; records: string[] } | undefined {
   const linked = (r: GoldRecord) => evidenceTouches(r.evidence, mention) || titleInRow(r.value.title, mention);
@@ -99,10 +99,13 @@ export function deriveDateRole(mention: DateMention, records: GoldRecord[], comp
   const schedule = records.filter(r => (r.kind === 'exception' && String(r.value.startDate) <= mention.date && mention.date <= String(r.value.endDate ?? r.value.startDate)
     || r.kind === 'activity' && (r.value.startDate === mention.date || r.value.endDate === mention.date)) && evidenceTouches(r.evidence, mention));
   if (schedule.length) return { label: 'teaching-schedule', records: schedule.map(r => r.id) };
+  if (/^\s*(?:week|wk\.?|class|lecture|session)\s*#?\s*\d+\b/i.test(mention.text) ||
+      mention.cellRole === 'scheduleDate' ||
+      ruleSectionKind({ heading: mention.heading, body: mention.text, position: mention.pageFraction }) === 'schedule') return undefined;
   return complete ? { label: 'other', records: [] } : undefined;
 }
 
-export const baselineDateRole = (mention: DateMention, draft: DraftRecord[]) => deriveDateRole(mention, draft, true)!.label;
+export const baselineDateRole = (mention: DateMention, draft: DraftRecord[]) => deriveDateRole(mention, draft, true)?.label ?? 'other';
 
 export function mentionInput(m: DateMention): DateRoleInput {
   const { id: _id, box: _box, ...input } = m;

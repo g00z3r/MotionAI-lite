@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "node --import tsx server/index.ts --dev",
     "build": "tsc --noEmit && vite build",
-    "start": "node --import tsx server/index.ts",
+    "build:desktop": "node scripts/package-desktop.mjs",
+    "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
     "test": "tsx --test tests/*.test.ts",
     "eval:syllabus": "tsx evaluation/evaluate-syllabus.ts --all",
     "probe:syllabus": "tsx evaluation/probe-syllabus.ts --all",
@@ -24,6 +25,7 @@
     "adm-zip": "0.6.1",
     "chrono-node": "2.10.3",
     "express": "5.1.0",
+    "ical.js": "2.2.1",
     "lowdb": "7.0.1",
     "pdf-parse": "2.4.5",
     "pdfjs-dist": "5.4.296",
@@ -39,6 +41,7 @@
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
     "concurrently": "9.2.5",
+    "electron": "^45.8.2",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vite": "7.3.8"

@@ -26,6 +26,7 @@ import { checkSplits, readSplits } from './core/splits';
 import { DEFAULT_LAB_DIR, LabError, isDefaultLabDir, labDir, labPath, readJson } from './core/storage';
 import { reviewView, semanticGradeView } from './core/view';
 import { importSemanticResponses, semanticBundle } from './core/semanticBatch';
+import { browseHumanDocuments, humanAnswerKey, humanSource, humanSummary, openHumanSession, saveHumanDecision, undoHumanDecision } from './core/humanReview';
 
 const app = express();
 const port = Number(process.env.LAB_PORT || 3101);
@@ -99,6 +100,19 @@ function cachedOverview(fresh = false) {
 
 // ---------- API ----------
 app.get('/api/health', route(async () => ({ ok: true, store: labDir(), isCanonicalDefault: isDefaultLabDir(), canonicalDefault: resolve(DEFAULT_LAB_DIR) })));
+app.get('/api/human/summary', route(async req => humanSummary(actorOf(req))));
+app.get('/api/human/documents', route(async req => browseHumanDocuments(String(req.query.search ?? ''), String(req.query.institution ?? ''))));
+app.get('/api/human/source/:id', route(async req => humanSource(String(req.params.id), String(req.query.hash ?? '') || undefined)));
+app.get('/api/human/key/:id', route(async (req, res) => {
+  const key = await humanAnswerKey(actorOf(req), String(req.params.id));
+  res.attachment('answer-key-' + key.docId + '.json').json(key);
+}));
+app.post('/api/human/session', route(async req => openHumanSession(actorOf(req), req.body?.filter, req.body?.jobId)));
+app.post('/api/human/decision', route(async req => {
+  const { actor: _actor, ...decision } = req.body ?? {};
+  return saveHumanDecision(actorOf(req), decision);
+}));
+app.post('/api/human/undo', route(async req => undoHumanDecision(actorOf(req), String(req.body?.id ?? ''))));
 app.get('/api/summary', route(async () => {
   const [documents, queue, datasets, models, dedupe] = await Promise.all([listDocuments(), queueStatus(), listDatasets(), listModels(), readDedupeReport()]);
   const f = facets(documents);

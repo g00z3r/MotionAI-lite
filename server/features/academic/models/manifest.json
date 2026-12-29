@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "packagedAt": "2026-12-23T02:39:06.340Z",
+  "models": {
+    "date-role": {
+      "version": "date-role-07f608af26",
+      "featureSpec": "date-role/v4",
+      "datasetVersion": "ds-eac12a10a24f",
+      "weightsHash": "edfbd2077c04e4db051f65e6e27728d4892ff2e90a9dcb1dbe7bfa306ae517ea",
+      "rawBytes": 1228632,
+      "gzipBytes": 211287
+    },
+    "assessment-type": {
+      "version": "assessment-type-77ba705d31",
+      "featureSpec": "assessment-type/v4",
+      "datasetVersion": "ds-6a07f601190b",
+      "weightsHash": "b30f787badf725413d729e4a4ca6528bc715b329e6ad0cc121ac7b3f5375a525",
+      "rawBytes": 1821388,
+      "gzipBytes": 303618
+    },
+    "teaching-type": {
+      "version": "teaching-type-ffb16be107",
+      "featureSpec": "teaching-type/v6",
+      "datasetVersion": "ds-3a20eed4fda3",
+      "weightsHash": "6980abb335f3bccb5b08d8adaf146a747ef094d51e530dde558ecd465c0d29f4",
+      "rawBytes": 775938,
+      "gzipBytes": 123119
+    }
+  }
+}

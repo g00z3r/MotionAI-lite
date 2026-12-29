@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ScheduleIntent, StudentContext, StudyPurpose, StudySession } from '../../../shared/types';
 import { instant, localParts } from '../../../shared/calendarTime';
 import { academicDeadlines, calendarDay as addDays, calendarWeekday } from '../../../shared/academicCalendar';
-import { sustainableDay, weekBudget, studyCapacity as capacity, subtract, CLASS_BUFFER } from '../../../shared/studyCapacity';
+import { sustainableDay, weekBudget, studyCapacity as capacity, studyBoundary, subtract, CLASS_BUFFER } from '../../../shared/studyCapacity';
 import { defaultStudyWorkload, provisionalStudy, studyPurpose } from '../../../shared/studyWorkload';
 import { ServiceError } from '../../core/errors';
 import { workloadModel } from './workloadEstimate';
@@ -119,12 +119,29 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
   }
 }
 
-function makeDay(state: StudentContext, date: string, rule: Workload, existing: StudySession[], kept: StudySession[], actual: Map<string, number>): Day {
+export function preferredStudyStart(state: StudentContext): number {
+  const counts = new Map<number, Set<string>>();
+  const first = addDays(state.today, -28), last = addDays(state.today, 14);
+  for (const session of state.sessions) {
+    if (session.mode !== 'timed' || session.status === 'missed' || !(session.userPlaced || session.reserved) ||
+        session.date < first || session.date > last) continue;
+    const minute = localParts(Date.parse(session.start), state.profile.timezone).minutes;
+    const rounded = Math.min(1410, Math.round(minute / 30) * 30);
+    const dates = counts.get(rounded) ?? new Set<string>();
+    dates.add(session.date);
+    counts.set(rounded, dates);
+  }
+  const usual = [...counts].sort((a, b) => b[1].size - a[1].size || a[0] - b[0])[0];
+  if (usual && usual[1].size >= 2) return usual[0];
+  return state.profile.studyPreference === 'morning' ? 600 : state.profile.studyPreference === 'afternoon' ? 870 : 1110;
+}
+
+function makeDay(state: StudentContext, date: string, rule: Workload, existing: StudySession[], kept: StudySession[], actual: Map<string, number>, preferredStart: number): Day {
   const weekday = calendarWeekday(date), zone = state.profile.timezone;
   const {midnight,dayEnd,cutoff,available,fixed,limit} = sustainableDay(state,date,rule);
   const open = fixed.reduce((free,s)=>subtract(free,s.start,s.end),[{start:midnight,end:dayEnd}]);
   const busyMinutes = Math.round((dayEnd-midnight-open.reduce((ms,s)=>ms+s.end-s.start,0))/MINUTE);
-  const preferred = instant(date, state.profile.studyPreference === 'morning' ? 600 : state.profile.studyPreference === 'afternoon' ? 870 : 1110, zone);
+  const preferred = studyBoundary(date, preferredStart, zone);
   const day: Day = { date, weekday, midnight, cutoff, preferred, busyMinutes, capacity: available, fixed, slots: available.slots,
     used: 0, flexible: 0, timed: [], sessions: [], existing, limit, freeByBreak:new Map(),
     provisional:provisionalStudy(state.profile,date),workShift:state.commitments.some(c=>c.category==='work'&&Date.parse(c.start)<dayEnd&&Date.parse(c.end)>midnight) };
@@ -268,7 +285,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
             ? 1.2
             : 0)
         : 0;
-      const preference = start === undefined ? -1 : -Math.min(3, Math.max(0, Math.abs(start-day.preferred)/MINUTE-75)/85);
+      const preference = start === undefined || afterLecture ? 0 : -Math.min(6, Math.abs(start-day.preferred)/MINUTE/30);
       let fragmentation = 0;
       if (start !== undefined) {
         const host = day.slots.find(s => s.start <= start && s.end >= end);
@@ -293,9 +310,9 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
         : remainder > 0 && remainder < meaningfulMin
           ? 9
           : 0;
-      // Mild preference for clean 15-minute or 5-minute start times when everything else is equal.
+      // Prefer a regular half-hour start, with exact boundaries available for tight fits.
       const startMin = start === undefined ? 0 : Math.round((start - day.midnight) / MINUTE);
-      const clockNeatness = start === undefined ? 0 : startMin % 15 === 0 ? 0.45 : startMin % 5 === 0 ? 0.2 : 0;
+      const clockNeatness = start === undefined || afterLecture ? 0 : startMin % 30 === 0 ? 3 : startMin % 15 === 0 ? 0.4 : 0;
       const exact = existing?.mode === 'flexible' || (existing?.mode === 'timed' && Date.parse(existing.start) === start);
       const continuity = exact ? 22 : existing?.mode === 'timed'
         ? 3 - Math.min(3,Math.abs(Date.parse(existing.start)-(start ?? 0))/(20*MINUTE)) : 0;
@@ -307,7 +324,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
         + preference + clockNeatness + durationValue
         - fragmentation - overloadPenalty - shortFragmentPenalty - stubPenalty
         - adjacentSwitchPenalty - breatherPenalty - consecutivePenalty
-        - Math.min(2.0, (seenStarts.get(clock)||0) * 0.6);
+        - Math.min(0.5, (seenStarts.get(clock)||0) * 0.1);
       if (!best || score > best.score) best = {day,duration,purpose,start,existing,score};
     };
 
@@ -398,18 +415,18 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
             const hi = Math.min(s.end-duration*MINUTE,purpose === 'lecture-review' ? lo+75*MINUTE : Infinity);
             if (lo > hi || (purpose === 'lecture-review' && !classEnds.some(end=>lo>=end+CLASS_BUFFER && lo<=end+90*MINUTE))) continue;
             const clamp = (time: number) => Math.max(lo,Math.min(time,hi));
-            const snapUp15 = clamp(day.midnight + Math.ceil((lo - day.midnight) / (15 * MINUTE)) * 15 * MINUTE);
-            const snapDown15 = clamp(day.midnight + Math.floor((hi - day.midnight) / (15 * MINUTE)) * 15 * MINUTE);
+            const snapUp30 = clamp(day.midnight + Math.ceil((lo - day.midnight) / (30 * MINUTE)) * 30 * MINUTE);
+            const snapDown30 = clamp(day.midnight + Math.floor((hi - day.midnight) / (30 * MINUTE)) * 30 * MINUTE);
             const options: number[] = purpose === 'lecture-review'
               ? [lo]
               : [
                   lo,
                   hi,
-                  snapUp15,
-                  snapDown15,
+                  snapUp30,
+                  snapDown30,
                   clamp(day.preferred),
-                  clamp(day.preferred - 45 * MINUTE),
-                  clamp(day.preferred + 45 * MINUTE),
+                  clamp(day.preferred - 30 * MINUTE),
+                  clamp(day.preferred + 30 * MINUTE),
                   Math.min(hi, lo + 30 * MINUTE)
                 ];
             if (purpose !== 'lecture-review') {
@@ -442,7 +459,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
   return best;
 }
 
-export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: ScheduleIntent = {}, repairDates?: ReadonlySet<string>) {
+export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: ScheduleIntent = {}, repairDates?: ReadonlySet<string>, previewNotBefore?: number) {
   const start = laterDate(laterDate(requestedStart,state.today),state.profile.semesterStart);
   const end = earlierDate(requestedEnd,state.profile.semesterEnd);
   const empty = { sessions: state.sessions, unscheduledMinutes: 0, studyShortfalls: [], studyLimitException: false };
@@ -472,8 +489,12 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   };
   const keptDates = byDate(kept), editableDates = byDate(editable);
   const days = new Map<string,Day>();
+  const preferredStart = preferredStudyStart(state);
   for (let date=start; date<=end; date=addDays(date,1)) {
-    if (allowedDate(date,calendarWeekday(date))) days.set(date,makeDay(state,date,rule,editableDates.get(date) || [],keptDates.get(date) || [],actual));
+    if (!allowedDate(date,calendarWeekday(date))) continue;
+    const day = makeDay(state,date,rule,editableDates.get(date) || [],keptDates.get(date) || [],actual,preferredStart);
+    if (previewNotBefore !== undefined && date === state.today) day.slots = subtract(day.slots, day.midnight, previewNotBefore);
+    days.set(date, day);
   }
 
   const pinned: StudySession[] = [];

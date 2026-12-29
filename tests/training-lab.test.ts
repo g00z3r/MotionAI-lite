@@ -201,6 +201,26 @@ test('training lab: training is reproducible, the gate refuses a model that does
   assert.equal((await rollback('date-role', human)).champion, trained.artifact.modelVersion);
 });
 
+test('training lab: a source for local evaluation stays available for document review and cannot enter a fit', async () => {
+  await fresh();
+  const {docId} = await importDocument('outline.txt', syllabus('ARTH 121'), {
+    actor:human, permissionNote:'Local source-grounded evaluation only.',
+  });
+  assert.ok(docId);
+  await runQueue({writeReport:false});
+  const annotation = (await readAnnotation(docId))!;
+  const record = annotation.records.find(row => row.kind === 'assessment')!;
+  await applyPatch(docId, {ops:[{op:'approveRecord',recordId:record.id}]}, human);
+  const dataset = await buildDataset();
+  assert.ok(dataset.manifest.documents.some(row => row.docId === docId));
+  assert.ok(dataset.evaluationOnlyTrainDocs.includes(docId));
+  const version = await syntheticDataset(false);
+  const path = labPath('datasets',version,'date-role.jsonl');
+  const text = await readFile(path,'utf8');
+  await writeFile(path,text.replace('"docId":"d0"', `"docId":"${docId}"`));
+  await assert.rejects(train({task:'date-role',datasetVersion:version,epochs:5}), /permit evaluation only/);
+});
+
 test('training lab: malformed batch responses are rejected atomically and imports stay proposals', async () => {
   const dir = await fresh();
   const { docId } = await importDocument('a.txt', syllabus('HIST 2A03'), { actor: human });

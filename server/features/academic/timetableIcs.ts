@@ -13,6 +13,26 @@ const field = (lines: string[], key: string) => lines.flatMap(line=>{
 });
 type Property = ReturnType<typeof field>[number];
 
+const windowsTimezones: Record<string, string> = {
+  'eastern standard time': 'America/Toronto',
+  'us/eastern': 'America/Toronto',
+  'canada/eastern': 'America/Toronto',
+  'america/new_york': 'America/Toronto',
+  'central standard time': 'America/Winnipeg',
+  'canada/central': 'America/Winnipeg',
+  'mountain standard time': 'America/Edmonton',
+  'canada/mountain': 'America/Edmonton',
+  'pacific standard time': 'America/Vancouver',
+  'canada/pacific': 'America/Vancouver',
+  'atlantic standard time': 'America/Halifax',
+  'canada/atlantic': 'America/Halifax',
+};
+function normalizeIcsZone(raw: string | undefined, fallback: string) {
+  if (!raw) return fallback;
+  const cleaned = raw.replace(/^"|"$/g, '').trim();
+  return windowsTimezones[cleaned.toLowerCase()] ?? cleaned;
+}
+
 function eventTime(property: Property | undefined, zone: string) {
   const match=property?.value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
   if (!match) return;
@@ -20,7 +40,8 @@ function eventTime(property: Property | undefined, zone: string) {
   const date=`${year}-${month}-${day}`;
   if (+hour>23 || +min>59 || +second!==0 || !Number.isFinite(Date.parse(date)) || calendarDay(date,0)!==date) return;
   const minutes=+hour*60 + +min;
-  const sourceZone = utc ? 'UTC' : property?.params.find(param=>/^TZID=/i.test(param))?.slice(5).replace(/^"|"$/g,'') || zone;
+  const rawZone = utc ? 'UTC' : property?.params.find(param=>/^TZID=/i.test(param))?.slice(5);
+  const sourceZone = utc ? 'UTC' : normalizeIcsZone(rawZone, zone);
   try {
     const timestamp=instant(date,minutes,sourceZone);
     return { ...localParts(timestamp,zone), timestamp, sourceZone };

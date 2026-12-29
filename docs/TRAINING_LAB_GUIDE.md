@@ -32,6 +32,8 @@ The launcher installs dependencies on first run, rebuilds the UI when sources ch
 `http://127.0.0.1:3101` and opens the browser. Running it a second time just opens the browser.
 The server listens on loopback only.
 
+The Lab opens in **Human Workspace**. Click **Quick Work** for the recommended pilot queue, or choose a job type, institution or syllabus. From an open job, use C to confirm, E to edit, and S to skip. Review My Contributions shows saved decisions and their history. Choose **Developer Workspace** to return to Progress, Corpus, Review, Training, Evaluation and Models. [Human Workspace and pilot](PASS_15C_HUMAN_WORKSPACE.md)
+
 Environment:
 
 | Variable | Default | Meaning |
@@ -45,6 +47,8 @@ Requirements: Node 22.12+. No Python, GPU, network, paid API or generative model
 only the optional collector uses the network.
 
 ## 2. Concepts
+
+**Human contribution.** The Human Workspace writes revisioned decisions to `human/state.json` in the same Lab store. Each contribution preserves the original proposal and evidence, reviewer, corrected answer, provenance and split receipt. Its explicit date states carry open, announced-later, Registrar and other distinctions. Human decisions can be checked, disputed and undone without editing older developer annotations. The pilot artifacts live in `human/pilot.json` and `evaluations/`. `human export` returns only source-backed training-eligible decisions, and `dataset build --human-deadlines` can use validated deadline roles from the training split. [Review-to-experiment commands](PASS_15C_HUMAN_WORKSPACE.md)
 
 **Document.** An imported PDF, DOCX or TXT file, identified by `docId` (the first 16 hex characters
 of its sha256). Importing identical bytes again is idempotent and reports `duplicate`. Files are
@@ -98,10 +102,10 @@ mix and verification mix, so agent-verified data is never presented as human-ver
 - `date-role`: each date mention in the source rows is `deadline` (a graded item is due or takes
   place), `release` (made available), `teaching-schedule` (class, week, term or no-class dates) or
   `other`.
-  - The gold label is the explicit mention label if present. Otherwise it is derived from verified
-    records: a matching `dueDate` or `releaseDate` with overlapping evidence or a title in context,
-    or an activity or exception date. `other` is derived only when the assessment, activity,
-    exception and group coverage is confirmed.
+  - The gold label is the explicit mention label if present. Otherwise it can come from a verified
+    `dueDate` or `releaseDate` with overlapping evidence or a title in context, or from an activity
+    or exception date. Unmatched weekly schedule mentions stay unlabeled. Other unmatched mentions
+    can inherit `other` when assessment, activity, exception and group coverage is confirmed.
   - The baseline applies the same derivation to the interpreter's original output.
 - `section-kind`: each heading block is labelled `course-info | contacts | schedule | assessments |
   grading-policy | topics-readings | policies-admin | other`. Labels come only from explicit
@@ -191,6 +195,10 @@ gone returns to `pending` on the next run. The GUI server runs the same worker e
 | `legacy import` | adds the `evaluation/` fixtures as `legacy-fixture` checks (idempotent). Unmatched expectations become a flag. |
 | `batch export --out DIR [--limit N] [--docs a,b]` / `batch import <file> --actor external-ai:NAME` | external review (§8) |
 
+`focus` falls back to the most recently trained compatible model when the registered champion uses an older feature specification. If no compatible model is available, the queue ranks review items using its baseline signals.
+
+Source permission determines whether a reviewed outline can supply fitting examples. A source marked evaluation only remains in document evaluation on its assigned split. Dataset builds exclude its train examples, and fitting and promotion check the available source metadata for older snapshots. Verified standalone assessment observations can supplement train examples using original row text and a neutral candidate type. Validation continues to score generated candidates.
+
 **Review ops** (`training-lab/core/schemas.ts` → `opSchema`):
 
 ```
@@ -240,7 +248,7 @@ pageFraction, isTable, datesInRow, position, ...}}`.
 | Command | Result |
 | --- | --- |
 | `train --task T [--dataset V] [--arch auto\|logistic\|linear-svm] [--grid 0.3,1,3,10] [--epochs 250] [--lr 0.05] [--min-df 2] [--class-weight auto\|sqrt-balanced\|balanced\|none] [--selection auto\|grouped-cv\|validation] [--no-calibrate] [--numeric-weight 0.5]` | selects architecture/class-weight/C via document-grouped CV (or validation on tiny sets), fits OOF temperature scaling, and saves `models/T/<T>-<hash10>/`. It **never promotes**. Needs at least 10 train examples and 2 labels. |
-| `evaluate --interpreter [NAME] [--split validation\|test\|all] [--allow-test] [--no-rerun]` | document-level interpreter metrics on `complete` documents. Compare `motion-deterministic`, `motion-assessment-windows`, `motion-date-first-tests` and `motion-prose-deadlines` independently of the app flags. Exact date denominators include missing assessment records. |
+| `evaluate --interpreter [NAME] [--split validation\|test\|all] [--allow-test] [--no-rerun]` | Document-level metrics on complete reviews. `motion-combined` uses the website defaults for prose and hybrid suggestions. `motion-combined-windows` adds the staged PDF schedule parser. Use `motion-assessment-windows` to isolate that parser. Exact date denominators include missing assessment records. |
 | `evaluate --hybrid [--date-role-model V] [--split validation\|test] [--dataset V] [--no-rerun]` | paired Lab refinement and deterministic evaluation. By default re-imports each PDF through the current application champion. Stored results record the model versions. |
 | `evaluate --task T [--model V\|champion] [--split validation\|test] [--dataset V]` | model vs baseline: accuracy, macro-F1, per-class P/R/F1, confusion, errors, latency, memory |
 | `diagnose --task T [--model V\|champion] [--split validation\|test] [--dataset V]` | deep diagnostics: per-class, institution & structure slices, calibration (ECE/Brier/T), selective abstention curve, critical error counts, top confusion pairs, promotion gate |

@@ -36,13 +36,14 @@ export function recordStudy(state: StudentContext, input: StudyReport): StudyLog
 export function accountabilityServices(store: Store): Pick<ApplicationServices, 'reportAssessmentWork' | 'logStudySession' | 'submitCheckIn' | 'getDailyBriefing'> {
   return {
     reportAssessmentWork: raw=>store.mutate(state=>{
-      const {assessmentId,sourceRevision,...entry}=independentReportSchema.parse(raw);
+      const {assessmentId,sourceRevision,actualMinutes,...entry}=independentReportSchema.parse(raw);
       if (sourceRevision!==state.revision) throw new ServiceError('STALE_PROPOSAL','The workspace changed. Refresh before reporting study.');
       const item=requireRecord(academicDeadlines(state).find(a=>a.id===assessmentId),'Assessment');
       const sessionId=randomUUID();
       state.sessions.push({id:sessionId,courseId:item.courseId,assessmentId,date:state.today,mode:'flexible',status:'planned',
-        title:'Independent study · '+item.title,durationMinutes:entry.actualMinutes});
-      const log=recordStudy(state,{...entry,sessionId,status:'completed'});
+        title:'Independent study · '+item.title,durationMinutes:actualMinutes ?? 0});
+      const log=recordStudy(state,{...entry,sessionId,status:'completed',actualMinutes:actualMinutes ?? 0,
+        ...(actualMinutes === undefined && {timeNotReported:true})});
       previewAfterEdit(state,'Independent study reported',reportAdjustment(state,[log]));
       return log;
     }),

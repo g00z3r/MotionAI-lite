@@ -11,7 +11,7 @@ import { commitSemesterOnboardingSchema } from '../../core/validation';
 import { protectedMeetings, validateClassConflicts } from './activities';
 import { syllabusBytes } from './documentLayout';
 import { savePlanningAvailability } from './planning';
-import { changedBlockDates, previewAfterEdit } from './services';
+import { changedBlockDates, previewAfterEdit, syncStudySuggestions } from './services';
 import { syllabusKey } from './syllabus';
 import { saveReviewIntoState } from './syllabusReview';
 import { planImport } from './timetableImport';
@@ -209,9 +209,11 @@ export function semesterOnboardingServices(
             preferencesSaved = true;
           }
 
-          // 5. Never generate study sessions on an empty plan; only reconcile if a plan already exists.
+          // 5. Seed tentative study only when the student has chosen their study hours.
           const changed = syllabiSaved > 0 || meetingsChanged > 0 || preferencesSaved;
-          if (changed) {
+          if (input.preferences?.profile.studyPlanning?.availabilityConfirmed) {
+            syncStudySuggestions(state, 'Study hours saved during semester setup');
+          } else if (changed) {
             previewAfterEdit(
               state,
               'Semester setup updated: reconcile study around classes',

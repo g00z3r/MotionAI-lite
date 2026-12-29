@@ -164,8 +164,38 @@ const SUBJECT_ALIASES: Record<string, string> = {
   MUSIC: 'MUSIC',
 };
 
-const SECTION_SUFFIX_RX = /^(.*?)(?:[\s-]+(?:SEC(?:TION)?\s*)?([CLT]\d{1,3}|0?\d{1,2}))$/i;
+const SECTION_SUFFIX_RX = /^(.*?)(?:[\s*-]+(?:SEC(?:TION)?\s*)?([CLT]\d{1,3}|0?\d{1,2})|\s*\(0?\d{1,2}\))$/i;
 const COMPACT_TERM_SUFFIX_RX = /^(\d[A-Z]\d{2})[AB]$/i;
+const UOFT_SESSION_SUFFIX_RX = /^(\d{3}[HY]\d)[FSY]$/i;
+const YORK_FACULTY_PREFIX_RX = /^(?:AP|LE|SC|HH|GL|FA|ED|EU|SB|GS)\//i;
+const YORK_SECTION_LETTER_RX = /^(\d{4})[A-Z]$/i;
+
+/** LMS labels may contain a catalog prefix followed by a section, instructor or term key. */
+export function importedCourseCode(code?: string | null, name?: string | null): string | undefined {
+  for (const value of [code, name]) {
+    const direct = parseCourseCode(value);
+    if (direct) return direct.displayCode;
+    const prefix = value?.trim().match(/^(?:[A-Z]{2}\/)?[A-Z][A-Z& ]{1,22}?[\s_*-]*\d[A-Z0-9]{2,6}(?=$|[\s_:/–—-])/i)?.[0];
+    const parsed = parseCourseCode(prefix);
+    if (parsed) return parsed.displayCode;
+  }
+}
+
+export function displayCourseCode(code?: string | null, name?: string | null): string {
+  return importedCourseCode(code, name) ?? code?.trim() ?? '';
+}
+
+export function courseIdentityMatches<T extends CourseIdentityCandidate>(candidate: CourseIdentityCandidate, courses: T[]): T[] {
+  const normalize = (item: CourseIdentityCandidate) => ({
+    ...item, code: importedCourseCode(item.code, item.name) ?? item.code
+  });
+  const source = normalize(candidate);
+  const matches = courses.map(course => ({ course, match: resolveCourseIdentity(normalize(course), source) }))
+    .filter(item => item.match.matched);
+  const exact = matches.filter(item => item.match.kind === 'exact-format');
+  const high = matches.filter(item => item.match.confidence === 'high');
+  return (exact.length ? exact : high.length ? high : matches).map(item => item.course);
+}
 
 /**
  * Pure formatting normalization: strips punctuation/spaces, uppercases, NFKC-normalizes.
@@ -193,22 +223,25 @@ export function canonicalizeSubject(rawSubject: string): string {
  */
 export function parseCourseCode(raw: string | null | undefined): ParsedCourseCode | null {
   if (!raw) return null;
-  let working = raw.normalize('NFKC').trim();
+  let working = raw.normalize('NFKC').trim().replace(YORK_FACULTY_PREFIX_RX, '');
   if (!working) return null;
 
   let sectionSuffix: string | undefined;
-  // Strip trailing section tokens like "C01", "L02", "T01", or "-01" when preceded by a full course code
+  // Strip trailing section tokens like "C01", "L02", "T01", "*01", "(01)", or "-01" when preceded by a full course code
   const secMatch = working.match(SECTION_SUFFIX_RX);
   if (secMatch) {
     const prefix = secMatch[1].trim();
-    if (/[A-Za-z]{2,}[\s-]*\d/.test(prefix)) {
+    if (/[A-Za-z]{2,}[\s*-]*\d/.test(prefix)) {
       working = prefix;
-      sectionSuffix = secMatch[2].toUpperCase();
+      sectionSuffix = secMatch[2]?.toUpperCase();
     }
   }
 
-  // Match multi-word or single-word subject + catalog number (e.g., "COMP SCI 3DB3", "MATH-2FM3", "HIST 2H03", "CS3DB3")
-  const match = working.match(/^([A-Za-z][A-Za-z& ]{0,22}?[A-Za-z&])[\s_-]*(\d[A-Za-z0-9]{1,5})$/);
+  // Collapse space before UofT campus/session suffix: "RSM219 H1 F" / "CSC308H1 F" -> "RSM219H1F" / "CSC308H1F"
+  working = working.replace(/(\d{3})\s*([HY]\d)(?:\s*([FSY]))?$/i, (_, num: string, hy: string, term?: string) => `${num}${hy}${term ?? ''}`);
+
+  // Match multi-word or single-word subject + catalog number (e.g., "COMP SCI 3DB3", "MATH-2FM3", "PSYC*2330", "CSC108H1F", "COSC 2P03")
+  const match = working.match(/^([A-Za-z][A-Za-z& ]{0,22}?[A-Za-z&])[\s_*-]*(\d[A-Za-z0-9]{1,6})$/);
   if (!match) return null;
 
   const subjectDisplay = match[1].trim().replace(/\s+/g, ' ').toUpperCase();
@@ -221,6 +254,14 @@ export function parseCourseCode(raw: string | null | undefined): ParsedCourseCod
     sectionSuffix = sectionSuffix ?? catalogNumber.slice(-1);
     catalogNumber = abMatch[1];
   }
+  // Strip UofT session indicator F/S/Y after H1/Y1/H5/H3 (e.g. 108H1F -> 108H1)
+  const uoftMatch = catalogNumber.match(UOFT_SESSION_SUFFIX_RX);
+  if (uoftMatch) {
+    sectionSuffix = sectionSuffix ?? catalogNumber.slice(-1);
+    catalogNumber = uoftMatch[1];
+  }
+  // Keep 4-digit catalog letters (e.g. Western 4471G, Carleton 1001A) in displayCode/formatKey,
+  // while exposing a base catalog helper for filename-vs-cover reconciliation.
 
   const canonicalSubject = canonicalizeSubject(subjectCompact);
   const displayCode = `${subjectDisplay} ${catalogNumber}`;
@@ -248,7 +289,8 @@ export function extractCrossListedCodes(raw: string | null | undefined): ParsedC
   const parsed: ParsedCourseCode[] = [];
   const seen = new Set<string>();
   // First try splitting explicit delimiter-separated segments (stripping trailing ": Course Title")
-  const head = raw.split(/\s*:\s*/)[0] ?? raw;
+  // Strip York 2-letter faculty prefixes (e.g. "AP/ADMS 3530") before splitting on "/" so "AP" is not treated as a cross-list.
+  const head = (raw.split(/\s*:\s*/)[0] ?? raw).replace(/\b(?:AP|LE|SC|HH|GL|FA|ED|EU|SB|GS)\//g, '');
   const parts = head.split(/\s*(?:\/|,|;|\band\b|\bcross[- ]?listed(?:\s+with)?\b|\balso\b)\s*/i);
   for (const part of parts) {
     const cleaned = part.replace(/[()[\]]/g, '').trim();
@@ -300,8 +342,8 @@ export function resolveCourseIdentity(
   a: CourseIdentityCandidate,
   b: CourseIdentityCandidate,
 ): CourseIdentityMatch {
-  const aPrimary = parseCourseCode(a.code);
-  const bPrimary = parseCourseCode(b.code);
+  const aPrimary = parseCourseCode(importedCourseCode(a.code));
+  const bPrimary = parseCourseCode(importedCourseCode(b.code));
 
   const aAll = [
     ...(aPrimary ? [aPrimary] : []),
@@ -410,7 +452,7 @@ export function resolveCourseIdentity(
  * Uses semanticKey when parseable so "COMPSCI 3DB3" and "CS 3DB3" share one bucket.
  */
 export function semanticCourseBucketKey(code: string | null | undefined): string {
-  const parsed = parseCourseCode(code);
+  const parsed = parseCourseCode(importedCourseCode(code));
   if (parsed) return parsed.semanticKey;
   return normalizeCourseCodeFormat(code ?? '');
 }

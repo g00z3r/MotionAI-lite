@@ -54,6 +54,12 @@ export function parseRobots(text: string) {
   }
   return disallow;
 }
+function matchRobotsPattern(path: string, rule: string) {
+  const endAnchor = rule.endsWith('$');
+  const core = endAnchor ? rule.slice(0, -1) : rule;
+  const regex = '^' + core.split('*').map(part => part.replace(/[.+?^{}()|[\]\\]/g, '\\$&')).join('.*') + (endAnchor ? '$' : '');
+  return new RegExp(regex).test(path);
+}
 async function allowedByRobots(url: string, interval: number) {
   const { origin, pathname, search } = new URL(url);
   if (!robotsCache.has(origin)) {
@@ -63,7 +69,7 @@ async function allowedByRobots(url: string, interval: number) {
     } catch { robotsCache.set(origin, []); }
   }
   const path = pathname + search;
-  return !robotsCache.get(origin)!.some(rule => path.startsWith(rule.replace(/\*.*$/, '')));
+  return !robotsCache.get(origin)!.some(rule => matchRobotsPattern(path, rule));
 }
 
 function indexLinks(html: string, base: string, pattern: RegExp) {

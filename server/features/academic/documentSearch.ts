@@ -4,10 +4,13 @@ import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 import { extractDocumentLayout, sourceExtension } from './documentLayout';
 import { rowEvidence, type PdfLayout } from './pdfLayout';
+import { extractCourseIdentity } from './syllabusIdentity';
 
 const layouts = new Map<string, PdfLayout>();
 
-export async function inspectDocument(store: Store, { id, search, offset = 0 }: { id: string; search?: string; offset?: number }) {
+export async function inspectDocument(store: Store, { id, search, offset = 0, includeDelivery }: {
+  id: string; search?: string; offset?: number; includeDelivery?: boolean
+}) {
   const state = store.read();
   const doc = requireRecord(state.documents.find(d => d.id === id), 'Document');
   if (!sourceExtension(doc.filename)) throw new ServiceError('INVALID_INPUT', 'Text search supports PDF, DOCX and UTF-8 text. Other files are available to download.');
@@ -28,7 +31,9 @@ export async function inspectDocument(store: Store, { id, search, offset = 0 }: 
     throw new ServiceError('STALE_ACTION', 'The document changed while it was being read. Try again.');
   }
   const phrase = search?.trim().toLowerCase();
-  const rows = phrase ? layout.rows.filter(row => row.text.toLowerCase().includes(phrase)) : layout.rows;
+  const rows = phrase ? layout.rows.filter(row => (row.originalText ?? row.text).toLowerCase().includes(phrase)) : layout.rows;
   const passages = rows.slice(offset, offset + 20).map(rowEvidence);
-  return { documentId: id, title: doc.title, passages, total: rows.length, knowledge: doc.knowledge || [] };
+  const details = includeDelivery ? extractCourseIdentity(layout.rows, doc.filename).details : undefined;
+  const courseDelivery = details ? { mode: details.delivery ?? undefined, lectureRelease: details.lectureRelease } : undefined;
+  return { documentId: id, title: doc.title, passages, total: rows.length, knowledge: doc.knowledge || [], courseDelivery };
 }

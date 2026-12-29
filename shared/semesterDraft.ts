@@ -1,3 +1,4 @@
+import { formatWallRange } from './presentationDates';
 import { activityLabels, classKinds, isClassKind } from './academicCalendar';
 import {
   resolveCourseIdentity,
@@ -43,6 +44,7 @@ export interface DraftSyllabusSource {
 
 export interface UnifiedOnboardingPreferences {
   hoursPreset: 'later' | 'afternoons' | 'evenings' | 'mornings';
+  studyHours?: Availability[];
   weeklyMinutes: number;
   studyPreference: StudentProfile['studyPreference'];
   skipped?: boolean;
@@ -165,6 +167,7 @@ export type UnifiedReviewItem =
       courseLabel: string;
       syllabusSourceId: string;
       task: ResolutionTask;
+      deadlineMeetings?: DraftActivity[];
     }
   | {
       id: string;
@@ -329,7 +332,7 @@ function formatDayShort(day: number): string {
 export function formatTimetableSummary(meetings: TimetableMeeting[]): string {
   return meetings
     .map(m => {
-      const when = m.day && m.start && m.end ? `${formatDayShort(m.day)} ${m.start}–${m.end}` : 'time unknown';
+      const when = m.day && m.start && m.end ? `${formatDayShort(m.day)} ${formatWallRange(m.start, m.end)}` : 'time unknown';
       return [activityLabels[m.kind], m.section, when, m.location].filter(Boolean).join(' · ');
     })
     .join('; ');
@@ -337,7 +340,7 @@ export function formatTimetableSummary(meetings: TimetableMeeting[]): string {
 
 export function formatSyllabusClassSummary(activity: DraftActivity): string {
   const when = hasDraftClassTimes(activity) && activity.schedule
-    ? `${activity.schedule.weekdays.map(formatDayShort).join('/')} ${activity.schedule.startTime}–${activity.schedule.endTime}`
+    ? `${activity.schedule.weekdays.map(formatDayShort).join('/')} ${formatWallRange(activity.schedule.startTime, activity.schedule.endTime)}`
     : 'time unknown';
   return [activity.title || activityLabels[activity.kind], activity.section, when, activity.location].filter(Boolean).join(' · ');
 }
@@ -665,7 +668,7 @@ export function reconcileSemesterDraft(
       const includedAssessments = effectiveDraft.assessments.filter(a => a.include !== false);
       assessmentsCount += includedAssessments.length;
       datedAssessmentsCount += includedAssessments.filter(a => a.dueDate && !a.aggregate && !a.optional).length;
-      undatedCount += includedAssessments.filter(a => !a.dueDate || a.aggregate || a.optional).length;
+      undatedCount += includedAssessments.filter(a => !a.dueDate && !a.aggregate && !a.optional).length;
       contactsCount += effectiveDraft.details?.people?.length || 0;
       exceptionsCount += effectiveDraft.exceptions?.length || 0;
 
@@ -731,13 +734,23 @@ export function reconcileSemesterDraft(
       const otherSyllabusCodes = draft.syllabusSources.flatMap(other =>
         other.id !== syn.id && other.status !== 'error' && other.draft?.courseCode ? [other.draft.courseCode] : []
       );
-      const tasks = resolutionTasks(effectiveDraft, effectiveTerm, otherSyllabusCodes, false);
+      const deadlineMeetings: DraftActivity[] = [...(effectiveDraft.activities ?? [])];
+      for (const block of courseClasses) {
+        if (!block.timetableMeetingId || block.needsReview) continue;
+        const meeting = includedMeetings.find(item => item.id === block.timetableMeetingId);
+        if (!draft.useSemesterDatesForTimetable && (!meeting?.recurrence?.start || !meeting.recurrence.end)) continue;
+        deadlineMeetings.push({title:block.title, kind:block.kind, optional:false, confirmed:true, section:block.section,
+          schedule:{weekdays:[block.day], startTime:block.startTime, endTime:block.endTime, startDate:block.startDate, endDate:block.endDate}});
+      }
+      const tasks = resolutionTasks(effectiveDraft, effectiveTerm, otherSyllabusCodes, false, deadlineMeetings);
       for (const task of tasks) {
         if (task.required) blockerCount++;
         const priority =
           task.field === 'courseCode' || task.field === 'courseName'
             ? 10
-            : task.required
+            : task.field === 'date' && task.required
+              ? 39
+              : task.required
               ? 40
               : 80;
         reviewItems.push({
@@ -748,7 +761,8 @@ export function reconcileSemesterDraft(
           courseKey: bucket.key,
           courseLabel,
           syllabusSourceId: syn.id,
-          task
+          task,
+          deadlineMeetings: task.field === 'date' && effectiveDraft.assessments[task.index!]?.relativeDeadline ? deadlineMeetings : undefined
         });
       }
 

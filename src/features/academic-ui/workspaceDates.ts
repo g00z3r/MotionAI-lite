@@ -1,20 +1,22 @@
 import { instant, localParts } from '../../../shared/calendarTime';
-
-const label = new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const dayLabel = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const longLabel = new Intl.DateTimeFormat('en-CA', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+import { formatCalendarDate, formatClockMinutes, formatWallRange } from '../../../shared/presentationDates';
 
 export const dayDate = (date: string) => new Date(date + 'T12:00:00Z');
-export const shortDate = (date: string) => label.format(dayDate(date));
-export const monthDay = (date: string) => dayLabel.format(dayDate(date));
-export const longDate = (date: string) => longLabel.format(dayDate(date));
+export const longDate = formatCalendarDate;
+export const shortDate = longDate;
+export const monthDay = longDate;
+export const timeRange = formatWallRange;
+export const dateRange = (start: string, end: string) => start === end ? longDate(start) : longDate(start) + ' to ' + longDate(end);
+export function dateTime(value: string, timezone: string) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return value;
+  const parts = localParts(time, timezone);
+  return longDate(parts.date) + ' · ' + clockLabel(parts.minutes);
+}
 export const clockValue = (minute: number) =>
   String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
 export const clockMinute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-export const clockLabel = (minute: number) => {
-  const hour = Math.floor(minute / 60) % 24;
-  return (hour % 12 || 12) + ':' + String(minute % 60).padStart(2, '0') + (hour < 12 ? ' AM' : ' PM');
-};
+export const clockLabel = formatClockMinutes;
 export function timestamp(value: string, timezone: string) {
   const [date, clock] = value.split('T');
   const result = instant(date, clockMinute(clock), timezone);

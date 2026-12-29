@@ -95,7 +95,7 @@ export function sectionViews(doc: LoadedDocument): SectionView[] {
   });
 }
 
-export function documentExamples(doc: LoadedDocument, policy: LabelPolicy = defaultPolicy) {
+export function documentExamples(doc: LoadedDocument, policy: LabelPolicy = defaultPolicy, includeSourceAssessments = false) {
   const dateRole: Example<DateRoleInput>[] = mentionViews(doc).filter(m => m.gold && passes(m.gold.source, policy)).map(m => ({
     id: `${doc.meta.docId}:${m.id}`, docId: doc.meta.docId, task: 'date-role', label: m.gold!.label, baseline: m.baseline,
     labelSource: m.gold!.source, input: mentionInput(m),
@@ -108,10 +108,25 @@ export function documentExamples(doc: LoadedDocument, policy: LabelPolicy = defa
   if (doc.layout && doc.annotation && doc.interpretation) {
     const items = semanticItems(semanticCandidates(doc.interpretation.draft, doc.layout), doc.annotation);
     for (const item of items) {
-      if (!item.candidate || !item.reviewed) continue;
+      if (!item.reviewed) continue;
       const source: LabelSource = { kind: 'explicit', verification: item.verification, actors: item.verifiedActors };
       if (!passes(source, policy)) continue;
       if (item.reviewed.source?.some(ref => ref.rowIndex !== undefined && doc.layout?.rows[ref.rowIndex]?.text.slice(0,6000) !== ref.text)) continue;
+      const observation = item.reviewed.observation;
+      const refs = observation?.evidence;
+      const anchor = refs?.[0];
+      const row = anchor && doc.layout.rows[anchor.row];
+      const text = row && (anchor?.cell === undefined ? row.text : row.cells[anchor.cell]?.text);
+      if (!item.candidate && includeSourceAssessments && !item.original && observation?.fact.kind === 'assessment' && text && refs?.length) {
+        const label = reviewedTaskLabel('assessment-type', item);
+        // Train on the source features of missed work. The reviewer's title and
+        // type cannot become input features, and validation still uses generated candidates.
+        const input = semanticInput({...item, candidate:{state:'explicit', evidence:refs,
+          fact:{kind:'assessment', title:text.slice(0, 200), type:'other'}}}, doc.layout, doc.interpretation.draft);
+        if (label && input) semantic.push({id:`${doc.meta.docId}:${item.id}`, docId:doc.meta.docId,
+          task:'assessment-type', label, baseline:'other', labelSource:source, input});
+      }
+      if (!item.candidate) continue;
       const input = semanticInput(item, doc.layout, doc.interpretation.draft);
       if (!input) continue;
       for (const [task, baseline] of taskLabels(item.candidate.fact)) {

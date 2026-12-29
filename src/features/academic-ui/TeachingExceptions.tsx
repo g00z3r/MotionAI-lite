@@ -1,3 +1,4 @@
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useState } from 'react';
 import type { AcademicException } from '../../../shared/types';
 import { services } from '../../api';
@@ -21,8 +22,8 @@ export function TeachingExceptions({s,save,dirty,courseId}:EditorProps & {course
       <div className="form-grid">
         <label>Name<input name="title" required maxLength={150} placeholder="Reading week"/></label>
         <label>Type<select name="kind"><option value="week">Reading week</option><option value="break">Teaching break</option><option value="cancellation">One-day cancellation</option></select></label>
-        <label>First day<input name="start" type="date" required min={s.today} max={s.semester.end}/></label>
-        <label>Last day<input name="end" type="date" required min={s.today} max={s.semester.end}/></label>
+        <label>First day<WorkspaceDateField name="start" type="date" required min={s.today} max={s.semester.end}/></label>
+        <label>Last day<WorkspaceDateField name="end" type="date" required min={s.today} max={s.semester.end}/></label>
       </div>
       <button>Save teaching break</button> <button type="button" className="secondary" onClick={close}>Cancel</button>
     </form>}

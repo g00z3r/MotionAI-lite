@@ -1,10 +1,11 @@
+import { displayCourseCode } from '../../../shared/courseIdentity';
 import { localParts } from '../../../shared/calendarTime';
 import type { ScheduleChangeProposal, StudentContext, StudySession } from '../../../shared/types';
-import { dateInput, monthDay } from './workspaceDates';
+import { dateInput, dateTime, monthDay } from './workspaceDates';
 import { importantShortfalls } from '../../../shared/studyWorkload';
 
 export function localTime(value: string, timezone: string) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return dateTime(value, timezone);
 }
 
 function reasonLabel(reason: string) {
@@ -92,7 +93,7 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
         <tbody>{proposal.changes.map(item => {
           const session = (item.after || item.before)!;
           const course = s.courses.find(c => c.id === session.courseId);
-          return <tr key={item.id}><th scope="row">{course?.code} · {session.title}</th>
+          return <tr key={item.id}><th scope="row">{displayCourseCode(course?.code, course?.name)} · {session.title}</th>
             <td>{describe(item.before)}</td><td>{describe(item.after)}</td></tr>;
         })}</tbody>
       </table></div>

@@ -2,6 +2,8 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
+if (existsSync('.env') && typeof process.loadEnvFile === 'function') process.loadEnvFile('.env');
+
 const port = Number(process.env.PORT || 3001);
 const url = `http://127.0.0.1:${port}`;
 

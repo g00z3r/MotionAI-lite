@@ -1,3 +1,5 @@
+import { displayCourseCode } from '../../../shared/courseIdentity';
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, calendarDay } from '../../../shared/academicCalendar';
@@ -80,31 +82,34 @@ export function WorkloadSummary({ s, edit, openSettings }: {
   if (!query.data) return <p className="quiet" role="status">Checking workload…</p>;
 
   const { items, undated, beyond, through } = query.data;
-  const code = (courseId: string) => s.courses.find(c => c.id === courseId)?.code;
+  if (!items.length && !undated && !beyond) return null;
+  const nearThrough = calendarDay(s.today, 13);
+  const nearItems = items.filter(item => item.due <= nearThrough);
+  const code = (courseId: string) => displayCourseCode(s.courses.find(c => c.id === courseId)?.code);
   const label = (item: Item) => (code(item.courseId) ? code(item.courseId) + ' · ' : '') + item.title;
   const noStudyHoursYet = s.availability.length === 0 && !s.sessions.length &&
     items.length > 0 && items.every(i => i.cause === 'no eligible study window' || i.missing === 0);
 
-  const totalRemaining = items.reduce((sum, item) => sum + item.minutes, 0);
-  const shortItems = items.filter(i => i.missing > 0);
+  const totalRemaining = nearItems.reduce((sum, item) => sum + item.minutes, 0);
+  const shortItems = nearItems.filter(i => i.missing > 0);
   const urgent = !noStudyHoursYet
     ? (shortItems[0]
-      ?? items.find(i => i.finishAtRisk || i.status === 'check-fit')
-      ?? items.find(i => i.status === 'tight' && i.due <= calendarDay(s.today, 28)))
+      ?? nearItems.find(i => i.finishAtRisk || i.status === 'check-fit')
+      ?? nearItems.find(i => i.status === 'tight'))
     : undefined;
   const upcoming = !noStudyHoursYet
     ? items.find(i => i.startBy && i.startBy <= calendarDay(s.today, 6) && i.due > calendarDay(s.today, 6))
     : undefined;
-  const conditional = !noStudyHoursYet ? items.find(i => i.status === 'provisional') : undefined;
+  const conditional = !noStudyHoursYet ? nearItems.find(i => i.status === 'provisional') : undefined;
 
   let badgeText = 'On track';
   let badgeTone: 'tone-ok' | 'tone-warn' | 'tone-accent' = 'tone-ok';
-  let headline = items.length ? 'Upcoming workload fits your week' : 'No dated work to prepare';
+  let headline = nearItems.length ? 'Upcoming workload fits' : 'No deadlines in the next two weeks';
 
   if (noStudyHoursYet) {
     badgeText = 'Workload overview';
     badgeTone = 'tone-accent';
-    headline = `${items.length} upcoming ${items.length === 1 ? 'assessment' : 'assessments'} · about ${duration(totalRemaining)} estimated`;
+    if (nearItems.length) headline = `${nearItems.length} due in the next two weeks · about ${duration(totalRemaining)} estimated`;
   } else if (urgent) {
     badgeText = urgent.missing > 0 ? 'Needs time' : urgent.status === 'tight' ? 'Tight week' : 'Check fit';
     badgeTone = 'tone-warn';
@@ -162,7 +167,7 @@ export function WorkloadSummary({ s, edit, openSettings }: {
     )}
 
     {items.length > 0 && <details className="workspace-disclosure">
-      <summary>See all upcoming work ({items.length}) through {monthDay(through)}</summary>
+      <summary>See semester workload through {monthDay(through)}</summary>
       <div className="disclosure-body">
         {items.map(item => (
           <div className="session" key={item.id}>
@@ -287,7 +292,7 @@ export function WorkloadEditor({ s, id, save, close }: { s: StudentContext; id: 
         )}
         <div className="form-grid">
           <label>Earliest start date
-            <input type="date" name="release" min={s.semester.start} max={dueDate ?? s.semester.end} defaultValue={spec.releaseDate}/>
+            <WorkspaceDateField type="date" name="release" min={s.semester.start} max={dueDate ?? s.semester.end} defaultValue={spec.releaseDate}/>
           </label>
           <label>Finish early buffer (days)
             <input type="number" name="finish" min={0} max={90} defaultValue={spec.finishDaysEarly}/>

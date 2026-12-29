@@ -1,3 +1,6 @@
+import { WorkspaceDateField } from './WorkspaceDateField';
+import { importedCourseCode } from '../../../shared/courseIdentity';
+import { seriesAt } from '../../../shared/academicCalendar';
 import { assessmentKind, assessmentKindLabels, nextCourseColor } from '../../../shared/studyWorkload';
 import { useEffect, useState } from 'react';
 import type { Assessment, Course } from '../../../shared/types';
@@ -13,13 +16,15 @@ import { GradeButton, StudyTarget } from './CommandCentre';
 import { TeachingExceptions } from './TeachingExceptions';
 import { CourseIdentityFields } from './SyllabusResolutionPanel';
 import { monthDay } from './workspaceDates';
+import { displayCourseHours, displayCourseLocation, explicitContactName, sourceOfficeHours } from '../../../shared/courseSource';
 
 const sections = ['Assessments', 'Timetable', 'Documents', 'Course info', 'Study target'] as const;
 export type CourseSection = typeof sections[number];
 export type CourseSelection = { id: string; section: CourseSection; assessmentId?: string; adding?: boolean };
 
-export function CourseWorkspace({ selection, select, grade, openWorkload, openTimetableImport, ...editor }: EditorProps & {
+export function CourseWorkspace({ selection, select, grade, openWorkload, openProgress, openTimetableImport, ...editor }: EditorProps & {
   selection: CourseSelection; select: (selection: CourseSelection) => void; grade: (id: string) => void; openWorkload: (id: string) => void;
+  openProgress: (id: string) => void;
   openTimetableImport: () => void;
 }) {
   const { s, openImport } = editor;
@@ -31,13 +36,15 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, openTi
         <button className="secondary" onClick={openTimetableImport}>Import timetable</button>
         <button className="secondary" onClick={() => select({ id: course?.id || '', section: 'Course info', adding: true })}>Add manually</button></div>
     </div>
+    <DuplicateCourses editor={editor} openCourse={id => select({ id, section: 'Assessments' })}/>
     {!course && !selection.adding && <p className="empty-line">Upload your syllabi or add a course manually to get started.</p>}
     <div className="course-workspace">
       {s.courses.length > 0 && <nav aria-label="Your courses" className="course-nav">
-        {s.courses.map(item => <button key={item.id} className="text-button" aria-current={!selection.adding && course?.id === item.id ? 'page' : undefined}
+        {s.courses.map(item => <button type="button" key={item.id} className="text-button" title={item.name}
+          aria-current={!selection.adding && course?.id === item.id ? 'page' : undefined}
           onClick={() => select({ id: item.id, section: 'Assessments' })}>
           <span className="course-mark" style={{ background: item.color }} aria-hidden="true"/>
-          <span><strong>{item.code}</strong><small>{item.name}</small></span>
+          <span><strong>{importedCourseCode(item.code, item.name) ?? item.code}</strong><small>{item.name}</small></span>
         </button>)}
       </nav>}
       {selection.adding ? <div className="course-detail">
@@ -45,7 +52,19 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, openTi
         <CourseForm key="new" {...editor} done={id => select({ id, section: 'Timetable' })}
           cancel={() => select({ id: course?.id || '', section: 'Assessments' })}/>
       </div> : course && <div className="course-detail">
-        <h2>{course.name} <small>{course.code}</small></h2>
+        <div className="section-heading course-header">
+          <div className="course-title">
+            <small>{importedCourseCode(course.code, course.name) ?? course.code}</small>
+            <h2>{course.name}</h2>
+          </div>
+          <label className="course-colour" title="Change course colour" style={{ backgroundColor: course.color }}>
+            <input type="color" aria-label="Change course colour" key={course.id + course.color} defaultValue={course.color}
+              onBlur={event => {
+                const color = event.currentTarget.value;
+                if (color !== course.color) void editor.save(() => services.saveCourse({ ...course, color }), 'Course colour saved.').catch(() => {});
+              }}/>
+          </label>
+        </div>
         <nav className="workspace-tabs" aria-label={course.code + ' sections'}>
           {sections.map(section => <button key={section} className="text-button" aria-current={selection.section === section ? 'page' : undefined}
             onClick={() => select({ id: course.id, section })}>
@@ -53,7 +72,7 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, openTi
           </button>)}
         </nav>
         <div key={course.id + selection.section}>
-          {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} openWorkload={openWorkload} selectedId={selection.assessmentId}/>}
+      {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} openWorkload={openWorkload} openProgress={openProgress} selectedId={selection.assessmentId}/>}
           {selection.section === 'Timetable' && <>
             <CourseTimetable {...editor} course={course}/>
             <details className="workspace-disclosure"><summary>Class cancellations and breaks</summary><TeachingExceptions {...editor} courseId={course.id}/></details>
@@ -61,33 +80,129 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, openTi
           </>}
           {selection.section === 'Documents' && <Documents {...editor} forCourse={course.id}/>}
           {selection.section === 'Course info' && <CourseInfo {...editor} course={course}/>}
-          {selection.section === 'Study target' && (goal ? <StudyTarget goal={goal} save={editor.save} dirty={editor.dirty}/> : <p>No study target is set for this course.</p>)}
+          {selection.section === 'Study target' && <CourseStudyPreferences goal={goal} {...editor}/>}
         </div>
       </div>}
     </div>
   </section>;
 }
 
+function DuplicateCourses({ editor, openCourse }: { editor: EditorProps; openCourse: (id: string) => void }) {
+  const { s, save } = editor;
+  const [selected, select] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const linked = new Set(s.lmsImports?.map(item => item.courseId));
+  const candidates = s.courses.flatMap(source => {
+    const code = importedCourseCode(source.code);
+    if (!linked.has(source.id) || !code) return [];
+    const targets = s.courses.filter(target => target.id !== source.id && importedCourseCode(target.code) === code &&
+      (!linked.has(target.id) || source.code !== code && target.code === code));
+    return targets.length === 1 ? [{ source, target: targets[0], code }] : [];
+  });
+  if (!candidates.length) return null;
+  return <details className="workspace-section duplicate-courses">
+    <summary>Review duplicate courses <small>{candidates.length}</small></summary>
+    <div className="disclosure-body">
+      {candidates.map(({ source, target, code }) => {
+        const open = selected === source.id;
+        const assessments = s.assessments.filter(row => row.courseId === source.id).length +
+          (s.academicActivities?.filter(row => row.courseId === source.id && row.kind === 'assessment').length ?? 0);
+        const documents = s.documents.filter(row => row.courseId === source.id).length;
+        const sessions = s.sessions.filter(row => row.courseId === source.id).length;
+        return <div className="duplicate-course" key={source.id}>
+          <div className="section-heading">
+            <div><strong>{code}</strong><p>{target.name}</p></div>
+            <button type="button" className="secondary" aria-expanded={open} disabled={saving}
+              onClick={() => select(open ? undefined : source.id)}>{open ? 'Close' : 'Review'}</button>
+          </div>
+          {open && <div className="duplicate-course-review">
+            <p>Combine the imported course, {source.name}, with {target.name}.</p>
+            <p>{assessments} assessments, {documents} documents and {sessions} study blocks will be reconciled.
+              Calendar times, deadlines and logged study are preserved. Matching assignments with no separate study history can be linked to the saved assessment.</p>
+            <button type="button" disabled={saving} onClick={async () => {
+              setSaving(true);
+              try {
+                const result = await save(() => services.consolidateImportedCourse({
+                  semesterId: s.semester.id, sourceRevision: s.revision, importedCourseId: source.id, savedCourseId: target.id
+                }), code + ' combined.');
+                select(undefined);
+                openCourse(result.id);
+              } catch { /* The workspace shows the service error. */ }
+              finally { setSaving(false); }
+            }}>Combine courses</button>
+          </div>}
+        </div>;
+      })}
+    </div>
+  </details>;
+}
+
+function CourseStudyPreferences({ goal, save, dirty }: EditorProps & { goal?: Parameters<typeof StudyTarget>[0]['goal'] }) {
+  const [editing, setEditing] = useState(false);
+  return <div className="edit-form">
+    <p>Study suggestions adapt to deadlines, time available, and the progress you share.</p>
+    {goal && (editing ? <>
+      <StudyTarget goal={goal} save={save} dirty={dirty}/>
+      <button className="text-button" onClick={() => { dirty(false, 'goal-draft'); setEditing(false); }}>Close study preferences</button>
+    </> : <button className="secondary" onClick={() => setEditing(true)}>Set course study preferences</button>)}
+  </div>;
+}
+
 function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
   const [editing, setEditing] = useState(false);
-  const people = editableContacts(course.details);
-  const statedHours = (contactId: string) => [...new Set(editor.s.academicActivities?.filter(activity =>
-    activity.kind === 'officeHours' && activity.courseId === course.id && activity.contactId === contactId &&
-    !activity.schedule && !activity.appointmentOnly).flatMap(activity => {
-      const source = activity.evidence?.[0]?.text.trim();
-      return source && /^(?:office|consultation|student) hours\s*[:–-]?\s*\S/i.test(source)
-        ? [source.replace(/\s+/g, ' ')] : [];
-    }))];
+  const originals = editableContacts(course.details);
+  const people = originals.map(person => {
+    if (person.name || !person.email) return person;
+    const candidates = new Set(person.evidence?.map(source => explicitContactName(source.text, person.email!)).filter(Boolean));
+    return candidates.size === 1 ? { ...person, name: [...candidates][0] } : person;
+  });
+  const recovered = people.some((person, index) => person.name && !originals[index].name);
+  const contactHours = (contactId: string, contactName?: string) => {
+    const linked = (editor.s.academicActivities ?? []).filter(activity =>
+      activity.kind === 'officeHours' && activity.courseId === course.id &&
+      (activity.contactId === contactId || (!activity.contactId && !!contactName && activity.person?.toLowerCase() === contactName.toLowerCase())))
+      .map(activity => seriesAt(activity, editor.s.today)).filter(activity => !activity.cancelled);
+    const scheduled = new Map<string, number>();
+    const notes = new Set<string>();
+    const addSchedule = (schedule: { weekdays: number[]; startTime: string; endTime: string }) => {
+      for (const day of schedule.weekdays) scheduled.set(displayCourseHours({ ...schedule, weekdays: [day] }), day);
+    };
+    for (const activity of linked) {
+      if (activity.schedule?.weekdays.length && activity.schedule.startTime && activity.schedule.endTime) {
+        addSchedule(activity.schedule);
+      } else if (activity.appointmentOnly) {
+        notes.add('By appointment');
+      } else {
+        const source = activity.evidence?.[0]?.text.trim();
+        const suggested = source && sourceOfficeHours(source);
+        if (suggested) addSchedule(suggested);
+        else notes.add('Times to be announced');
+      }
+    }
+    return [...[...scheduled].sort((a, b) => a[1] - b[1]).map(([label]) => label), ...notes];
+  };
   return editing ? <CourseForm {...editor} course={course} done={() => setEditing(false)} cancel={() => setEditing(false)}/> : <>
     <div className="section-heading"><h3>Details</h3><button className="secondary" onClick={() => setEditing(true)}>Edit course</button></div>
-    <p>{[deliveryLabel(course.details?.delivery), course.details?.section, course.details?.location].filter(Boolean).join(' · ') || 'No classroom details saved.'}</p>
-    <h3>Contacts</h3>
+    <p>{[deliveryLabel(course.details?.delivery), course.details?.section, displayCourseLocation(course.details?.location)].filter(Boolean).join(' · ') || 'No classroom details saved.'}</p>
+    <div className="section-heading"><h3>Contacts</h3>{recovered && <button className="text-button" onClick={() => void editor.save(() =>
+      services.saveCourse({ ...course, details: { ...course.details, people } }), 'Contact names saved.').catch(() => {})}>Save names from syllabus</button>}</div>
     {people.length ? <ul className="contact-list">{people.map(person => <li key={person.id}>
       <strong>{person.name || person.email || 'Course contact'}</strong>
+      {person.role && person.role !== 'other' && <small>{person.role === 'ta' ? 'Teaching assistant' : 'Instructor'}</small>}
       {person.name && person.email && <a href={'mailto:' + person.email}>{person.email}</a>}
-      {(person.office || person.other) && <span>{[person.office, person.other].filter(Boolean).join(' · ')}</span>}
-      {statedHours(person.id).map(hours => <span key={hours}>{hours}</span>)}
+      {(person.office || person.other) && <span>{[displayCourseLocation(person.office), person.other].filter(Boolean).join(' · ')}</span>}
+
     </li>)}</ul> : <p>No contacts saved.</p>}
+    {people.some(person => contactHours(person.id, person.name).length > 0) && <section className="contact-hours">
+      <h4>Office hours</h4>
+      <dl>{people.map(person => {
+        const hours = contactHours(person.id, person.name);
+        return hours.length > 0 && <div key={person.id}>
+          <dt>{person.name || person.email || 'Course contact'}</dt>
+          {hours.map(row => <dd key={row}>{row}</dd>)}
+        </div>;
+      })}</dl>
+    </section>}
   </>;
 }
 
@@ -133,8 +248,12 @@ function CourseForm({ s, course, save, dirty, done, cancel }: EditorProps & {
   </form>;
 }
 
-function Assessments({ s, save, dirty, course, grade, openWorkload, selectedId }: EditorProps & { course: Course; grade: (id: string) => void; openWorkload: (id: string) => void; selectedId?: string }) {
+function Assessments({ s, save, dirty, course, grade, openWorkload, openProgress, selectedId }: EditorProps & {
+  course: Course; grade: (id: string) => void; openWorkload: (id: string) => void; openProgress: (id: string) => void; selectedId?: string;
+}) {
   const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'|'planningKind'|'preparationDays'>> & {estimatedStudyMinutes?:number|null;planningKind?:Assessment['planningKind']|null;preparationDays?:number|null}>();
+  const [showIncomplete, setShowIncomplete] = useState(false);
+  const [showGroups, setShowGroups] = useState(false);
   const draftPrior=draft?.id?s.assessments.find(a=>a.id===draft.id):{title:'',dueDate:s.today,weightPercent:10};
   const values=(item:typeof draft)=>item&&JSON.stringify([item.title?.trim(),item.dueDate,item.weightPercent,item.estimatedStudyMinutes??null,item.planningKind??null,item.preparationDays??null,item.deadlineStatus==='tentative']);
   const changed=!!draft&&values(draft)!==values(draftPrior);
@@ -159,7 +278,7 @@ function Assessments({ s, save, dirty, course, grade, openWorkload, selectedId }
     }}>
       <label>Title<input required value={draft.title} onChange={event => setDraft({...draft, title: event.target.value})}/></label>
       <div className="form-grid">
-        <label>Deadline<input required type="date" min={s.semester.start} max={s.semester.end} value={draft.dueDate}
+        <label>Deadline<WorkspaceDateField required type="date" min={s.semester.start} max={s.semester.end} value={draft.dueDate}
           onChange={event => setDraft({...draft, dueDate: event.target.value})}/></label>
         <label><input type="checkbox" checked={draft.deadlineStatus==='tentative'} onChange={event=>setDraft({...draft,deadlineStatus:event.target.checked?'tentative':'stated'})}/>Tentative deadline</label>
         <label>Weight (%)<input required type="number" min={0} max={100} step="any" value={draft.weightPercent}
@@ -185,17 +304,25 @@ function Assessments({ s, save, dirty, course, grade, openWorkload, selectedId }
     {!assessments.length && !unweighted.length && !groups.length && <p>No assessments saved.</p>}
     {assessments.map(a => <div className={'session' + (a.id === selectedId ? ' highlighted-row' : '')} key={a.id}>
       <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)}{a.deadlineStatus==='tentative'&&' (tentative)'} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
-      <GradeButton assessment={a} open={grade}/>
-      {a.gradePercent === null && <button className="text-button" disabled={!!draft} onClick={() => openWorkload(a.id)}>Workload</button>}
-      <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
+      <div className="form-actions">
+        {a.gradePercent === null && <button className="secondary" disabled={!!draft} onClick={() => openProgress(a.id)}>Update progress</button>}
+        <GradeButton assessment={a} open={grade}/>
+        <details className="event-options assessment-options">
+          <summary>Details</summary>
+          {a.gradePercent === null && <button className="text-button" disabled={!!draft} onClick={() => openWorkload(a.id)}>Workload</button>}
+          <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
+        </details>
+      </div>
     </div>)}
-    <details className="workspace-disclosure"><summary>Items awaiting dates or weights{unweighted.length > 0 ? ` (${unweighted.length})` : ''}</summary>
-      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments openWorkload={openWorkload}/>
-    </details>
-    <details className="workspace-disclosure"><summary>Assessment groups and requirements{groups.length > 0 ? ` (${groups.length})` : ''}</summary>
+    {!unweighted.length && !showIncomplete && <button type="button" className="text-button" onClick={() => setShowIncomplete(true)}>Add assessment with missing details</button>}
+    {(unweighted.length > 0 || showIncomplete) &&
+      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments openWorkload={openWorkload} selectedId={selectedId}/>
+    }
+    {!groups.length && !showGroups && <button type="button" className="text-button" onClick={() => setShowGroups(true)}>Add an assessment group</button>}
+    {(groups.length > 0 || showGroups) &&
       <AssessmentGroups s={s} save={save} dirty={dirty} courseId={course.id} grade={grade} openWorkload={openWorkload} editAssessment={row => {
         setDraft(row); document.getElementById('course-assignments')?.scrollIntoView({ block: 'start' });
       }}/>
-    </details>
+    }
   </div>;
 }

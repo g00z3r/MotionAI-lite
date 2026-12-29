@@ -210,9 +210,9 @@ async function docxRows(bytes: Buffer, includePreview: boolean) {
   return { rows, tables: tableNo, docxPreview };
 }
 
-export async function extractDocumentLayout(input: SyllabusImport, includePreview = false): Promise<PdfLayout & {docxPreview?: DocxBlock[]}> {
+export async function extractDocumentLayout(input: SyllabusImport, includePreview = false, useStructureTags = false): Promise<PdfLayout & {docxPreview?: DocxBlock[]}> {
   const type = sourceExtension(input.filename);
-  if (type === 'pdf') return extractPdfLayout(input);
+  if (type === 'pdf') return extractPdfLayout(input, {useStructureTags});
   const started = performance.now();
   try {
     const bytes = syllabusBytes(input);

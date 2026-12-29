@@ -162,7 +162,8 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
         const today = draft.simulatedSource === 'demo'
           ? input.start
           : resolveClock(profile.timezone, termClock).date;
-        draft.terms[semester.id] = { revision:draft.revision, semester, profile, today, clock: termClock, courses: [], assessments: [], goals: [], availability: [], commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
+        const availability = profile.studyPlanning.availabilityConfirmed ? structuredClone(current.availability) : [];
+        draft.terms[semester.id] = { revision:draft.revision, semester, profile, today, clock: termClock, courses: [], assessments: [], goals: [], availability, commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
         return semester;
       }),
       select: id => transaction(draft => {

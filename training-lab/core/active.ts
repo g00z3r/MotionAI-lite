@@ -6,7 +6,7 @@ import { listDocIds, readMeta } from './corpus';
 import { getDedupeReport } from './dedupe';
 import { latestDataset, readManifest } from './dataset';
 import { loadDocument, mentionViews, sectionViews } from './examples';
-import { predict } from './learn/predict';
+import { FEATURE_SPEC, predict } from './learn/predict';
 import { championOf, listModels } from './registry';
 import { applyPatch, type ReviewMode } from './review';
 import { opSchema, type Actor, type ReviewOp, type SplitName, type TaskName } from './schemas';
@@ -120,12 +120,13 @@ export async function activeFocusQueue(options: FocusOptions): Promise<{
   }
 
   // Load model for uncertainty / disagreement sampling if available (champion, explicit version, or latest trained non-stale model).
-  let modelVersion = options.modelVersion ?? (await championOf(options.task)) ?? undefined;
-  if (!modelVersion) {
+  const modelVersion = options.modelVersion ?? await championOf(options.task);
+  let artifact = modelVersion ? await loadModel(options.task, modelVersion).catch(() => undefined) : undefined;
+  if (artifact?.featureSpec !== FEATURE_SPEC[options.task]) {
     const listed = (await listModels(options.task)).models.filter(m => !m.stale);
-    modelVersion = listed[0]?.version;
+    artifact = listed[0] ? await loadModel(options.task, listed[0].version).catch(() => undefined) : undefined;
   }
-  const artifact = modelVersion ? await loadModel(options.task, modelVersion).catch(() => undefined) : undefined;
+  const disagreementsOnly = options.onlyDisagreements && !!artifact;
 
   const targetSet = new Set(options.targetClasses ?? []);
   const allCandidates: ActiveQueueItem[] = [];
@@ -190,7 +191,7 @@ export async function activeFocusQueue(options: FocusOptions): Promise<{
         if (m.gold) continue;
         const input = mentionInput(m);
         const { pred, bonus, reasons } = scoreModel(input, m.baseline);
-        if (options.onlyDisagreements && (!pred || pred.label === m.baseline)) continue;
+        if (disagreementsOnly && (!pred || pred.label === m.baseline)) continue;
         let score = bonus;
         const baseCount = currentCounts[m.baseline] ?? 0;
         if (baseCount < 25) { score += 0.6; reasons.push(`scarce baseline class ${m.baseline} (${baseCount})`); }
@@ -222,7 +223,7 @@ export async function activeFocusQueue(options: FocusOptions): Promise<{
         if (b.gold) continue;
         const input = sectionInput(b);
         const { pred, bonus, reasons } = scoreModel(input, b.proposed);
-        if (options.onlyDisagreements && (!pred || pred.label === b.proposed)) continue;
+        if (disagreementsOnly && (!pred || pred.label === b.proposed)) continue;
         let score = bonus;
         const baseCount = currentCounts[b.proposed] ?? 0;
         if (baseCount < 20) { score += 0.7; reasons.push(`scarce baseline class ${b.proposed} (${baseCount})`); }
@@ -256,7 +257,7 @@ export async function activeFocusQueue(options: FocusOptions): Promise<{
         if (!input) continue;
         const baseline = pairs[0][1];
         const { pred, bonus, reasons } = scoreModel(input, baseline);
-        if (options.onlyDisagreements && (!pred || pred.label === baseline)) continue;
+        if (disagreementsOnly && (!pred || pred.label === baseline)) continue;
         let score = bonus;
         const baseCount = currentCounts[baseline] ?? 0;
         if (baseCount < 15) { score += 0.8; reasons.push(`scarce baseline class ${baseline} (${baseCount})`); }

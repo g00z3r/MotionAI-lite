@@ -7,12 +7,12 @@ export function samplePdf(){
 export function positionedPdf(lines:{text:string;x?:number;y?:number}[]){
  return positionedPdfPages([{lines}]);
 }
-export function positionedPdfPages(pages:{lines:{text:string;x?:number;y?:number}[];size?:[number,number]}[]){
+export function positionedPdfPages(pages:{lines:{text:string;x?:number;y?:number;size?:number}[];size?:[number,number]}[]){
  const escape=(s:string)=>s.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
  const objects=['<< /Type /Catalog /Pages 2 0 R >>',`<< /Type /Pages /Kids [${pages.map((_,i)=>`${4+2*i} 0 R`).join(' ')}] /Count ${pages.length} >>`,
   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
  for(const [index,{lines,size=[612,792]}] of pages.entries()){
-  const stream=lines.map((l,i)=>`BT /F1 11 Tf ${l.x??50} ${l.y??size[1]-52-i*20} Td (${escape(l.text)}) Tj ET`).join('\n');
+  const stream=lines.map((l,i)=>`BT /F1 ${l.size??11} Tf ${l.x??50} ${l.y??size[1]-52-i*20} Td (${escape(l.text)}) Tj ET`).join('\n');
   objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size.join(' ')}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5+2*index} 0 R >>`,
    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
  }

@@ -5,30 +5,34 @@ import { CommitmentActions, PlanActions, MoveStudyForm, StudyBlockForm } from '.
 import { WorkloadEditor } from './Workload';
 import { ProposalReview } from './ProposalReview';
 import { StudyReport } from './StudyReport';
+import { StudyHoursForm } from './StudyHours';
 import type { EventStart, StudyBlockStart } from './Planner';
 import { monthDay } from './workspaceDates';
 
-export type WorkflowView = 'log' | 'check-in' | 'grades' | 'time-off' | 'commitments' | 'plan' | 'review' | 'move' | 'workload' | 'study-block';
+export type WorkflowView = 'progress' | 'log' | 'check-in' | 'grades' | 'time-off' | 'commitments' | 'plan' | 'review' | 'move' | 'workload' | 'study-block' | 'study-hours';
 export type Workflow = { view: WorkflowView; start?: EventStart; studyStart?: StudyBlockStart; id?: string; destination?: string };
 export const workflowTitles: Record<WorkflowView, string> = {
-  workload:'Assessment workload', log: 'Report study', 'check-in': 'Daily check-in', grades: 'Record a grade', 'time-off': 'Book time off',
+  workload:'Assessment workload', progress: 'Update progress', log: 'Log a study session', 'check-in': 'Log multiple sessions', grades: 'Record a grade', 'time-off': 'Book time off',
+  'study-hours': 'Study hours',
   commitments: 'Add an event', plan: 'Study plan', review: 'Suggested changes', move: 'Study time', 'study-block': 'Add study block'
 };
 export type UndoAction = { label?: string; run: () => Promise<void> };
 export type Save = <T>(work: () => Promise<T>, message?: string|(()=>string), undo?: UndoAction) => Promise<T>;
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-export function WorkflowContent({ s, busy, save, workflow, open, close, finishCheckIn, openSettings }: {
+export function WorkflowContent({ s, busy, save, workflow, open, close, openSettings }: {
   s: StudentContext; busy: boolean; save: Save; workflow: Workflow; open: (workflow: Workflow) => void;
-  close: () => void; finishCheckIn: () => void; openSettings?: () => void;
+  close: () => void; openSettings?: () => void;
 }) {
   const { view, start, id, destination } = workflow;
   const review = () => open({ view: 'review' });
   const proposal = id && view === 'review' ? s.proposals.find(item => item.id === id) : s.proposals.at(-1);
   const apply = (work: () => Promise<unknown>, message: string, done?: () => void) =>
     void save(work, message).then(done).catch(() => {});
-  if (view === 'log' || view === 'check-in') return <StudyReport s={s} checkIn={view === 'check-in'} save={save} initialSession={id}
-    done={needsReview => { if (view === 'check-in') finishCheckIn(); if (needsReview) review(); else close(); }}/>;
+  if (view === 'progress' || view === 'log' || view === 'check-in') return <StudyReport
+    key={view + (id ?? '')} s={s} checkIn={view === 'check-in'} assessmentOnly={view === 'progress'}
+    save={save} initialId={id} done={needsReview => { if (needsReview) review(); else close(); }}/>;
+  if (view === 'study-hours') return <StudyHoursForm s={s} busy={busy} save={save} close={close} openSettings={openSettings}/>;
   if (view === 'time-off' || view === 'commitments') return <CommitmentActions
     s={s} busy={busy} save={save} timeOff={view === 'time-off'} start={start} review={review} close={close}/>;
   if (view === 'study-block') return <StudyBlockForm s={s} busy={busy} save={save} close={close} start={workflow.studyStart}/>;

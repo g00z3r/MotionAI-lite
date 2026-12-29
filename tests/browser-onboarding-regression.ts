@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { importerVersion, importerVersionHeader, apiVersion, apiVersionHeader } from '../shared/runtime';
+import { importerVersionHeader, apiVersion, apiVersionHeader } from '../shared/runtime';
+import { syllabusImporterVersion } from '../server/features/academic/syllabus';
 
 const PLAYWRIGHT_PATH =
   'file:///C:/Users/Anthony/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs';
@@ -117,7 +118,7 @@ try {
   }
   assert.ok(health?.ok === true, 'Server health check failed');
   assert.equal(healthApiVersion, apiVersion, 'Running server apiVersion header must match built runtime');
-  assert.equal(healthImporterVersion, importerVersion, 'Running server importerVersion header must match newly built importer');
+  assert.equal(healthImporterVersion, syllabusImporterVersion(), 'Running server importerVersion header must match newly built importer');
 
   const distHtml = await readFile(resolve('dist/index.html'), 'utf8');
   const servedHtml = await (await fetch(url)).text();
@@ -151,7 +152,7 @@ try {
   await page.getByText('Enter classes manually', { exact: true }).click();
   const addManual = async (code: string, dayLabel: string, start: string, end: string) => {
     await page.getByLabel('Course code').fill(code);
-    await page.getByLabel('Day').selectOption({ label: dayLabel });
+    await page.getByRole('combobox', { name: /^Day/ }).selectOption({ label: dayLabel });
     await page.getByLabel('Start time').fill(start);
     await page.getByLabel('End time').fill(end);
     await page.getByRole('button', { name: /Add class/i }).click();
@@ -196,8 +197,10 @@ try {
   assert.match(statusSummary, /3 courses/i, `Expected 3 unified courses, got: ${statusSummary}`);
 
   // Stage 5: Preferences & Finish
-  await page.getByRole('button', { name: /Continue to preferences/i }).click();
-  await page.getByRole('button', { name: /Skip preferences & finish/i }).click();
+  const reviewContinue = page.getByRole('button', { name: /Continue to preferences/i });
+  assert.equal(await reviewContinue.count(), 2, 'Review exposes Continue at both ends of the course list');
+  await reviewContinue.last().click();
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
 
   // Verify workspace loaded and database state is complete & accurate
   await page.waitForFunction(() => !document.querySelector('.onboarding-page'));

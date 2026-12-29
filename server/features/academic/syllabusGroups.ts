@@ -71,9 +71,9 @@ export function relateAssessmentGroups(assessments: DraftAssessment[]) {
         (/\b(?:\d+|part|phase|component|first|second|draft|final)\b/i.test(child.title)||/\b(?:part|phase|component|combined|cumulative)\b/i.test(group.evidence?.[0]?.text||''));
     });
     const explicit = assessments.filter(child=>child.parentTitle&&academicTitleKey(child.parentTitle)===academicTitleKey(group.title));
-    const combined = related.length>=2 && group.weightPercent!==null && related.every(child=>child.weightPercent!==null) &&
+    const combined = !group.dueDate && related.length>=2 && group.weightPercent!==null && related.every(child=>child.weightPercent!==null) &&
       Math.abs(related.reduce((sum,child)=>sum+(child.weightPercent??0),0)-group.weightPercent)<.01;
-    if (combined || (group.aggregate || /\b(?:cumulative|combined|total|phases|parts)\b/i.test(group.evidence?.[0]?.text||'')) && related.length>=2) {
+    if (combined || (group.aggregate || !group.dueDate && /\b(?:cumulative|combined|total|phases|parts)\b/i.test(group.evidence?.[0]?.text||'')) && related.length>=2) {
       group.aggregate=true;
       for(const child of related) child.parentTitle=group.title;
     }

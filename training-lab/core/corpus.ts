@@ -22,6 +22,9 @@ export async function readMeta(docId: string): Promise<DocumentMeta> {
   if (!await exists(path)) throw new LabError('NOT_FOUND', `No document ${docId}.`);
   return documentMetaSchema.parse(migrate('meta', await readJson(path)));
 }
+
+export const evaluationOnlySource = (meta: DocumentMeta) =>
+  /\bevaluation\s+only\b|\bnot\s+(?:for|cleared for)\s+(?:model\s+)?(?:fitting|training)\b/i.test(meta.source.permissionNote ?? '');
 export const writeMeta = (meta: DocumentMeta) => withLock(() => writeJson(join(docDir(meta.docId), 'meta.json'), documentMetaSchema.parse(meta)));
 
 export async function readAnnotation(docId: string): Promise<Annotation | undefined> {

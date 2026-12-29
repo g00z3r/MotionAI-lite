@@ -26,6 +26,8 @@ import { train } from './core/train';
 import { reviewView, semanticGradeView } from './core/view';
 import { exportSemanticBatch, importSemanticBatch } from './core/semanticBatch';
 import { evaluateSemanticCoverage } from './core/semanticEvaluate';
+import { checkHumanContributions, compareHumanCandidate, exportHumanCorrections, prepareHumanPilot, recordHumanRelease } from './core/humanPilot';
+import { humanAnswerKey, humanSummary, readHumanPilot } from './core/humanReview';
 
 const HELP = `Motion Training Lab CLI  (npm run lab -- <command> [options] [--json])
 
@@ -59,10 +61,20 @@ Review
   semantic grade <docId> --scenario FILE.json
   semantic evaluate [--dataset V] [--split validation|test]
 Datasets and splits
-  dataset build [--min verified|independently-validated] [--require-human]
+  dataset build [--min verified|independently-validated] [--require-human] [--human-deadlines]
   dataset list | show <version> | export <version> --out FILE.zip | import FILE.zip
   splits assign | check | show
   splits reserve-institution "Institution Name"
+Human Workspace
+  human prepare --dataset VERSION [--limit 100] [--refresh]
+  human pilot | status --actor human:NAME
+  human key DOC --actor human:NAME
+  human export [--limit N] [--validated] [--include-consumed] [--out FILE]
+  human validate --ids ID,ID --actor TYPE:NAME --note "Source check" [--dispute]
+  human compare --control [--interpreter NAME]
+  human compare --ids ID,ID --details "Parser change" [--interpreter NAME] [--ai-only RUN]
+  human incorporate RUN --reference "Revision and change"
+  human deploy RUN --reference "Live verification receipt"
 Models
   train --task TASK [--dataset V] [--arch auto|logistic|linear-svm] [--grid 0.3,1,3,10] [--epochs 250]
       [--lr 0.05] [--min-df 2] [--class-weight auto|sqrt-balanced|balanced|none] [--numeric-weight 0.5]
@@ -152,6 +164,30 @@ export async function run(argv: string[], emit: (line: string) => void = console
     case undefined: case 'help': return HELP;
     case 'status': return status();
     case 'overview': case 'briefing': return trainingOverview();
+    case 'human': {
+      if (sub === 'prepare') return prepareHumanPilot(need(str(args, 'dataset'), 'human prepare --dataset VERSION'), num(args, 'limit'), args.flags.refresh === true);
+      if (sub === 'pilot') {
+        const pilot = await readHumanPilot();
+        return pilot && { ...pilot, jobs: pilot.jobs.length };
+      }
+      if (sub === 'status') return humanSummary(actor(args));
+      if (sub === 'key') return humanAnswerKey(actor(args), need(rest[0], 'human key DOC --actor human:NAME'));
+      if (sub === 'export') {
+        const bundle = await exportHumanCorrections({ limit: num(args, 'limit'), validated: args.flags.validated === true,
+          includeConsumed: args.flags['include-consumed'] === true });
+        const out = str(args, 'out');
+        if (!out) return bundle;
+        await writeJson(resolve(out), bundle);
+        return { out: resolve(out), available: bundle.available, exported: bundle.contributions.length, patterns: bundle.patterns };
+      }
+      if (sub === 'validate') return checkHumanContributions(list(args, 'ids') ?? [], actor(args),
+        need(str(args, 'note'), 'human validate --ids ID,ID --actor TYPE:NAME --note "Source check"'), args.flags.dispute === true);
+      if (sub === 'compare') return compareHumanCandidate({ interpreter: str(args, 'interpreter'), ids: list(args, 'ids') ?? [],
+        details: str(args, 'details'), aiOnly: str(args, 'ai-only'), control: args.flags.control === true });
+      if (sub === 'incorporate' || sub === 'deploy') return recordHumanRelease(need(rest[0], 'human ' + sub + ' RUN --reference NOTE'),
+        need(str(args, 'reference'), 'human ' + sub + ' RUN --reference NOTE'), sub === 'deploy');
+      throw new LabError('USAGE', 'Usage: human prepare|pilot|status|export|validate|compare|incorporate|deploy');
+    }
     case 'import': {
       const paths = [sub, ...rest].filter(Boolean);
       if (!paths.length) throw new LabError('USAGE', 'Usage: import <files|folders...>');
@@ -245,7 +281,7 @@ export async function run(argv: string[], emit: (line: string) => void = console
       if (sub === 'build') {
         const min = str(args, 'min') ?? 'verified';
         if (min !== 'verified' && min !== 'independently-validated') throw new LabError('USAGE', '--min must be verified or independently-validated');
-        return buildDataset({ minVerification: min, requireHuman: args.flags['require-human'] === true });
+        return buildDataset({ minVerification: min, requireHuman: args.flags['require-human'] === true }, { humanDeadlines: args.flags['human-deadlines'] === true });
       }
       if (sub === 'list' || !sub) return (await listDatasets()).map(d => ({ version: d.version, createdAt: d.createdAt, policy: d.policy, documents: d.documents.length, counts: d.counts }));
       if (sub === 'show') return readManifest(need(rest[0], 'dataset show <version>'));

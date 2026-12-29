@@ -111,7 +111,10 @@ export async function promotionGate(task: TaskName, version: string, datasetVers
     return { task, version, datasetVersion:dataset, passed:false, checks, candidate:null };
   }
   const candidate = await evaluateModel({ task, version, datasetVersion: dataset, save: false });
-  const { predictLabels } = await import('./train');
+  const { predictLabels, restrictedFitSources } = await import('./train');
+  const restricted = await restrictedFitSources(artifact.datasetVersion, task);
+  checks.push({check:'fitting source permission', passed:restricted === 0,
+    detail:restricted ? `${restricted} fitting outlines permit evaluation only` : 'No evaluation-only outlines in available fitting inputs'});
   const goldLabels = validation.map(e => e.label);
   const baseLabels = validation.map(e => e.baseline);
   const candLabels = predictLabels(artifact, validation);

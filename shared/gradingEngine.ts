@@ -8,7 +8,7 @@ export interface GradeEvaluationResult {
   limitationNote?: string;
 }
 
-type GradedItem = Pick<Assessment, 'title' | 'weightPercent' | 'gradePercent'>;
+type GradedItem = Pick<Assessment, 'title' | 'weightPercent' | 'gradePercent'> & { optional?: boolean; optionalAssessment?: boolean };
 
 export function gradingSelection(text: string): GradingPolicy['selection'] {
   const scheme = '(?:schemes?|options?|methods?|plans?)';
@@ -30,7 +30,12 @@ function normalizeFamily(text: string): string {
     .trim();
 }
 
+function isZeroPractice(title: string): boolean {
+  return /\b(?:assignment|homework|hw|quiz|lab|exercise|tutorial|problem\s+set|test)\s*#?\s*0\b/i.test(title);
+}
+
 function matchesRule(title: string, rule: GradingRule): boolean {
+  if (isZeroPractice(title) && !/\b0\b/.test(rule.label)) return false;
   const normTitle = normalizeFamily(title);
   const normPattern = normalizeFamily(rule.matchPattern);
   if (!normPattern) return false;
@@ -45,26 +50,35 @@ export function describeAssessmentContribution(
   weightPercent: number | null | undefined,
   policy?: GradingPolicy,
   parentTitle?: string,
+  optional?: boolean,
 ): string {
-  const contributions = (policy?.schemes ?? []).flatMap(scheme => {
+  if (optional && (weightPercent == null || weightPercent === 0)) return 'Optional';
+  const matched = (policy?.schemes ?? []).flatMap(scheme => {
     const matches = scheme.rules.filter(rule => matchesRule(title, rule));
     if (matches.length !== 1) return [];
     const rule = matches[0];
-    const label = (policy?.schemes?.length ?? 0) > 1 ? `${scheme.label} · ` : '';
-    if (rule.kind === 'bestOf') return [`${label}${rule.weightPercent}% across the best ${rule.count ?? 'eligible'}${rule.of ? ` of ${rule.of}` : ''}`];
-    if (rule.kind === 'dropLowest') return [`${label}${rule.weightPercent}% after dropping the lowest ${rule.dropCount ?? 1}`];
-    if (rule.kind === 'redistribution') return [`${label}Conditional contribution`];
-    if (rule.perItemWeight !== undefined) return [`${label}${rule.perItemWeight}% each`];
-    return [`${label}${rule.weightPercent}%${parentTitle ? ' for the group' : ''}`];
+    const base = rule.kind === 'bestOf' ? `${rule.weightPercent}% across the best ${rule.count ?? 'eligible'}${rule.of ? ` of ${rule.of}` : ''}`
+      : rule.kind === 'dropLowest' ? `${rule.weightPercent}% after dropping the lowest ${rule.dropCount ?? 1}`
+      : rule.kind === 'redistribution' ? 'Conditional contribution'
+      : rule.perItemWeight !== undefined ? `${rule.perItemWeight}% each`
+      : `${rule.weightPercent}%${parentTitle ? ' for the group' : ''}`;
+    return [{ schemeLabel: scheme.label, base }];
   });
-  if (contributions.length) return contributions.join(' / ');
+  if (matched.length) {
+    const uniqueBases = [...new Set(matched.map(m => m.base))];
+    if (uniqueBases.length === 1 && matched.length === (policy?.schemes?.length ?? 0)) {
+      return uniqueBases[0];
+    }
+    const multi = (policy?.schemes?.length ?? 0) > 1;
+    return matched.map(m => (multi ? `${m.schemeLabel} · ${m.base}` : m.base)).join(' / ');
+  }
   if (weightPercent != null) return `${weightPercent}%`;
   if (parentTitle) return `Counts toward ${parentTitle}`;
   return 'Weight unknown';
 }
 
 function evaluateRule(rule: GradingRule, items: GradedItem[]): { earned: number; coveredWeight: number } {
-  const matching = items.filter(a => a.gradePercent !== null && matchesRule(a.title, rule));
+  const matching = items.filter(a => a.gradePercent !== null && !a.optional && !a.optionalAssessment && matchesRule(a.title, rule));
   if (!matching.length) return { earned: 0, coveredWeight: 0 };
 
   const scores = matching.map(a => a.gradePercent!).sort((a, b) => b - a);

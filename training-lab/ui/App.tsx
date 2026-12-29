@@ -6,12 +6,14 @@ import { Review } from './Review';
 import { Training } from './Training';
 import { Evaluation } from './Evaluation';
 import { Models } from './Models';
+import { HumanWorkspace } from './HumanWorkspace';
 
-const areas = ['Progress', 'Corpus', 'Review', 'Training', 'Evaluation', 'Models'] as const;
+const developerAreas = ['Progress', 'Corpus', 'Review', 'Training', 'Evaluation', 'Models'] as const;
+const areas = ['Human', ...developerAreas] as const;
 type Area = typeof areas[number];
 
 export function App() {
-  const [area, setArea] = useState<Area>(() => (areas as readonly string[]).includes(location.hash.slice(1).split('/')[0]) ? location.hash.slice(1).split('/')[0] as Area : 'Progress');
+  const [area, setArea] = useState<Area>(() => (areas as readonly string[]).includes(location.hash.slice(1).split('/')[0]) ? location.hash.slice(1).split('/')[0] as Area : 'Human');
   const [docId, setDocId] = useState<string | undefined>(() => location.hash.split('/')[1] || undefined);
   const [actor, setActorState] = useState(getActor());
   const summary = useApi('/summary');
@@ -41,7 +43,10 @@ export function App() {
         </div>
       </div>
       <nav className="lab-tabs" aria-label="Training Lab areas">
-        {areas.map(a => <button key={a} type="button" className={a === area ? 'active' : ''} aria-current={a === area ? 'page' : undefined} onClick={() => setArea(a)}>{a}</button>)}
+        <button type="button" className={area === 'Human' ? 'active' : ''} aria-current={area === 'Human' ? 'page' : undefined}
+          onClick={() => setArea('Human')}>Human Workspace</button>
+        <button type="button" className={area !== 'Human' ? 'active' : ''} aria-current={area !== 'Human' ? 'page' : undefined}
+          onClick={() => setArea('Progress')}>Developer Workspace</button>
       </nav>
       <div className="lab-status">
         {summary.data && <span className="chip" title={summary.data.store}>{summary.data.documents} docs · {summary.data.championCount ?? 0} champions</span>}
@@ -54,6 +59,10 @@ export function App() {
       </div>
     </header>
     <main className="lab-main">
+      {area === 'Human' && <HumanWorkspace actor={getActor()}/>}
+      {area !== 'Human' && <nav className="lab-tabs developer-tabs" aria-label="Developer Workspace areas">
+        {developerAreas.map(a => <button key={a} type="button" className={a === area ? 'active' : ''} aria-current={a === area ? 'page' : undefined} onClick={() => setArea(a)}>{a}</button>)}
+      </nav>}
       {area === 'Progress' && <Progress onNavigate={setArea}/>}
       {area === 'Corpus' && <Corpus onReview={review} onNext={next} summary={summary.data}/>}
       {area === 'Review' && <Review docId={docId} onNext={next} onOpen={review}/>}

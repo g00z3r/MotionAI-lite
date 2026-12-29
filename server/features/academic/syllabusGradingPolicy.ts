@@ -1,6 +1,7 @@
-import type { GradingPolicy, GradingRule, GradingScheme, SourceEvidence } from '../../../shared/types';
+import type { DraftAssessment, GradingPolicy, GradingRule, GradingScheme, SourceEvidence } from '../../../shared/types';
 import { rowEvidence, type PdfRow } from './pdfLayout';
 import { gradingSelection } from '../../../shared/gradingEngine';
+import { assessmentFromEvidence, assessmentLabel, nonAssessmentRow } from './syllabusAssessments';
 
 const WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
@@ -187,6 +188,77 @@ function parseTabularSchemeRule(component: string, cell: string): GradingRule | 
 export interface ExtractedGradingPolicyResult {
   policy: GradingPolicy;
   schemeRowTexts: Set<string>;
+}
+
+export function corroboratesBestOfGroup(summary: DraftAssessment, group: DraftAssessment, schemes: GradingScheme[]) {
+  const pattern = inferMatchPattern(group.title);
+  const rules = schemes.map(scheme => scheme.rules.find(rule => rule.matchPattern === pattern));
+  const rule = rules[0];
+  if (rule?.kind !== 'bestOf' || !rule.count || !rule.of ||
+      rules.some(item => item?.kind !== 'bestOf' || item.count !== rule.count || item.of !== rule.of ||
+        item.weightPercent !== group.weightPercent)) return false;
+  return summary.evidence?.some(entry => {
+    const parts = entry.text.match(new RegExp(`^${NUM_TOKEN}\\s+([a-z ]{2,30})\\b[^.]{0,90}\\.\\s*Best\\s+${NUM_TOKEN}\\s+count\\b`, 'i'));
+    return parts && inferMatchPattern(parts[2]) === pattern && parseNum(parts[1]) === rule.of && parseNum(parts[3]) === rule.count;
+  }) ?? false;
+}
+
+export function pointsGrading(
+  rows: PdfRow[], sections: ReadonlyMap<number, PdfRow>, parseDates: Parameters<typeof assessmentFromEvidence>[3],
+) {
+  const entries: {title: string; points: number; sources: PdfRow[]; section: PdfRow; aggregate: boolean; each?: number}[] = [];
+  const totals: {points: number; row: PdfRow; section: PdfRow}[] = [];
+  const label = /^\s*(?:[•▪◦●*]|\d+[.)]|[-–—])?\s*(.{2,100}?)\s*(?:\(\s*|[:–—-]\s*|\t+)(?:(?:worth|total(?: of)?)\s+)?(\d+(?:\.\d+)?)\s*(points?|marks?)\b/i;
+  const capped = /\b(?:grade|score|total)\s*[:=]\s*(?:min|max)\s*\(/i;
+  const hasCap = [...sections.keys()].some(index => capped.test(rows[index].text));
+  for (const [index, row] of rows.entries()) {
+    if (nonAssessmentRow(row.text)) continue;
+    const lead = rows[index - 1];
+    const shortExam = lead && /^(?:mid[- ]?term|final|term test)(?:\s+(?:exam(?:ination)?|test))?\s*$/i.test(lead.text);
+    const precedingEntry = entries.at(-1);
+    const recentCap = shortExam && hasCap && precedingEntry && row.page - precedingEntry.section.page <= 1 && precedingEntry;
+    const section = sections.get(index) ?? (recentCap && recentCap.section);
+    if (!section) continue;
+    const total = /^\s*(?:(?:course|overall)\s+)?total(?:\s+(?:points|marks)(?:\s+available)?)?\s*(?:[:=–-]|\bis\b)\s*(\d+(?:\.\d+)?)(?:\s*(?:points|marks))?\s*\.?\s*$/i.exec(row.text);
+    if (total && !/%/.test(row.text) && (/\b(?:points|marks)\b/i.test(row.text) || total[0].includes(':'))) {
+      if (Number(total[1]) > 0) totals.push({points: Number(total[1]), row, section});
+      continue;
+    }
+    const match = label.exec(row.text);
+    // A capped scheme can state available points as a range. Its component
+    // caps are evidence of grading, but do not imply a course denominator.
+    const range = !match && /^\s*[•▪◦●*]?\s*(.{2,100}?)\s*:\s*\[\s*0\s*,\s*(\d+(?:\.\d+)?)\s*\]\s*$/.exec(row.text);
+    const standalone = !match && !range && /^\s*(\d+(?:\.\d+)?)\s*(?:points?|marks?)\s*\.?\s*$/i.exec(row.text);
+    const separate = standalone && lead && lead.page === row.page && (sections.get(index - 1) === section || shortExam) &&
+      lead.box.y - row.box.y <= Math.max(24, lead.box.height * 2.2) && lead.cells.length === 1;
+    const title = assessmentLabel(match?.[1] || (range && range[1]) || (separate && lead.text) || '');
+    if (!title) continue;
+    const points = Number(match?.[2] || (range && range[2]) || (standalone && standalone[1]));
+    const aggregate = /\b(?:assignments|quizzes|tests|labs|webwork|homework|participation)\b/i.test(title);
+    const each = /\beach\s+(?:worth\s+)?(\d+(?:\.\d+)?)\s*(?:points?|marks?)\b/i.exec(row.text);
+    entries.push({title, points, sources: separate ? [lead, row] : [row], section, aggregate, each: each ? Number(each[1]) : undefined});
+  }
+  if (!entries.length) return undefined;
+  const assessments: DraftAssessment[] = entries.map(entry => {
+    const denominators = totals.filter(total => total.section === entry.section);
+    const total = denominators[0];
+    const grounded = !hasCap && total && denominators.every(other => other.points === total.points) &&
+      entries.filter(other => other.section === entry.section).reduce((sum, other) => sum + other.points, 0) <= total.points + .001;
+    const weight = grounded ? Math.round(entry.points / total.points * 10000) / 100 : null;
+    const assessment = assessmentFromEvidence(entry.title, weight, '', parseDates,
+      [...entry.sources, ...(grounded ? [total.row] : [])].map(rowEvidence), entry.aggregate);
+    const count = entry.each ? entry.points / entry.each : 0;
+    if (entry.aggregate && Number.isInteger(count) && count > 1 && count <= 150) {
+      assessment.flexible = {count, itemWeight: grounded ? Math.round(entry.each! / total.points * 10000) / 100 : undefined};
+    }
+    return assessment;
+  });
+  const policy: GradingPolicy = {
+    mode: 'informational', executable: false,
+    limitationNote: 'This syllabus states grading in points or marks. Review the source for the grading rules.',
+    evidence: [...totals.map(total => total.row), ...entries.flatMap(entry => entry.sources)].slice(0, 20).map(rowEvidence),
+  };
+  return { assessments, policy };
 }
 
 export function extractGradingPolicyWithRows(rows: PdfRow[]): ExtractedGradingPolicyResult | undefined {

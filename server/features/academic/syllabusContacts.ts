@@ -3,13 +3,14 @@ import type { CourseContact, DraftActivity } from '../../../shared/types';
 import { uniqueSourceEvidence } from '../../../shared/syllabusResolution';
 import { rowEvidence, type PdfRow } from './pdfLayout';
 import { cleanText, nearbyRows, sameTextLane, textKey } from './syllabusContext';
+import { explicitContactName } from '../../../shared/courseSource';
 
 const emailPattern = /[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}/g;
 const roleLabel = /^\s*(?:course\s+)?(?:coordinator\s*\/\s*)?(instructors?|professors?|teaching assistants?|TAs?)\b(?:\s+(?:information|contacts?))?\s*(?::\s*|$)/i;
 const institutionalPolicy = /\b(?:academic (?:accommodations?|integrity|consideration|advising)|student accessibility services|accessibility (?:services|office)|student wellness (?:centre|center|services)|office of the registrar|registrar|ombuds(?:person|man| office)?|dean of students|it help\s*desk|technical support|campus security)\b/i;
 const policyRow = (row: PdfRow) => institutionalPolicy.test((row.heading ?? '') + ' ' + row.text);
 const namePattern = /^(?:(?:dr|prof)\.?\s+)?[\p{L}][\p{L}.'’–-]*(?:\s+[\p{L}][\p{L}.'’–-]*){1,5}$/iu;
-const headingWords = /\b(?:specific|course|information|office|hours|contact|instructors?|assistants?|professor|schedule|policies|email|department|university|lecturers?|teaching|please|term|syllabus|grading|was|will)\b/i;
+const headingWords = /\b(?:specific|course|information|office|hours|contact|instructors?|assistants?|professor|schedule|policies|email|department|university|lecturers?|teaching|please|term|syllabus|grading|was|will|hall|building|bldg|centre|center|tower|pavilion|wing|complex|library|annex|room|rm|auditorium|theatre|theater|house|commons|plaza|campus|zoom|teams|online|virtual|tba|tbd)\b/i;
 const attributeLabel = /^\s*(?:(?:contact\s+)?e-?mail\s*:|office(?: location)?\s*:|(?:(?:TA|instructor|professor)\s+)?(?:office|consultation|student) hours\b)/i;
 const personalEmail = /^\s*(?:[-–•▪]\s+)?(?:(?:contact\s+)?e-?mail\s*:\s*)?[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}\s*$/i;
 const officeLocation = /^(?:[\p{L}][\p{L} .'-]+\s+)?\([A-Z]{2,8}\)\s+[A-Z]?\d[\w-]*$/u;
@@ -24,7 +25,12 @@ export function personName(value: string | undefined) {
 type Role = 'instructor' | 'ta';
 type Anchor = { name: string; role: Role; row: PdfRow; start: number; end: number; heading: PdfRow };
 const labelRole = (match: RegExpExecArray): Role => /assistant|^ta/i.test(match[1]) ? 'ta' : 'instructor';
-const nameFrom = (text: string) => personName(text.replace(/^\s*(?:[-–•▪*]\s+)?(?:name\s*:\s*)?/i, '').split(/[,|;(<]|\s+[–—-]\s+|\b(?:e-?mail|office(?: location| hours)?)\s*:|[\w.%+-]+@/i)[0]);
+const nameFrom = (text: string) => {
+  const content = text.replace(/^\s*(?:[-–•▪*]\s+)?(?:name\s*:\s*)?/i, '');
+  const [email, ...others] = content.match(emailPattern) ?? [];
+  const inline = email && !others.length ? explicitContactName(content, email) : undefined;
+  return personName(inline ?? content.split(/[,|;(<]|\s+[–—-]\s+|\b(?:e-?mail|office(?: location| hours)?)\s*:|[\w.%+-]+@/i)[0]);
+};
 const strongEmailName = (name: string, email: string) => {
   const identifier = (value: string) => value.normalize('NFKD').toLowerCase().replace(/[^a-z]/g, '');
   const parts = stripTitle(name).split(/\s+/).map(identifier).filter(Boolean);
@@ -55,6 +61,7 @@ function contactAnchors(rows: PdfRow[]) {
       scope = undefined;
     }
     if (!scope) continue;
+    if (officeLocation.test(row.text.trim())) continue;
     const name = nameFrom(label ? row.text.slice(label[0].length) : row.text);
     const previous = anchors.at(-1);
     const inline = !!label || !!trailingRole || row.text.includes('@') && !/\b(?:course|department|program)\s+e-?mail\b/i.test(row.text) || /^\s*name\s*:/i.test(row.text);
@@ -183,7 +190,8 @@ export function courseContacts(rows: PdfRow[], activities: DraftActivity[], save
       continue;
     }
     const known = saved.filter(person => person.name && person.email?.toLowerCase() === email);
-    const name = candidates.length === 1 ? candidates[0].name : known.length === 1 && !candidates.length ? known[0].name : undefined;
+    const inline = personName(explicitContactName(row.text, email));
+    const name = candidates.length === 1 ? candidates[0].name : inline ?? (known.length === 1 && !candidates.length ? known[0].name : undefined);
     merge({ email, name, role: candidates.length === 1 ? candidates[0].role : undefined, evidence: [rowEvidence(row)] });
     assigned.add(email);
   }

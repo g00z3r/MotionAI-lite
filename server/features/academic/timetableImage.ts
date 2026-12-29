@@ -79,6 +79,33 @@ const midY = (box: Box) => box.y+box.height/2;
 const median = (values: number[]) => [...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
 const colorDistance = (a: number[],b: number[]) => a.reduce((sum,value,i)=>sum+Math.abs(value-b[i]),0);
 
+function singleLetterColumns(words: Word[], width: number, height: number): Column[] {
+  const letters = words.filter(word => /^[MTWRFS]$/i.test(word.text.trim()) && word.y < height * .36);
+  const rows = letters
+    .map(word => letters.filter(other => Math.abs(midY(other) - midY(word)) < Math.max(6, word.height * .9)).sort((a, b) => center(a) - center(b)))
+    .filter(row => row.length >= 5 && row.length <= 7)
+    .sort((a, b) => b.length - a.length || a[0].y - b[0].y);
+  for (const row of rows) {
+    const seq = row.map(w => w.text.trim().toUpperCase()).join('');
+    let days: number[] | undefined;
+    if (seq === 'MTWRF' || seq === 'MTWTF') days = [1, 2, 3, 4, 5];
+    else if (seq === 'MTWRFS' || seq === 'MTWTFS') days = [1, 2, 3, 4, 5, 6];
+    else if (seq === 'SMTWRFS' || seq === 'SMTWTFS') days = [7, 1, 2, 3, 4, 5, 6];
+    else if (seq === 'MTWRFSS' || seq === 'MTWTFSS') days = [1, 2, 3, 4, 5, 6, 7];
+    if (!days) continue;
+    const gaps = row.slice(1).map((next, i) => center(next) - center(row[i]));
+    const unit = median(gaps);
+    if (unit < 35 || gaps.some(g => Math.abs(g - unit) > unit * .28)) continue;
+    const bottom = Math.max(...row.map(word => word.y + word.height));
+    return row.map((word, i) => ({
+      day: days![i], x: center(word), bottom,
+      left: Math.max(0, center(word) - Math.min(gaps[i - 1] ?? unit, unit * 1.3) / 2),
+      right: Math.min(width, center(word) + Math.min(gaps[i] ?? unit, unit * 1.3) / 2)
+    }));
+  }
+  return [];
+}
+
 function columnsFor(words: Word[], width: number, height: number): Column[] {
   const headings = words.flatMap(word => {
     const day = daysIn(word.text)[0];
@@ -87,10 +114,10 @@ function columnsFor(words: Word[], width: number, height: number): Column[] {
   const rows = headings.map(({word}) => headings.filter(other => Math.abs(midY(other.word)-midY(word)) < Math.max(5,word.height*.9)))
     .sort((a,b) => new Set(b.map(x=>x.day)).size-new Set(a.map(x=>x.day)).size || a[0].word.y-b[0].word.y);
   const best = rows[0]?.sort((a,b)=>center(a.word)-center(b.word)) || [];
-  if (best.length < 2 || best.length > 7 || new Set(best.map(x=>x.day)).size !== best.length) return [];
+  if (best.length < 2 || best.length > 7 || new Set(best.map(x=>x.day)).size !== best.length) return singleLetterColumns(words, width, height);
   const gaps = best.slice(1).map((next,i) => center(next.word)-center(best[i].word));
   const unit = median(gaps);
-  if (unit < 25) return [];
+  if (unit < 25) return singleLetterColumns(words, width, height);
   const bottom = Math.max(...best.map(({word})=>word.y+word.height));
   return best.map(({word,day},i) => ({day,x:center(word), bottom,
     left: Math.max(0,center(word)-Math.min(gaps[i-1]??unit,unit*1.3)/2),
@@ -157,12 +184,26 @@ function coloredBlocks(surface: Canvas, column: Column, pixels:Uint8ClampedArray
 
 function axisFor(words: Word[], first: Column, surface:Canvas): Axis | undefined {
   const gutter = words.filter(word => word.x+word.width <= first.left+4 && word.y > first.bottom);
-  const points = wordLines(gutter).flatMap(line => {
+  let points = wordLines(gutter).flatMap(line => {
     const parsed = axisTime(line.map(word=>word.text).join(' '));
     return parsed ? [{y:midY(line[0]),...parsed}] : [];
   }).sort((a,b)=>a.y-b.y);
-  if (points.length < 3 || !points.some(point=>point.absolute)) return;
-  const anchor = points.findIndex(point=>point.absolute);
+  // Support bare hour axis labels (e.g. "8", "9", "10", "11", "12", "13", "14" on ACORN / modern portals)
+  if (points.length < 3) {
+    points = wordLines(gutter).flatMap(line => {
+      const parsed = axisTime(line.map(word=>word.text).join(' '), true);
+      return parsed ? [{y:midY(line[0]),...parsed}] : [];
+    }).sort((a,b)=>a.y-b.y);
+  }
+  if (points.length < 3) return;
+  let anchor = points.findIndex(point=>point.absolute);
+  // If axis uses plain 12h clock without AM/PM (e.g. 8:00, 9:00, 10:00, 11:00, 12:00, 1:00), anchor 12:00 as noon or first 7:00–11:00 as AM
+  if (anchor < 0) {
+    const noonIdx = points.findIndex(p => p.value === 12 * 60);
+    if (noonIdx >= 0) { points[noonIdx].absolute = true; anchor = noonIdx; }
+    else if (points[0].value >= 7 * 60 && points[0].value <= 11 * 60) { points[0].absolute = true; anchor = 0; }
+    else return;
+  }
   for (let i=anchor+1; i<points.length; i++) if (!points[i].absolute && points[i].value <= points[i-1].value) points[i].value += 720;
   for (let i=anchor-1; i>=0; i--) if (!points[i].absolute && points[i].value >= points[i+1].value) points[i].value -= 720;
   if (points.some((point,i)=>i>0 && point.value<=points[i-1].value)) return;
@@ -208,9 +249,9 @@ async function readBlock(surface: Canvas, box: Box, id: string, page: number, da
       const code=courseCodeIn(labels[i]);
       if (code?.index!==0) continue;
       const tail=labels[i].slice(code[0].length).trim();
-      if (!tail && /^[A-Z]{1,3}[O0]?\d{1,2}$/i.test(labels[i])) continue;
-      if (/^[-–]/.test(tail) || /^(?:[a-z]{1,3}\d{1,3}\s*)?(?:lecture|tutorial|lab|seminar|workshop)\b/i.test(tail) ||
-        /^(?:[a-z]{1,3}\d{1,3}\s*)?(?:lecture|tutorial|lab|seminar|workshop)\b/i.test(labels.slice(i+1,i+3).join(' '))) starts.push(i);
+      if (!tail && /^[A-Z]{1,3}[O0]?\d{1,4}[A-Z]?$/i.test(labels[i])) continue;
+      if (/^[-–]/.test(tail) || /^(?:[a-z]{1,3}\d{1,4}\s*)?(?:lecture|lec|tutorial|tut|lab|pra|practical|seminar|workshop)\b/i.test(tail) ||
+        /^(?:[a-z]{1,3}\d{1,4}\s*)?(?:lecture|lec|tutorial|tut|lab|pra|practical|seminar|workshop)\b/i.test(labels.slice(i+1,i+3).join(' '))) starts.push(i);
     }
     const items=starts.map((first,index)=>{
       const last=starts[index+1]||labels.length;

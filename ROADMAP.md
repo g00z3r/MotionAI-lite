@@ -1,5 +1,101 @@
 # Implementation roadmap
 
+## Windows school imports and provider connections
+
+- Motion.exe opens the same local workspace and imports four school platforms through a separate signed-in window. School course selection and the import review run in Motion. Eligible Canvas and Brightspace accounts retain opted-in checks while the Windows app stays open.
+- Google and Microsoft app registrations activate the four calendar and mail connection actions. The build, 215 tests, adaptation smoke, Edge fixtures, and packaged Canvas review passed. The live restart preserved all 27 semesters. [Design and verification](docs/WINDOWS_SCHOOL_IMPORTS.md)
+
+## Desktop workspace redesign
+
+- Today is the default for populated terms, with a dedicated two-week deadline pane. Calendar, Courses, Progress, Connections, Settings, onboarding, and import review share the refreshed controls and surfaces. The rail toggle stays in place and Dark panels use solid fills.
+- Calendar and mail starts with account status and controls. The ICS, one-time link review, and subscription actions sit below. School platform buttons identify all four LMS providers with bundled logos.
+- The build, 215 tests, adaptation smoke, scheduling evaluation, and isolated Edge workflow and layout checks passed. Motion is live on port 3001, and the restart preserved all 27 student semesters byte for byte at revision 252. Live provider sign-in still depends on app registration and authorized accounts. [Design and verification](docs/DESKTOP_WORKSPACE_REDESIGN.md)
+
+## Full workspace redesign
+
+- The live student workspace fills the browser and shares typography, controls, menus, and dialog styles across the six main pages, course subpages, setup, and import review. Motion’s new mark and expandable navigation are available by default.
+- Calendar arrows hold their position across month changes. Today restores the current date and time in the selected view. Inline drafts and other slot interactions display one highlight at a time.
+- The production build, 215 tests, adaptation smoke, scheduling evaluator, and Edge workflow and layout checks passed. The live restart preserved all 27 semesters byte for byte at revision 252. [Design and verification](docs/FULL_WORKSPACE_REDESIGN.md)
+
+## Calendar dashboard redesign
+
+- Delivered the calendar-first layout, compact navigation, pastel calendar cards, browseable month and upcoming items. Existing actions carry through to the responsive views and the refreshed workspace shell.
+- Production build, 215 tests, adaptation smoke, scheduling evaluation and isolated Edge verification passed. Motion was restarted on `http://127.0.0.1:3001` and all 27 semesters were preserved byte for byte. [Design and verification](docs/CALENDAR_DASHBOARD_DESIGN.md)
+
+## Workspace and school imports
+
+- Delivered the sidebar workspace, common date and time presentation, faster semester setup, registrar date lookup, online lecture posting information, and a quieter Today view.
+- Delivered standardized LMS course matching, reviewed legacy duplicate consolidation, Brightspace syllabus discovery, code-free companion handoff and background checks in the authorized browser.
+- Build, 215 tests, adaptation smoke, scheduling and workload evaluators, public and frozen Ontario validation, plus isolated Edge onboarding and LMS integrations passed. The copy of the student database consolidated all seven duplicate groups with protected records intact. Live API 10 serves importer `15B.5.2` at `http://127.0.0.1:3001`. All 27 semesters remained byte-identical at revision 251. [Pass report](docs/WORKSPACE_AND_SCHOOL_IMPORTS.md)
+- Remaining provider verification requires an authorized campus account. Replaying the specific reported Mosaic import requires its original source. Companion distribution still uses the existing unpacked install.
+
+## First weeks and everyday workflow
+
+- Today leads with two weeks of deadlines. Calendar can show a read-only two-week study sketch, favors regular starts, and supports inline drafts. Progress accepts an outcome with optional measured minutes.
+- Course screens show shorter summaries, exposed color controls, normalized office hours, and source-backed contact repairs. Students can confirm a corroborated semester break in one calendar review.
+- Connections exposes provider setup, the companion download, sync and conflict review. Today puts announcements and assignment changes ahead of grade updates. Reviewed Brightspace readings can inform workload and own-grade updates are optional.
+- Verified build, 213 unit tests, adaptation smoke, scheduling and workload evaluators, syllabus evaluation, and isolated Edge workspace, onboarding and integration checks. Frozen Ontario metrics held at 91.16% assessment F1, 38/39 exact deadlines and zero incorrect automatic associations. The live local restart preserved all 26 semesters. Authorized campus verification and browser-store distribution remain open. [Pass report](docs/EVERYDAY_WORKFLOW.md)
+
+## Motion integrations
+
+- Restored the original purple palette. Added semester-scoped calendar file and feed import, a class schedule link under timetable review, and review before events affect availability. The first live pass passed 205 tests, adaptation smoke and the scheduling evaluator. All 25 student semesters were preserved byte for byte.
+- Added the Chrome and Edge companion for Canvas, Brightspace, Blackboard and Moodle, plus the connected calendar and class mail flows for Google and Microsoft. Canvas and Brightspace can check quietly through an existing authorized school tab. Blackboard and Moodle depend on course content visible to the signed-in browser.
+- The complete local pass is live on API 10 with 209 passing tests, adaptation smoke, scheduling evaluation, and Edge integration and onboarding checks. The manual class email fallback works before account setup. All 25 semesters stayed byte-identical through deployment. Campus coverage and live Google/Microsoft consent await authorized accounts and app registrations. [Integration pass report](docs/MOTION_INTEGRATIONS.md)
+
+## Human contribution review and controlled refits
+
+- Audited the first 119 submissions across 49 syllabi and preserved all original decisions. Source checks confirmed 48 as submitted and added adjudications for 38. The Lab retains the complete per-submission audit and two fitted candidates.
+- Added or corroborated 84 distinct training examples from 54 submissions. The date-role refit improved from 45.27% to 46.41% macro-F1 and the assessment-type refit from 89.24% to 89.26% against matched controls. Both scored below the installed models. The frozen parser trial showed no gains or regressions, so the live importer stayed on `15B.5`. [Pass report](docs/PASS_15C_HUMAN_WORKSPACE.md)
+
+## Workspace simplicity overhaul
+
+- Shipped compact regular-event creation with exact dragged times, skippable study-hours setup, provisional scheduling after explicit availability, assignment-centered progress, grade reminders, and read-only clock timelapse.
+- Quick Actions opens common work and deeper settings directly, including search by assessment title. The default workspace theme uses neutral surfaces and a green action accent.
+- Verified the build, all 200 tests, adaptation smoke, scheduling and workload evaluators, and browser checks for the new workflows, onboarding, and dense calendar controls. The live app served the verified build after backup and restart. The 24-semester database was byte-identical. See the [pass report](docs/WORKSPACE_SIMPLICITY.md).
+
+## Ontario Multi-University Syllabus Expansion (15B.5)
+
+- Fixed an RFC 9309 wildcard bug in [collect.ts](training-lab/collect/collect.ts) (`robots.txt` `*` and `$` pattern matching) and collected **104 public Ontario syllabi** across 8 institutions into `data/training-lab-2026` (UofT 22, Queen's Biology/Chemistry 18, McMaster Engineering 18, York 15, Guelph 14, TMU 12, Waterloo 4, Windsor 1; total Lab corpus `971` docs, `0` queue failures, locked `testPeeks` unchanged at `5`), documenting authenticated/WAF portals honestly in [ONTARIO_SYLLABUS_SOURCES.md](docs/ONTARIO_SYLLABUS_SOURCES.md).
+- Generalized deterministic structural parsing across Ontario universities ([courseIdentity.ts](shared/courseIdentity.ts), [syllabusIdentity.ts](server/features/academic/syllabusIdentity.ts), [pdfLayout.ts](server/features/academic/pdfLayout.ts), [syllabusDates.ts](server/features/academic/syllabusDates.ts), [syllabusAssessments.ts](server/features/academic/syllabusAssessments.ts), [syllabusInterpreter.ts](server/features/academic/syllabusInterpreter.ts)): Guelph `*` codes & sections, UofT `H1`/`Y1` + `F`/`S`/`Y` codes, York `AP/`/`LE/`/`SC/`/`HH/` faculty prefixes, room/section/term-code guards (`LEC0101`, `F26`, `W27`, `BA 1180`), Ontario grading headers (`Percent`, `Contribution to Final Mark (%)`, `Percentage of Final Grade`), `Final Grade 100%` total-row exclusion & wrap boundary guards, parenthetical per-item/drop-lowest weight recovery, inline `(due ...)` dates in 2-column tables, `24/7` non-date guard, weekday-period date normalization, and unweighted schedule Midterm/Final deduplication.
+- Measured on all **104 collected Ontario syllabi** (103 readable): missing course codes dropped **40 → 5 (-87.5%)**, missing names **22 → 7 (-68.2%)**, missing terms **31 → 8 (-74.2%)**, bad weight sums **60 → 44 (-26.7%)**, dated assessments rose **177 → 184**, and total review questions dropped **433 → 331 (-23.6%)**.
+- Added **446 source-verified multi-university training annotations** across 46 permission-clean `train` docs to build **`ds-d40cf88b1ee6`** (`829` train / `1,259` val / `78` test) and ran gated refits (`assessment-type-e455b8976b`, `date-role-0749ec7f8b`, `teaching-type-aa8124478a`); promotion checks preserved the stronger bundled champions.
+- Frozen 30-outline validation (`ds-fde75bedf47f`, run `2026-12-24T21-37-52-239Z-interpreter`): **Assessment F1 91.16%**, **exact deadlines 38/39 (97.44%)**, **0** incorrect automatic deadline associations, **course code accuracy improved 25/30 → 27/30 (90.0% at 100% precision)**, and **avg corrections improved 1.87 → 1.77**. Verified with `npm run build`, **`198/198`** tests (including [ontario-multi-university.test.ts](tests/ontario-multi-university.test.ts)), `tests/adaptation-smoke.ts`, and live deployment on `http://127.0.0.1:3001` with `data/db.json` backed up and preserved byte-for-byte.
+
+## Ontario v1 Syllabus, Multi-University Timetable & New Semester Release (15B.4)
+
+- Cleared every Ontario v1 release criterion on the frozen 30-outline validation benchmark (`ds-fde75bedf47f`, run `2026-12-24T20-49-02-881Z-interpreter`): **Assessment F1 91.16%** (`93.33%` precision, `89.09%` recall; up from `80.56%`), **exact deadlines 38/39 (97.44%)**, **0 incorrect automatic deadline associations**, **0/161 unsupported automatic values**, **261/312 matched records**, and **1.87 avg corrections** per syllabus (down from `2.80`).
+- Fixed false course-level `passFail` and `informational` flags when a single assignment is graded pass/fail (e.g. `HIST 2T03`) or boilerplate mentions `"formal grading schemes"`, added dangling `parentTitle` cleanup for multi-scheme syllabi, and generalized deterministic title/section/sub-bullet extraction (`syllabusAssessments.ts`, `syllabusInterpreter.ts`).
+- Generalized timetable extraction across non-McMaster portals (UofT ACORN, Waterloo Quest, Western Student Center, Queen's SOLUS, Carleton Central, Outlook/Windows `.ics`) with 2-letter/compact/single-letter day support, campus building-code room guards (`SA 304`), `PRA`/attached type+section codes (`LEC0101`, `PRA0201`), whole-hour AM/PM + daytime disambiguation, bare-hour axes, multi-component list rows, and Windows ICS timezone mapping (`timetableText.ts`, `timetableImage.ts`, `timetableIcs.ts`).
+- Streamlined the New Semester onboarding and correction experience into a calm 5-step flow (`Dates → Timetable → Syllabi → Review → Finish`) with full-width tactile option buttons, `1`/`2`/`3` keyboard shortcuts, a review progress bar, 1-click Undo, an immediate top-of-review `Ready to continue` banner, and a 1-click Finish stage with collapsed optional study-hours customization.
+- Added an unobtrusive, off-by-default **Optional AI assist (BYOK)** tucked inside Settings (`shared/aiAssist.ts`, `server/core/aiAssist.ts`, `WorkspacePages.tsx`) storing credentials locally in `data/ai-assist.json` (never in `db.json` or repo) with strictly validated, excerpt-grounded `Ask AI` suggestions only when explicitly enabled. Zero AI UI appears when unconfigured.
+- Verified with `npm run build`, `193/193` tests, `tests/adaptation-smoke.ts`, `tests/browser-onboarding-regression.ts` (headless Edge, 0 console/page errors), Training Lab `overview --json`, and live deployment to `http://127.0.0.1:3001` with `data/db.json` backed up and preserved byte-for-byte.
+
+## Contact/office-hours accuracy, grading clarity, review context & non-blocking tentative dates (15B.3.6)
+
+- Prevented building/room lines (`Chester New Hall (CNH) 228`) from being parsed as human contacts so offices and office hours attach to the instructor, and displayed scheduled + TBA office hours consistently on `Course info`.
+- Deduplicated identical multi-scheme rule labels in `describeAssessmentContribution`, displayed `Optional` for optional zero-weight items, and excluded `Assignment 0` / optional items from graded scheme rules.
+- Expanded `FocusedSyllabusEvidence` and candidate snippets to include surrounding paragraph lines automatically, and removed blocking onboarding prompts for single unambiguous in-term `tentative` deadlines.
+- Build, 188/188 tests, adaptation smoke, 30-outline Ontario validation (`2026-12-24T20-16-03-051Z-interpreter`: 38/39 exact deadlines, 0 wrong associations, 246/312 matched), and live deployment on `http://127.0.0.1:3001` passed.
+
+## Non-blocking review policy, deterministic gap fixes & course-code UX (15B.3.5)
+
+- Recognized undated ongoing attendance/participation/engagement/discussion components as continuous groups, kept undated Final Exams and explicitly LMS-deferred items out of the blocking onboarding queue, reconciled parenthetical format qualifiers (`(Pass/Fail)`) and leading own-course-code appendix headings, parsed parenthetical in-tutorial week-of deadlines as `relativeDeadline` instead of fabricating Monday dates, and linked evaluation-section tentative midterm / deferred project prose.
+- Redesigned `ResolutionQuestion` and course-code conflict cards to eliminate the stretched CSS Grid whitespace gap (`.resolution-main`), replace cryptic `· filename` button suffixes with clear source labels + filename hints, and show a concise plain-English conflict summary (including when the syllabus header code is already used by another course).
+- Benchmarked local Ollama models (`qwen3.5:2b`, `qwen3:4b`, `qwen2.5:7b`) on 8 real unresolved items; all three exhibited 38%–63% hallucination rates (date stealing across assessments / inventing term-end dates) and 30–64s latency, confirming deterministic structural parsing + non-blocking review UX as the primary engine.
+- Frozen 30-outline Ontario validation (`2026-12-24T19-47-39-876Z-interpreter`): exact deadlines **38/39 (97.44%)**, **0** incorrect automatic associations, **0** unsupported values, matched records **246/312** (precision **84.25%**, assessment precision **82.08%**, group recall **64.44%**), review questions **78 → 66** (unnecessary **46 → 38**), avg corrections **2.97 → 2.80**. Build, 186/186 tests, adaptation smoke, and live deployment on `http://127.0.0.1:3001` with DB backup passed.
+
+## Deterministic deadline recovery & live default deployment (15B.3.4)
+
+- Enabled all verified syllabus extraction improvements by default (`assessment-windows.2`, `date-first-tests.1`, `prose-deadlines.1`, `hybrid-suggestions.2`, `assessment-details.1`) and deployed `15B.3.4` live to `http://127.0.0.1:3001` with a pre-restart backup of `data/db.json`.
+- Closed 8 of the 9 remaining missed deadlines on the 30-outline Ontario validation benchmark (`ds-fde75bedf47f`) via four general deterministic fixes: full-year `Fall-Winter YYYY-YYYY` + weekday year disambiguation, superscript ordinal (`st/nd/rd/th`) wrap skipping, `%`-headed bare-weight grading tables with document `Class end date` resolution, and dated weekly class-meeting linking for in-class presentations / before-class deliverables (plus protecting dated concrete deliverables from aggregate conversion).
+- Frozen validation (`2026-12-24T19-03-38-586Z-interpreter`): exact deadlines **38/39 (97.44%)** up from 30/39 (76.92%), **0** incorrect automatic associations, **0** unsupported values, matched assessments **87/110** (up from 83), review questions **78** (down from 90). Build, 184/184 tests, and adaptation smoke passed.
+- Updated [AGENTS.md](AGENTS.md) and [TRAINING_PROTOCOL.md](TRAINING_PROTOCOL.md) to make deterministic structural parsing the primary Ontario syllabus engine, require live deployment of verified improvements after DB backup, and establish explicit Ontario v1 release criteria.
+
+## Cross-section evidence and deferred deadlines
+
+- Staged corroborated assignment-title linking, source-passage ranking, PDF heading and cell tags, and optional section-relative date choices. The frozen run reduced review questions from 90 to 79, with 30/39 exact deadlines, 13/20 relationships and zero wrong deadline associations. The focused suite, 183 tests, builds, adaptation smoke, public PDFs and isolated HTTP and browser verification passed.
+- Added 338 source-verified local evaluation annotations across 173 outlines. The promotion audit found evaluation-only sources in exploratory fitting inputs. Build new permission-filtered snapshots and collect explicitly fitting-cleared examples and independent complete keys before promoting or enabling the staged parser by default. [Pass report](docs/SYLLABUS_ASSESSMENT_DETAILS.md)
+
 ## Pass 1 — Deterministic product pivot
 
 The working branch started at Pass 3.6 (`0f62817`). The [audit](docs/DETERMINISTIC_PIVOT.md) maps the active features and their replacements. Earlier pass reports and hackathon handoffs record decisions from the prior product direction.
@@ -188,6 +284,13 @@ Pass 1 uses the existing simulated workspace date. The allocator still reports u
 - Verified the production build, 117 application tests (`tests/learning-guidance-pass14-3.test.ts`) and adaptation smoke (4/4). Scheduling and workload evaluators were byte-identical to baseline apart from timing; the shared Fall 2026 fixture was extracted to `evaluation/fall2026-fixture.ts`. The new `evaluation/evaluate-learning.ts` passed: ≤3 items per day, ≤1 in crunch, 0 duplicates, 0 expired, 80/80 topic accuracy against annotated week numbering, 0 topics named without syllabus evidence, and workload and allocation unchanged by responses on 4/4 dates. Headless Edge passed at `1440×900` and `390×844` (`tests/browser-learning-pass14-3.ts`, plus the 14.2, 14.1 and 14 browser scripts re-run), and a live in-app walkthrough covered quiet, crunch and full days. See the [Pass 14.3 report](docs/PASS_14_3_CONTEXTUAL_GUIDANCE.md).
 - Remaining: measuring the topic hit rate on real imported syllabi (orientation weeks and alternating schedules stay generic), real-student usefulness and pressure studies, screen-reader and real-device touch checks, and the separate Pass 13C/13D importer work.
 
+## Pass 15C — Human Workspace and annotation pilot
+
+- Delivered Quick Work, syllabus browsing, review filters, contextual evidence search and PDF views, guided answer keys, and persistent revisioned human decisions. The Developer Workspace retains the existing review and training tools.
+- Prepared 100 jobs from 47 syllabi at eight institutions, including 20 discovery pages and 21 audits of confident predictions. The frozen 30-outline baseline reached 91.16% assessment F1, 38/39 exact deadlines and zero incorrect automatic deadline associations.
+- Added permission-aware export, independent source checks, optional train-only deadline examples and paired importer evaluation with regression, incorporation and deployment receipts.
+- The next pass begins after genuine human review. Use eligible contributions to target one structural failure pattern and measure improvement against the baseline. The existing baseline measures grading mode and executability. Rich held-out annotation is needed to measure every individual scheme rule. [Pass 15C report](docs/PASS_15C_HUMAN_WORKSPACE.md)
+
 ## Pass 15A — Autonomous Syllabus Training Lab
 
 Delivered `training-lab/`, a standalone, local-first development environment, plus the operator-independence addendum:
@@ -284,3 +387,31 @@ The local production website serves 15B.3.1 with both staging flags off. The sha
 ### Standalone syllabus deadlines
 
 The PDF importer can recover a definitive standalone `Due` date within a uniquely named, weighted assessment description when `MOTION_SYLLABUS_PROSE_DEADLINES=1`. Frozen validation improved from 10/19 to 11/19 exact deadlines with no new wrong associations. Assessment and weight scores held steady. The isolated website preview, confirmation and rollback passed. The flag awaits independently checked positive layout coverage before default activation. [Source review and paired verification](docs/SYLLABUS_PROSE_DEADLINES.md)
+
+### Supervised model refits & staged hybrid suggestions
+
+- Completed two supervised annotation, immutable-dataset, and matched-control refit cycles across ~90 distinct `train`-split syllabi (`198` verified operations, `177` net new fitting examples plus `21` cured mis-derived table rows in `ds-6a07f601190b`) spanning McMaster, Western, Carleton, and Queen's.
+- Promoted two stronger, bit-for-bit reproducible Lab champions: `date-role-83f35021b1` (`0.7183 -> 0.7732` macro-F1, `82.24% -> 86.49%` accuracy, `24 -> 22` critical errors, McMaster accuracy `81.94% -> 90.28%`) and `assessment-type-77ba705d31` (`0.9161 -> 0.9235` macro-F1, `92.05% -> 92.72%` accuracy, `5 -> 4` critical errors). Retained `teaching-type-ffb16be107` and `completeness-95a88dde27` after challengers did not beat them.
+- Fixed the Lab hybrid's prior-row cross-assessment spillover (`14/19` exact deadlines with `0` false associations on frozen validation, up from `13/19` with `1` false association) and staged `MOTION_SYLLABUS_HYBRID_SUGGESTIONS=1` (`15B.3.1+hybrid-suggestions.1`, default off) to surface ranked, source-backed `dateSuggestions` (never auto-accepted) and suppress high-confidence unweighted policy-prose hallucinations.
+- On frozen validation (`ds-b80755cb5c56`), staged `hybrid-suggestions.1` lifted assessment F1 `92.10% -> 95.89%`, top-1/2/3 candidate accuracy `33.3% -> 41.7%`, and reduced estimated interactions/syllabus `3.44 -> 2.89` with `0` false automatic deadlines and `0` unsupported suggestions. On 19 complete train outlines, top-1/2/3 candidate accuracy jumped `5.56% -> 44.44%` and typing fields fell `92 -> 85`. Across 80 deduplicated non-test syllabi, 43/80 improved with `0` automatic due-date mutations. Verified both builds, `159/159` tests, adaptation smoke, 5 public/provided PDFs (`57/57`), and isolated HTTP preview/confirm/rollback. [Supervised refit & hybrid-suggestions report](docs/SYLLABUS_HYBRID_SUGGESTIONS.md)
+
+### Train Marathon — Extended supervised learning, expanded evaluation & bundled hybrid intelligence
+
+- Executed four supervised learning cycles across **247 distinct existing syllabi** (`1,227` verified ops: `648` complete-answer-key ops across `21` newly completed outlines + `579` field-level ops including `65` cured auto-derived `date-role` labels), expanding leak-free complete validation from `9 -> 20` outlines and building immutable dataset `ds-eac12a10a24f` (`4,799` examples, `+523` net new examples; zero new locked test peeks, `testPeeks=5`).
+- Promoted `date-role-07f608af26` (`0.7748 -> 0.8065` macro-F1, `88.13%` accuracy, `25` vs `26` critical errors on 320 validation examples). Diagnosed weak `completeness` and `teaching-type` models with matched controls (`completeness/v5` compact features jumped `+7.71` macro-F1 to `0.6263` with `flexible` F1 `0.2222 -> 0.6000` before missing the 70% `missing`-recall catch-all gate by 2 examples); preserved prior champions honestly without weakening gates.
+- Packaged the three pinned champions (`date-role-07f608af26`, `assessment-type-77ba705d31`, `teaching-type-ffb16be107`) as standalone gzipped runtime artifacts in `server/features/academic/models/*.json.gz` (`623 KB` total, zero `LAB_DIR` dependency) and upgraded staged `MOTION_SYLLABUS_HYBRID_SUGGESTIONS=1` to `15B.3.1+hybrid-suggestions.2` with multi-tier date candidate ranking, source-supported `weightSuggestions`, and an unscheduled policy-prose `teaching-type` guard.
+- Verified individual and combined (`+prose-deadlines.1+hybrid-suggestions.2`) behavior across all 54 complete outlines: on expanded 20-outline validation, assessment F1 rose `71.43% -> 72.63%`, activity F1 `67.47% -> 69.14%`, fabricated records fell `66 -> 61`, exact deadlines rose `18/39 -> 19/39`, top-1 candidate accuracy more than doubled `18.5% -> 40.7%`, interactions/syllabus fell `6.40 -> 5.85`, and typing fields fell `51 -> 45` with zero new errors or unsupported suggestions. Permanently added `Train Marathon` to [TRAINING_PROTOCOL.md](TRAINING_PROTOCOL.md) and verified both builds, `162/162` tests, adaptation smoke, public regression PDFs (`46/46`), and standalone HTTP preview/confirm/persistence/rollback. [Train Marathon report](docs/SYLLABUS_TRAIN_MARATHON.md)
+
+### Deadline precision and supervised refits
+
+Importer `15B.3.3` is live locally. On frozen validation, exact deadlines rose from 23/39 to 30/39 with zero incorrect associations and assessment F1 rose from 87.12% to 90.12%. On frozen train, incorrect associations fell from 19 to zero and fabricated or duplicate records fell from 87 to 66. Agent review added 20 complete outlines, bringing usable coverage to 30 validation and 35 train outlines. The four refits and compact completeness challenger failed strict promotion checks, so the existing champions remain bundled. App and Lab builds, 171 tests, adaptation smoke, the public evaluator, isolated HTTP rollback, and the live read-only preview passed. Recurring work with prose due rules remains the largest deadline gap. [Pass report](docs/SYLLABUS_TRAIN_MARATHON_2.md)
+
+### Assessment schedules and guided deadline review
+
+- The staged PDF schedule parser recovered all six assignment deadlines and all three midterm dates from the Fall 2026 MATH 2LA3 outline. It kept the university-scheduled final date open and excluded optional practice from date review. The local instance serves the parser and the guided review.
+- Semester setup and Courses import ask one question at a time about a missing or tentative deadline. The linked source stays beside the question. Students can enter a date or leave it open. Semester setup can add an omitted item directly to review.
+- Frozen validation held at 30/39 exact dates with zero incorrect associations. The application and Lab builds, 177 tests, six public PDF regressions, isolated HTTP and desktop and mobile browser verification passed. Default parser activation needs independent checks of the supported layouts. [Source diagnosis, benchmarks and local release](docs/SYLLABUS_GUIDED_DEADLINES.md)
+
+### Phase B syllabus structure
+
+PDF font repair, recurring grading groups, indexed assessment tables, and prose and points extraction are live locally in importer `15B.3.2`. Expanded validation reached 87.12% assessment F1, 13/19 parent checks, 37 fabricated records, and 23/39 exact deadlines with zero incorrect associations. The legacy slice held its 95.89% F1, 11/19 deadlines, and 2.78 review interactions per outline. Complete train improved to 76.36% assessment F1 and 55/79 parent checks. The Lab now keeps unmatched schedule mentions open and falls back to a compatible model for focus. Both builds, 165 tests, adaptation smoke, 46 public assessment checks, and a live read-only preview passed. Locked `testPeeks` stayed at five. More date source review remains for the 19 incorrect train associations. [Phase B report](docs/SYLLABUS_PHASE_B.md)

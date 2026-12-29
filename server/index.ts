@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import AdmZip from 'adm-zip';
 import { ZodError } from 'zod';
 import { openStore } from './core/store';
 import { createServices } from './core/services';
@@ -12,10 +13,19 @@ import { isPristineDemo } from './core/seed';
 import type { ServiceName } from '../shared/services';
 import { apiVersion, apiVersionHeader, importerVersionHeader } from '../shared/runtime';
 import { syllabusImporterVersion } from './features/academic/syllabus';
+import { lmsBrowserSession, quietLmsSession, restoreLmsWatches, stageLmsScan, stageQuietLmsScan } from './features/integrations/lmsImport';
+import { finishProviderConnection } from './features/integrations/connections';
+import { schools } from '../shared/registrarDates';
+import { registrarTerms } from './features/academic/registrarDates';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
 const development = process.argv.includes('--dev');
+const integrationServices = new Set<ServiceName>([
+  'extractTimetableFeed', 'previewCalendarImport', 'confirmCalendarImport', 'beginLmsImport', 'getLmsReview', 'confirmLmsImport',
+  'listLmsWatches', 'updateLmsWatch', 'listConnections', 'connectOAuth', 'connectCalendarFeed', 'configureConnection', 'disconnectConnection',
+  'syncConnection', 'syncConnections', 'reviewConnectedCalendar', 'reviewConnectedMail', 'confirmConnectedMail', 'saveSelectedClassEmail'
+]);
 if (!development) {
   await access(resolve('dist/index.html')).catch(() => {
     throw new Error('The built frontend is missing. Run npm run build before npm start.');
@@ -58,6 +68,7 @@ process.once('SIGTERM', stopOnSignal);
 
 async function start() {
   const store = await openStore();
+  await restoreLmsWatches(store).catch(() => console.warn('Could not restore saved LMS connections.'));
   app.use('/api', (req, res, next) => {
     res.set(apiVersionHeader, apiVersion);
     res.set(importerVersionHeader, syllabusImporterVersion());
@@ -70,10 +81,79 @@ async function start() {
   });
   app.use(express.json({ limit: '15mb' }));
   app.get('/api/health', (_req, res) => res.json({ ok: true, mode: 'engine' }));
+  app.get('/api/registrar-dates/:id', async (req, res) => {
+    const school = schools.find(row => row.id === req.params.id);
+    if (!school) { res.sendStatus(404); return; }
+    const terms = await registrarTerms(school.id);
+    res.json(terms);
+  });
+  app.get('/downloads/motion-lms-companion.zip', (_req, res, next) => {
+    try {
+      const archive = new AdmZip();
+      const folder = resolve('integrations/companion');
+      for (const file of ['manifest.json', 'background.js', 'handoff.js', 'popup.css', 'popup.html', 'popup.js', 'scan.js']) {
+        archive.addLocalFile(resolve(folder, file), 'motion-lms-companion');
+      }
+      res.attachment('motion-lms-companion.zip').send(archive.toBuffer());
+    } catch (error) { next(error); }
+  });
+  app.use('/api/integrations/lms', (req, res, next) => {
+    const origin = req.get('origin');
+    if (req.get('host') === `127.0.0.1:${port}` && req.method === 'POST' &&
+        !origin && !req.get('sec-fetch-site') && req.get('x-motion-desktop') === 'school-import' &&
+        ['/session', '/complete', '/quiet/session', '/quiet/complete'].includes(req.path)) {
+      res.locals.lmsClient = 'motion-desktop';
+      next();
+      return;
+    }
+    if (req.get('host') !== `127.0.0.1:${port}` || !origin || !/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) {
+      res.status(403).json({ error: { code: 'INVALID_ORIGIN', message: 'Send LMS results from the paired Motion companion.' } });
+      return;
+    }
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.set('Access-Control-Allow-Methods', 'POST');
+    res.vary('Origin');
+    if (req.method === 'OPTIONS') { res.sendStatus(204); return; }
+    next();
+  });
+  app.post('/api/integrations/lms/session', (req, res, next) => {
+    try { res.json({ data: lmsBrowserSession(store, req.get('authorization'), res.locals.lmsClient ?? req.get('origin')) }); }
+    catch (error) { next(error); }
+  });
+  app.post('/api/integrations/lms/complete', (req, res, next) => {
+    try { res.json({ data: stageLmsScan(store, req.body, req.get('authorization'), res.locals.lmsClient ?? req.get('origin')) }); }
+    catch (error) { next(error); }
+  });
+  app.post('/api/integrations/lms/quiet/session', (req, res, next) => {
+    try { res.json({ data: quietLmsSession(store, req.get('authorization'), res.locals.lmsClient ?? req.get('origin')) }); }
+    catch (error) { next(error); }
+  });
+  app.post('/api/integrations/lms/quiet/complete', (req, res, next) => {
+    try { res.json({ data: stageQuietLmsScan(store, req.body, req.get('authorization'), res.locals.lmsClient ?? req.get('origin')) }); }
+    catch (error) { next(error); }
+  });
+  app.get('/api/integrations/oauth/callback', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.set('Referrer-Policy', 'no-referrer');
+    try {
+      await finishProviderConnection(store, req.get('host'), req.query.state, req.query.code);
+      res.type('text/plain').send('Account connected. You can close this tab and return to Motion.');
+    } catch {
+      res.status(400).type('text/plain').send('The connection was not completed. Return to Motion and try again. Check your school’s consent settings if the issue persists.');
+    }
+  });
   app.post('/api/services/:name', async (req, res, next) => {
     try {
       const name = req.params.name as ServiceName;
       if (!Object.hasOwn(schemas, name)) throw new ServiceError('NOT_FOUND', 'Unknown service.');
+      if (integrationServices.has(name)) {
+        const host = req.get('host');
+        const origin = req.get('origin');
+        if ((host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) || (origin && origin !== `http://${host}`)) {
+          throw new ServiceError('INVALID_INPUT', 'Open Motion on localhost before using integrations.');
+        }
+      }
       const input = schemas[name].parse(req.body);
       // The whitelist and per-method schemas validate the runtime HTTP boundary.
       const services = createServices(store.scope(name === 'getStudentContext' || name === 'listSemesters' ? undefined : req.get('X-Semester-Id')));

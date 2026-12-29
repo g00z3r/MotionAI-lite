@@ -1,4 +1,8 @@
+import { dateRange, timeRange } from './workspaceDates';
+import { deliveryLabel } from '../../../shared/academicCalendar';
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { formatApplicationMessage, formatLecturePublishing } from '../../../shared/presentationDates';
 import type { AcademicActivity, ActivitySchedule, Course, StudentContext } from '../../../shared/types';
 import { academicOccurrences, activityLabels, classKinds, isClassKind, seriesAt } from '../../../shared/academicCalendar';
 import { services } from '../../api';
@@ -16,7 +20,7 @@ const classesFor=(s:StudentContext,courseId:string)=>
 
 export function timetableNeedsTimes(s:StudentContext,courseId:string){
   const classes=classesFor(s,courseId).map(row=>seriesAt(row,editFrom(s))).filter(row=>!row.cancelled&&!row.optional);
-  if (!classes.length && /\basynchronous\b/i.test(s.courses.find(course=>course.id===courseId)?.details?.delivery||'')) return false;
+  if (!classes.length && /\b(?:asynchronous|online)\b/i.test(s.courses.find(course=>course.id===courseId)?.details?.delivery||'')) return false;
   return !classes.length||classes.some(row=>!row.schedule||!row.confirmed);
 }
 
@@ -30,6 +34,19 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
   const date=editFrom(s);
   const termEnded=date>s.semester.end;
   const rows=classesFor(s,course.id);
+  const syllabus = s.syllabusImports?.filter(item => item.courseId === course.id && s.documents.some(doc => doc.id === item.documentId)).at(-1);
+  const source = useQuery({
+    queryKey: ['syllabus-delivery', s.semester.id, syllabus?.documentId],
+    queryFn: () => services.inspectDocument({ id: syllabus!.documentId, includeDelivery: true }),
+    enabled: !!syllabus && !course.details?.lectureRelease && (!course.details?.delivery || /online/i.test(course.details.delivery)),
+    staleTime: 5 * 60_000
+  });
+  const mode = deliveryLabel(course.details?.delivery || source.data?.courseDelivery?.mode);
+  const lectureRelease = course.details?.lectureRelease || source.data?.courseDelivery?.lectureRelease;
+  const scheduled = rows.some(row => {
+    const current = seriesAt(row, date);
+    return !!current.schedule && current.confirmed && !current.optional && !current.cancelled;
+  });
   const defaultSchedule={startDate:date,endDate:s.semester.end,weekdays:[],startTime:'',endTime:''};
   const cancellationDates=cancelling?academicOccurrences({...s,academicActivities:rows.filter(row=>row.id===cancelling)},date,s.semester.end)
     .filter(row=>row.confirmed&&!row.optional).map(row=>row.date):[];
@@ -79,8 +96,12 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
         <button disabled={!!draft||busy||termEnded} onClick={()=>begin({id:'',kind:'lecture',title:'Lecture',schedule:defaultSchedule})}>Add class</button>
       </div>
     </div>
-    {timetableNeedsTimes(s,course.id)&&<p className="syllabus-issue">Class times are missing or unconfirmed. Add a class or complete an existing entry when you have the timetable.</p>}
-    {notice&&<p role="status">{notice}</p>}
+    {mode && <p className="course-delivery">{mode}
+      {!scheduled && (/asynchronous/i.test(mode) ? ' · No scheduled classes' : /online/i.test(mode) ? ' · No meeting times saved' : '')}
+    </p>}
+    {lectureRelease && <p className="course-delivery">{formatLecturePublishing(lectureRelease)}</p>}
+    {timetableNeedsTimes(s,course.id)&&!(rows.length===0 && /asynchronous|online/i.test(mode))&&<p className="syllabus-issue">Class times are missing or unconfirmed. Add a class or complete an existing entry when you have the timetable.</p>}
+    {notice&&<p role="status">{formatApplicationMessage(notice)}</p>}
     {draft&&<form id={formId} className="edit-form" onSubmit={event=>{event.preventDefault();saveClass(draft);}}>
       <h3>{draft.id?'Edit class series':'Add recurring class'}</h3>
       <p>Saved class times appear on the calendar and reserve study time.</p>
@@ -111,8 +132,8 @@ export function CourseTimetable({s,course,save,dirty}:EditorProps & {course:Cour
       return <article className="syllabus-row" key={row.id}>
         <strong>{current.title}{current.section?' · '+current.section:''}</strong>
         <p>{activityLabels[current.kind]} · {current.cancelled?'Removed from remaining timetable':!schedule?'Class times missing':current.optional?'Optional':current.confirmed?'Confirmed':'Times need confirmation'}</p>
-        {schedule&&<p>{schedule.weekdays.map(day=>classWeekdays[day-1]).join(', ')} · {schedule.startTime}–{schedule.endTime}
-          {' · '}{schedule.startDate} to {schedule.endDate}{schedule.intervalWeeks&&schedule.intervalWeeks>1?' · Every '+schedule.intervalWeeks+' weeks':''}
+        {schedule&&<p>{schedule.weekdays.map(day=>classWeekdays[day-1]).join(', ')} · {timeRange(schedule.startTime, schedule.endTime)}
+          {' · '}{dateRange(schedule.startDate, schedule.endDate)}{schedule.intervalWeeks&&schedule.intervalWeeks>1?' · Every '+schedule.intervalWeeks+' weeks':''}
           {current.location?' · '+current.location:''}{current.delivery?' · '+current.delivery:''}</p>}
         <Evidence evidence={row.evidence}/>
         <div className="syllabus-actions">

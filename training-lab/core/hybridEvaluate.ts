@@ -3,7 +3,7 @@
 // on top of the deterministic SyllabusDraft and evaluates against fully reviewed gold
 // documents using the exact same compareDocument() metrics as evaluateInterpreter().
 import { latestDataset, readGoldDocuments } from './dataset';
-import { compareDocument, saveRun } from './evaluate';
+import { compareDocument, estimateReviewEffort, saveRun } from './evaluate';
 import { loadDocument } from './examples';
 import { readSource, sourcePath } from './corpus';
 import { motionDeterministic } from './interpreters';
@@ -18,6 +18,8 @@ import { dateMentions, mentionInput } from './tasks/dateRole';
 import { semanticInput } from './tasks/semantic';
 import { loadModel } from './train';
 import { academicTitleKey } from '../../shared/syllabusReview';
+import { resolutionTasks } from '../../shared/syllabusResolution';
+import { rankDateSuggestions } from '../../server/features/academic/syllabusHybridSuggestions';
 
 export interface HybridThresholds {
   assessmentReject: number;
@@ -141,11 +143,14 @@ export async function evaluateHybridEndToEnd(options: {
   const golds = (await readGoldDocuments(datasetVersion)).filter(d => d.split === split && d.usable);
   const baseDocs: ReturnType<typeof compareDocument>[] = [];
   const hybridDocs: ReturnType<typeof compareDocument>[] = [];
+  const baseEffortDocs: ReturnType<typeof estimateReviewEffort>[] = [];
+  const suggestionEffortDocs: ReturnType<typeof estimateReviewEffort>[] = [];
   const actions = {
     assessmentsRejected: 0,
     activitiesRejected: 0,
     activitiesReclassified: 0,
     deadlinesRecovered: 0,
+    deadlineSuggestionsAdded: 0,
     releaseSwapsFixed: 0,
     duplicatesMerged: 0,
     auditPromptsTotal: 0,
@@ -163,6 +168,42 @@ export async function evaluateHybridEndToEnd(options: {
     const layout = doc.layout;
     const baseRecords = draftRecords(draft, layout.rows);
     baseDocs.push(compareDocument(baseRecords, gold, preview.resolutionTasks));
+    baseEffortDocs.push(estimateReviewEffort(baseRecords, gold, resolutionTasks(draft, doc.period)));
+
+    // Build suggestion-only draft clone (never auto-accepts uncertain dates; surfaces ranked source-backed choices)
+    const suggestionDraft = JSON.parse(JSON.stringify(draft)) as typeof draft;
+    if (models['date-role']) {
+      const rankedMap = rankDateSuggestions(suggestionDraft, layout, doc.period, suggestionDraft.details?.term ?? doc.meta.term?.value, models['date-role']);
+      for (const [idx, ranked] of rankedMap.entries()) {
+        if (!suggestionDraft.assessments[idx]) continue;
+        suggestionDraft.assessments[idx].dateSuggestions = ranked.map(s => ({
+          value: s.value,
+          evidence: s.evidence,
+          ...(s.inferredYear ? { inferredYear: true as const } : {}),
+          score: s.score,
+        }));
+        actions.deadlineSuggestionsAdded++;
+      }
+    }
+    if (models['assessment-type']) {
+      const dropSuggestionIdx = new Set<number>();
+      const semCands = semanticCandidates(suggestionDraft, layout);
+      const semById = new Map(semCands.map(c => [c.id, c]));
+      for (const r of draftRecords(suggestionDraft, layout.rows)) {
+        if (r.kind !== 'assessment') continue;
+        const idx = Number(r.id.split('-').at(-1));
+        const a = suggestionDraft.assessments[idx];
+        if (!a || a.weightPercent != null || a.dueDate != null || a.aggregate || a.parentTitle) continue;
+        const cand = semById.get(r.id);
+        if (!cand) continue;
+        const inp = semanticInput({ id: cand.id, candidate: cand.observation, original: cand.observation, originalSource: [], reviewed: undefined, proposals: [], verification: 'proposed', verifiedActors: [] }, layout, suggestionDraft);
+        if (!inp) continue;
+        const pred = predict(models['assessment-type'], inp);
+        if (pred.label === 'reject' && pred.confidence >= 0.85) dropSuggestionIdx.add(idx);
+      }
+      if (dropSuggestionIdx.size) suggestionDraft.assessments = suggestionDraft.assessments.filter((_, i) => !dropSuggestionIdx.has(i));
+    }
+    suggestionEffortDocs.push(estimateReviewEffort(draftRecords(suggestionDraft, layout.rows), gold, resolutionTasks(suggestionDraft, doc.period)));
 
     // Deep-clone predicted records for hybrid refinement
     let records: DraftRecord[] = JSON.parse(JSON.stringify(baseRecords));
@@ -232,21 +273,17 @@ export async function evaluateHybridEndToEnd(options: {
         }
       }
 
-      // Recover missing dueDates from high-confidence predicted deadline mentions matching assessment title
+      // Recover missing dueDates using row-scoped ranked association (eliminates prior-row spillover & conflicting overwrite)
+      const rankedForAuto = rankDateSuggestions(draft, layout, doc.period, term, models['date-role']!, {
+        minProbGeneral: thresholds.dateDeadline,
+        minProbSameRowExact: thresholds.dateDeadline,
+      });
       for (const r of records) {
-        if (r.kind !== 'assessment' || r.value.dueDate) continue;
-        const title = String(r.value.title ?? '');
-        const key = academicTitleKey(title);
-        if (key.length < 4) continue;
-        const evRows = new Set(r.evidence.map(e => e.rowIndex).filter((x): x is number => x !== undefined));
-        const match = scored.find(s => {
-          if (s.pred.label !== 'deadline' || s.pred.confidence < thresholds.dateDeadline) return false;
-          if (evRows.has(s.m.rowIndex)) return true;
-          const rowText = `${s.m.previous} ${s.m.text}`;
-          return academicTitleKey(rowText).includes(key) || titleOverlap(title, s.m.text) >= 0.75;
-        });
-        if (match) {
-          r.value.dueDate = match.m.date;
+        if (r.kind !== 'assessment' || r.value.dueDate || r.value.deadlineStatus === 'conflicting' || r.value.deadlineStatus === 'unannounced') continue;
+        const idx = Number(r.id.split('-').at(-1));
+        const top = Number.isInteger(idx) ? rankedForAuto.get(idx)?.[0] : undefined;
+        if (top && top.pDeadline >= thresholds.dateDeadline) {
+          r.value.dueDate = top.value;
           if (!r.value.deadlineStatus || r.value.deadlineStatus === 'unknown') r.value.deadlineStatus = 'stated';
           actions.deadlinesRecovered++;
         }
@@ -322,6 +359,23 @@ export async function evaluateHybridEndToEnd(options: {
     hybridDocs.push(compareDocument(records, gold, preview.resolutionTasks));
   }
 
+  const summarizeEffort = (list: ReturnType<typeof estimateReviewEffort>[]) => {
+    const esum = (k: keyof ReturnType<typeof estimateReviewEffort>) => list.reduce((s, d) => s + d[k], 0);
+    const unresolved = esum('unresolvedVerifiedFields');
+    return {
+      averageCorrections: ratio(esum('corrections'), list.length),
+      averageInteractions: ratio(esum('interactions'), list.length),
+      typingFields: esum('typingFields'),
+      noTypingRate: ratio(list.filter(d => !d.typingFields).length, list.length),
+      unresolvedFields: unresolved,
+      topOne: ratio(esum('topOne'), unresolved),
+      topTwo: ratio(esum('topTwo'), unresolved),
+      topThree: ratio(esum('topThree'), unresolved),
+      suggestionResolutionRate: ratio(esum('suggestedResolutions'), unresolved),
+      unsupportedSuggestions: esum('unsupportedSuggestions'),
+      incorrectAutomaticValues: esum('incorrectAutomaticValues'),
+    };
+  };
   const baseline = summarizeDocs(baseDocs);
   const hybrid = summarizeDocs(hybridDocs);
   const result = {
@@ -333,6 +387,10 @@ export async function evaluateHybridEndToEnd(options: {
     actions,
     baseline,
     hybrid,
+    reviewEffortComparison: {
+      baseline: summarizeEffort(baseEffortDocs),
+      hybridSuggestions: summarizeEffort(suggestionEffortDocs),
+    },
     deltas: {
       recordPrecision: Math.round((hybrid.records.precision - baseline.records.precision) * 10000) / 10000,
       recordRecall: Math.round((hybrid.records.recall - baseline.records.recall) * 10000) / 10000,

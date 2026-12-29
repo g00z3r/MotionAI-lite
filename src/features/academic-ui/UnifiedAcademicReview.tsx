@@ -1,3 +1,5 @@
+import { dateRange, longDate, timeRange } from './workspaceDates';
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { activityLabels, calendarWeekday, classKinds } from '../../../shared/academicCalendar';
 import {
@@ -8,9 +10,12 @@ import {
   type ReconciledSemesterDraft,
   type UnifiedReviewItem
 } from '../../../shared/semesterDraft';
-import { applyResolution, type ResolutionAnswer } from '../../../shared/syllabusResolution';
+import { applyResolution, shortDateLabel, type ResolutionAnswer } from '../../../shared/syllabusResolution';
+import { relativeDeadlineLabel } from '../../../shared/relativeDeadline';
+import { academicTitleKey } from '../../../shared/syllabusReview';
 import { timetableCodeKey, type TimetableMeeting } from '../../../shared/timetable';
-import type { StudentContext } from '../../../shared/types';
+import type { StudentContext, SyllabusDraft } from '../../../shared/types';
+import { services } from '../../api';
 import { positionCalendarBlocks } from './calendarLayout';
 import { FocusedSyllabusEvidence, ResolutionQuestion } from './SyllabusResolutionPanel';
 import { SyllabusSourcePage } from './SyllabusSourcePage';
@@ -21,6 +26,33 @@ import { clockLabel, clockMinute, monthDay } from './workspaceDates';
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const isImageFile = (file: File) =>
   /^image\/(png|jpeg|webp)$/.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name);
+
+function MissingAssessmentForm({ item, onAdd }: {
+  item: SavedUnifiedSyllabusItem;
+  onAdd: (title: string) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [error, setError] = useState('');
+  return <details className="add-missing-assessment">
+    <summary>Add a missing assignment or test</summary>
+    <form onSubmit={event => {
+      event.preventDefault();
+      const name = title.trim();
+      const key = academicTitleKey(name);
+      if (!key || item.draft?.assessments.some(row => row.include !== false && academicTitleKey(row.title) === key)) {
+        setError(key ? 'There is already an assessment with that name.' : 'Enter the assignment or test name.');
+        return;
+      }
+      onAdd(name);
+      setTitle('');
+      setError('');
+    }}>
+      <label>Assignment or test name<input value={title} onChange={event => setTitle(event.target.value)} maxLength={150} required /></label>
+      {error && <p className="syllabus-issue" role="alert">{error}</p>}
+      <button type="submit" className="secondary review-action">Add to date review</button>
+    </form>
+  </details>;
+}
 
 function UnifiedWeekGrid({
   classes,
@@ -69,11 +101,11 @@ function UnifiedWeekGrid({
                   left: `calc(${(100 * lane) / lanes}% + .12rem)`,
                   right: `calc(${(100 * (lanes - lane - 1)) / lanes}% + .12rem)`
                 }}
-                aria-label={`${row.courseCode}, ${day}, ${row.startTime} to ${row.endTime}, ${activityLabels[row.kind]}`}
+                aria-label={`${row.courseCode}, ${day}, ${timeRange(row.startTime, row.endTime)}, ${activityLabels[row.kind]}`}
               >
                 <strong>{row.courseCode}</strong>
                 <small>
-                  {activityLabels[row.kind]} · {row.startTime}–{row.endTime}
+                  {activityLabels[row.kind]} · {timeRange(row.startTime, row.endTime)}
                 </small>
               </button>
             ))}
@@ -174,7 +206,20 @@ export function UnifiedAcademicReview({
   const [showOptional, setShowOptional] = useState(false);
   const [editingMeetingId, setEditingMeetingId] = useState<string | null>(null);
   const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
+  const [undoStack, setUndoStack] = useState<Array<{ syllabusId: string; draft: SyllabusDraft; label: string }>>([]);
+  const [aiAssistEnabled, setAiAssistEnabled] = useState(false);
+  const [initialQuestionCount, setInitialQuestionCount] = useState<number | null>(null);
   const meetingEditRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    void services.getAiAssistConfig({}).then(c => setAiAssistEnabled(c.enabled)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!reconciled.hasReading && initialQuestionCount === null && reconciled.requiredItems.length > 0) {
+      setInitialQuestionCount(reconciled.requiredItems.length);
+    }
+  }, [reconciled.hasReading, reconciled.requiredItems.length, initialQuestionCount]);
 
   // Manage object URLs for syllabus source links cleanly.
   useEffect(() => {
@@ -203,7 +248,8 @@ export function UnifiedAcademicReview({
     return active.length > 0 ? active : pool;
   }, [reconciled.requiredItems, reconciled.reviewItems, showOptional, deferredIds]);
 
-  const currentItem = visibleItems[0];
+  const [newAssessmentId, setNewAssessmentId] = useState<string>();
+  const currentItem = visibleItems.find(item => item.id === newAssessmentId) ?? visibleItems[0];
   const failedTimetable = timetableFiles.filter(f => f.status === 'error');
   const failedSyllabi = syllabusFiles.filter(f => f.status === 'error');
   const editingMeeting = editingMeetingId
@@ -224,15 +270,24 @@ export function UnifiedAcademicReview({
   ) {
     const syn = syllabusFileMap.get(item.syllabusSourceId);
     if (!syn?.draft) return;
+    const prevDraft = structuredClone(syn.draft);
     const otherCodes = syllabusFiles.flatMap(other =>
       other.id !== syn.id && other.status !== 'error' && other.draft?.courseCode
         ? [other.draft.courseCode]
         : []
     );
     const effectiveTerm = { ...s.semester, ...syn.acceptedBounds };
-    const updated = applyResolution(syn.draft, effectiveTerm, item.task.id, answer, otherCodes);
+    const updated = applyResolution(syn.draft, effectiveTerm, item.task.id, answer, otherCodes, item.deadlineMeetings);
+    setUndoStack(prev => [...prev.slice(-14), { syllabusId: syn.id, draft: prevDraft, label: item.task.entity || item.courseLabel }]);
     onUpdateSyllabus(syn.id, row => ({ ...row, draft: updated }));
     setDeferredIds(prev => prev.filter(id => id !== item.id));
+  }
+
+  function handleUndoLastAnswer() {
+    const last = undoStack.at(-1);
+    if (!last) return;
+    setUndoStack(prev => prev.slice(0, -1));
+    onUpdateSyllabus(last.syllabusId, row => ({ ...row, draft: last.draft }));
   }
 
   function renderMeetingEditorFields(meeting: TimetableMeeting, onClose?: () => void) {
@@ -300,7 +355,7 @@ export function UnifiedAcademicReview({
             </label>
             <label>
               Start time
-              <input
+              <WorkspaceDateField
                 type="time"
                 value={meeting.start || ''}
                 onChange={e => onEditMeeting(meeting.id, { start: e.target.value || undefined })}
@@ -308,7 +363,7 @@ export function UnifiedAcademicReview({
             </label>
             <label>
               End time
-              <input
+              <WorkspaceDateField
                 type="time"
                 value={meeting.end || ''}
                 onChange={e => onEditMeeting(meeting.id, { end: e.target.value || undefined })}
@@ -394,25 +449,41 @@ export function UnifiedAcademicReview({
               : `${reconciled.courses.length} ${reconciled.courses.length === 1 ? 'course' : 'courses'} · ${totalClasses} ${totalClasses === 1 ? 'class slot' : 'class slots'} · ${totalDeadlines} ${totalDeadlines === 1 ? 'deadline' : 'deadlines'}`}
           </p>
         </div>
-        <div className="form-actions">
-          {reconciled.requiredItems.length === 0 && !reconciled.hasReading ? (
-            <span className="status-badge tone-ok">Ready to continue</span>
-          ) : (
-            <span className="status-badge tone-warn">
-              {reconciled.requiredItems.length}{' '}
-              {reconciled.requiredItems.length === 1 ? 'decision' : 'decisions'} needed
-            </span>
-          )}
-        </div>
+        {undoStack.length > 0 && (
+          <button type="button" className="text-button" onClick={handleUndoLastAnswer}>
+            Undo last choice
+          </button>
+        )}
       </div>
+
+      {/* Calm all-clear banner when zero blocking questions remain */}
+      {!currentItem && reconciled.canCommit && !reconciled.hasReading && reconciled.courses.length > 0 && (
+        <div className="review-ready-banner" role="status">
+          <div>
+            <strong>Ready to continue</strong>
+            <p className="quiet">
+              {reconciled.courses.length} {reconciled.courses.length === 1 ? 'course' : 'courses'},{' '}
+              {totalClasses} weekly {totalClasses === 1 ? 'class' : 'classes'}, and{' '}
+              {totalDeadlines} {totalDeadlines === 1 ? 'deadline' : 'deadlines'} checked.
+            </p>
+          </div>
+          <div className="form-actions">
+            {reconciled.optionalItems.length > 0 && !showOptional && (
+              <button type="button" className="text-button" onClick={() => setShowOptional(true)}>
+                Check {reconciled.optionalItems.length} optional
+              </button>
+            )}
+            <button type="button" onClick={onContinue}>
+              Continue to preferences
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Unified weekly timetable preview */}
       {reconciled.effectiveClasses.length > 0 && (
-        <div className="workspace-section">
-          <div className="section-heading">
-            <h3>Weekly class schedule</h3>
-            <small className="quiet">Click any class to inspect or edit</small>
-          </div>
+        <details className="workspace-section academic-week" open={!currentItem}>
+          <summary>Weekly class schedule</summary>
           <UnifiedWeekGrid
             classes={reconciled.effectiveClasses}
             onSelectBlock={block => {
@@ -434,7 +505,7 @@ export function UnifiedAcademicReview({
               </label>
             </p>
           )}
-        </div>
+        </details>
       )}
 
       {/* Inline meeting editor when user clicks a block on the weekly preview */}
@@ -442,16 +513,22 @@ export function UnifiedAcademicReview({
 
       {/* Focused resolution queue — prioritized questions across BOTH timetable and syllabi */}
       {currentItem && (
-        <div className="workspace-section unified-resolution-card">
+        <div className={'workspace-section unified-resolution-card' +
+          (currentItem.kind === 'syllabus-question' && currentItem.task.field === 'date' ? ' deadline-review-card' : '')}>
+          {initialQuestionCount && initialQuestionCount > 1 && (
+            <div className="review-progress-bar" aria-hidden="true">
+              <div
+                className="review-progress-fill"
+                style={{ width: `${Math.min(100, Math.max(8, Math.round(((initialQuestionCount - visibleItems.length + 1) / initialQuestionCount) * 100)))}%` }}
+              />
+            </div>
+          )}
           <div className="section-heading">
-            <span className="status-badge tone-warn">
-              {currentItem.required ? 'Needs your decision' : 'Optional detail'} ·{' '}
-              {currentItem.courseLabel}
-            </span>
+            <strong>{currentItem.courseLabel}</strong>
             <small className="quiet">
               {visibleItems.length === 1
-                ? '1 item remaining'
-                : `${visibleItems.length} items remaining`}
+                ? 'Last item to check'
+                : `${visibleItems.length} left to check`}
             </small>
           </div>
 
@@ -600,22 +677,20 @@ export function UnifiedAcademicReview({
                   source={syn?.file}
                   preview={syn?.preview}
                   sourceUrl={syn ? sourceUrls[syn.id] : undefined}
+                  aiAssistEnabled={aiAssistEnabled}
+                  semester={s.semester}
                   onAnswer={answer => handleAnswerSyllabusQuestion(currentItem, answer)}
                   onDefer={
                     visibleItems.length > 1
                       ? () => setDeferredIds(prev => [...prev, currentItem.id])
                       : undefined
                   }
+                  onOpenEditor={
+                    currentItem.task.field !== 'date'
+                      ? () => onInspectSyllabus(currentItem.syllabusSourceId)
+                      : undefined
+                  }
                 />
-                <div className="form-actions">
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => onInspectSyllabus(currentItem.syllabusSourceId)}
-                  >
-                    Open full syllabus editor
-                  </button>
-                </div>
               </div>
             );
           })()}
@@ -750,9 +825,9 @@ export function UnifiedAcademicReview({
 
       {/* Unified courses summary — progressive disclosure, no redundant confirmation checkboxes */}
       {reconciled.courses.length > 0 && (
-        <div className="settings-stack">
+        <details className="workspace-section academic-courses" open={!currentItem}>
+          <summary>Courses in your semester ({reconciled.courses.length})</summary>
           <div className="section-heading">
-            <h3>Courses in your semester ({reconciled.courses.length})</h3>
             <button
               type="button"
               className="secondary"
@@ -802,6 +877,7 @@ export function UnifiedAcademicReview({
                   </div>
 
                   <div className="import-course-facts">
+                    {primarySyn?.draft && course.assessmentsCount === 0 && <span>No assignments or tests found</span>}
                     <span>
                       {course.classes.length}{' '}
                       {course.classes.length === 1 ? 'class' : 'classes'}
@@ -812,7 +888,7 @@ export function UnifiedAcademicReview({
                     </span>
                     {course.undatedCount > 0 && (
                       <span>
-                        {course.undatedCount} undated or grouped (okay for later)
+                        {course.undatedCount} without a date
                       </span>
                     )}
                     {course.contactsCount > 0 && (
@@ -842,7 +918,7 @@ export function UnifiedAcademicReview({
                               {block.section ? ` (${block.section})` : ''}
                             </span>
                             <span>
-                              {days[block.day - 1]?.slice(0, 3)} {block.startTime}–{block.endTime}
+                              {days[block.day - 1]} · {timeRange(block.startTime, block.endTime)}
                               {block.location ? ` · ${block.location}` : ''}
                             </span>
                           </li>
@@ -851,10 +927,12 @@ export function UnifiedAcademicReview({
                           .filter(a => a.include !== false)
                           .map((a, idx) => (
                             <li key={`a-${idx}`}>
-                              <span>{a.title}{a.parentTitle ? ` · ${a.parentTitle}` : ''}</span>
+                              <span>{a.title}</span>
                               <span>
                                 {[a.aggregate ? 'Grading group' : a.dueDate ? monthDay(a.dueDate) : a.dateOptions?.length ? 'Deadline needs review' :
-                                  a.deadlineStatus === 'unannounced' ? 'Date unannounced' : 'Date open',
+                                  a.optional ? 'Optional' : a.deadlineStatus === 'unannounced' ? 'Date unannounced' :
+                                  a.relativeDeadline ? relativeDeadlineLabel(a.relativeDeadline, shortDateLabel) :
+                                    a.reviewDecisions?.date === 'left-open' ? 'Date to add later' : 'Date needs review',
                                 a.weightPercent !== null ? `${a.weightPercent}%` : a.weightOptions?.length ? 'Weight needs review' : null]
                                   .filter(Boolean).join(' · ')}
                               </span>
@@ -864,6 +942,15 @@ export function UnifiedAcademicReview({
                     </details>
                   )}
 
+                  {primarySyn?.draft && !s.syllabusImports?.some(item => item.key === primarySyn.preview?.importKey) &&
+                    <MissingAssessmentForm item={primarySyn} onAdd={title => {
+                      const index = primarySyn.draft!.assessments.length;
+                      onUpdateSyllabus(primarySyn.id, item => item.draft ? {
+                        ...item, draft: { ...item.draft, assessments: [...item.draft.assessments, { title, dueDate: null, weightPercent: null }] }
+                      } : item);
+                      setNewAssessmentId(`syllabus:${primarySyn.id}:date:${index}`);
+                    }} />}
+
                   <div className="form-actions">
                     {primarySynId && (
                       <button
@@ -871,7 +958,7 @@ export function UnifiedAcademicReview({
                         className="secondary"
                         onClick={() => onInspectSyllabus(primarySynId)}
                       >
-                        Inspect syllabus &amp; edit
+                        Edit syllabus details
                       </button>
                     )}
                     {course.timetableMeetingIds.length > 0 ? (
@@ -896,7 +983,7 @@ export function UnifiedAcademicReview({
               );
             })}
           </div>
-        </div>
+        </details>
       )}
 
       {reconciled.courses.length === 0 && !reconciled.hasReading && (
@@ -922,11 +1009,7 @@ export function UnifiedAcademicReview({
           <button type="button" className="secondary" onClick={onBack}>
             ← Back to syllabi
           </button>
-          <button
-            type="button"
-            disabled={!reconciled.canCommit}
-            onClick={onContinue}
-          >
+          <button type="button" disabled={!reconciled.canCommit} onClick={onContinue}>
             Continue to preferences
           </button>
         </div>

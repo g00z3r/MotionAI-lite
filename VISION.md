@@ -5,10 +5,13 @@ MotionAI-lite helps students meet academic goals within the time they actually h
 ## Intelligent simplicity
 
 - Protect free time and leave quiet days quiet. Help students finish meaningful academic work without treating occupied hours or planning activity as success.
-- Make the difference between a commitment, a deadline and a recommendation apparent at a glance. Leave independent work flexible until the student asks for structure or chooses timed planning.
+- Make commitments, deadlines and recommendations easy to distinguish. Give students a two-week sketch of useful study times during setup. Let them confirm a routine, keep work flexible, or use suggestions on request.
 - Give common actions sensible defaults and a short path. Put advanced controls where the student needs them, use consistent interactions and language, and make routine corrections easy to recover from.
 - Keep substantial changes visible and under the student's control. Preserve a calm, legible workspace when a student is caught up, on break or starting a term.
 - Keep the reasoning local-first, transparent and grounded in the student's academic records. Share capacity, history and decisions across the workspace.
+- Bring in current class information with the student's existing accounts and explicit source choices. Keep routine checks quiet and let the student review changes to deadlines or commitments in Motion.
+- Use the student's choices and academic workload to improve suggestions during the term. Offer a brief progress check-in where the student is already working and let them add actual time when they want a study record.
+- Make open time visible without treating every open hour as a study opportunity. Keep Today focused on near-term decisions while the forecast looks ahead for capacity and deadlines.
 
 ## Understand the workload before reserving time
 
@@ -22,10 +25,10 @@ Use the kind and scope of the work, the student's estimate and comparable report
 - Pace assessment preparation according to the type and date of the upcoming assessment. Use finite remaining effort for assignments. Suggest retrieval or spaced practice when it suits the work. Offer brief, optional course review when requested and allow it to lapse.
 - Recommend useful periods of focused work without inventing exact times or rigid break gaps. Respect real capacity, including commitments, workload limits and recovery. Offer times on request and preserve the student's reservations.
 - Keep a usable plan when a student takes time off, gets ahead, misses work or changes a goal. Reconcile routine changes automatically when they are small. Explain significant changes, capacity conflicts and work the planner cannot fit.
-- Let students report what they accomplished, where they struggled and how much time they spent. Reclaim time when students finish early. Keep unfinished work within remaining capacity and let optional review lapse. A timer supports reporting. Completion comes from a student's explicit report.
+- Let students update an assessment while the work is fresh, including progress made away from their calendar. Capture actual time and what they accomplished. Reclaim time when students finish early, keep unfinished work within remaining capacity, and let optional review lapse.
 - Let students add recurring and individual shifts through the calendar. Mark later study as provisional when shifts are still unknown, and keep established arrangements whenever a new shift only affects a few sessions.
 - Reinforce smaller learning actions outside the calendar: a few evidence-based suggestions, such as reviewing a recent class, preparing a listed reading, revisiting reported difficulty or a short spaced recall, appear in Today or inside an existing study block, lapse when ignored, and never add workload or appointments.
-- Give students a morning view of priorities and constraints, and an evening view of work reported and still outstanding. Suggestions should lead to relevant controls.
+- Give students a current view of deadlines, workload, and the decisions they can act on. Keep follow-ups quiet and let students come back when a grade is available.
 
 ## Protect the student's decisions and records
 

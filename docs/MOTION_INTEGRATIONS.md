@@ -1,0 +1,25 @@
+# Motion integrations
+
+[Approved brief](https://chatgpt.com/space/page_e3afa08131a48191a8dfc4a06ae132ee)
+
+## Delivered workflow
+
+- Calendar files and feeds use the selected semester. The review can show events without reducing study capacity or put explicitly selected busy events through the shared Store and scheduling proposal workflow. Class calendar feeds enter the existing timetable review. The existing screenshot, PDF and .ics timetable import stays available.
+- The locally installed Manifest V3 companion pairs to a single Motion semester. Campus authentication stays in the school tab. Quick scans fetch the chosen courses and dated updates, with no course file downloads. Optional material links point back to the LMS. Canvas and Brightspace use available authenticated APIs and can check the same account on an already open tab if the student opts in. Blackboard and Moodle use visible course links and page metadata, so coverage depends on the school's course view.
+- Google Calendar and Outlook Calendar support selecting calendars and staging reviewed events. Gmail and Outlook Mail check recent candidate messages by selected course code or sender and stage summaries with original links. Gmail uses read-only authorization for targeted inbox search. A mail update has no deadline write path.
+- Apple Calendar uses exported .ics files or an explicit iCloud calendar feed. The same route works for compatible Proton Calendar, Fastmail, Zoho and Thunderbird exports. An iCloud public link gives anyone holding it read access. Private native iCloud OAuth is a future feasibility item.
+
+## Decisions and boundaries
+
+- Use the installed iCalendar library for recurrence in generic calendars and preserve the existing timetable parser and review for schedule files. Keep calendar receipts, accepted LMS course and assessment links, and saved updates with the active semester. Secret storage is separate from academic records. Windows credentials are protected for the current Windows account. Support for persistent credential storage elsewhere can be added behind the same interface.
+- Pending snapshots and browser pairing codes are short-lived. The companion's repeating LMS pairing is tied to the running Motion server and requires a new pairing after restart. Calendar and mail connections on Windows can resume after restart using the protected credentials and approved term. Initial checks are explicit. Subsequent automatic checks update review results without changing academic records or opening browser windows.
+- The reference extension informed the course picker, progress and signed-in tab flow. No UpAhead code, branding or packaged assets were copied. Motion retains its own palette and workflows.
+- LMS coverage and live sync performance vary by tenant. The fixtures exercise Canvas and Brightspace API data, and explicit Moodle and Blackboard course page markers. The current browser parser cannot infer missing deadlines from free-form course content. School permissions or provider app registration can block a connection. Google and Microsoft consumer or school account consent has to be verified with registered apps and authorized test accounts. Chrome Web Store and Edge Add-ons publication are separate release activities.
+
+## Verification
+
+- First live pass. Build, 205 tests, adaptation smoke and scheduling evaluation passed. The API, restored purple stylesheet and byte-identical 25-semester database were confirmed at `http://127.0.0.1:3001`. Backup `data/backups/db-pre-calendar-integrations-20261225-021411-195.json`.
+- New coverage checks current-term filtering across old events, recurrence exceptions, daylight-saving and all-day calendar handling, validated feed destinations, stale previews, protected manual edits, paired LMS handoff, quiet check gating, Microsoft desktop consent and Windows credential protection using an isolated provider fixture, and class email filtering.
+- Full local pass. The staged production build, all 209 unit tests, adaptation smoke, and scheduling evaluator passed. Headless Edge checked the purple palette, calendar preview and confirmation, manual Outlook email entry, the real unpacked companion's transfer to an isolated Motion instance, and all four LMS adapters against replay fixtures. Quick scans made zero requests for excluded course details or course materials. The existing onboarding regression passed against the staged frontend and API 10 with zero console or page errors.
+- The live app serves the final staged bundle and a healthy API 10 at `http://127.0.0.1:3001`. The student database remained byte-identical across 25 semesters. Final backup `data/backups/db-pre-selected-email-20261225-024623-805.json`. No Google or Microsoft OAuth app registrations are configured on this instance.
+- No academic migration is required. The Store adds optional integration metadata only when the student approves an import. To recover the live app, stop its API, restore the matching database and uploads if needed, and restart the previous application. Credentials are independently stored in the Windows vault and are not part of the academic backup.

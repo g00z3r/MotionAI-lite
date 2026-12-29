@@ -72,7 +72,24 @@ test('unresolved identity and duplicates do not ambiguously overwrite a course o
   assert.throws(()=>applyResolution(draft,term,'courseCode',{kind:'value',value:'ARCH-102'},codes),/unique/);
   assert.throws(()=>applyResolution(draft,term,'duplicate:1',{kind:'unresolved'},codes),/linked/);
   const renamed=applyResolution(draft,term,'courseCode',{kind:'value',value:'ARCH 103'},codes);
-  assert.deepEqual(resolutionTasks(renamed,term,codes).map(task=>task.id),['duplicate:1']);
+  assert.deepEqual(resolutionTasks(renamed,term,codes).map(task=>task.id),['duplicate:1','date:2']);
+});
+
+test('unknown deadlines require an answer while unannounced exams, grading groups and optional practice stay out of the queue', () => {
+  const draft: SyllabusDraft = { courseCode: 'DESN 207', courseName: 'Design', warnings: [], assessments: [
+    { title: 'Projects', aggregate: true, dueDate: null, weightPercent: 30 },
+    { title: 'Project 1', parentTitle: 'Projects', dueDate: null, weightPercent: null },
+    { title: 'Practice exam', optional: true, dueDate: null, weightPercent: null },
+    { title: 'Final exam', deadlineStatus: 'unannounced', dueDate: null, weightPercent: 70 },
+  ] };
+  assert.deepEqual(resolutionTasks(draft, term).map(({ id, required, candidates }) => [id, required, candidates.length]), [
+    ['date:1', true, 0],
+  ]);
+  const reviewed = applyResolution(draft, term, 'date:1', { kind: 'value', value: '2026-10-12' });
+  assert.equal(reviewed.assessments[1].dueDate, '2026-10-12');
+  assert.deepEqual(resolutionTasks(JSON.parse(JSON.stringify(reviewed)), term), []);
+  assert.equal(reviewed.assessments[3].deadlineStatus, 'unannounced');
+  assert.equal(reviewed.assessments[3].dueDate, null);
 });
 
 test('source excerpts use original rows, keep the grading header, and exclude neighboring columns', () => {

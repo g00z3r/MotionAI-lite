@@ -3,6 +3,7 @@ import { calendarWeekday } from '../../../shared/academicCalendar';
 import type { DraftActivity, StudentContext } from '../../../shared/types';
 import { rowEvidence, type PdfRow } from './pdfLayout';
 import { datePattern, unannounced, weekdayPatterns, syllabusDates } from './syllabusDates';
+import { inferOfficeClockRange } from '../../../shared/courseSource';
 
 export function syllabusWeekdays(text:string):number[]{
   const short=/\b(?:M(?:W(?:F)?|WF)|TTh|TuTh(?:Fr)?|MoWe(?:Fr)?)\b/.exec(text)?.[0];
@@ -13,11 +14,16 @@ export function syllabusWeekdays(text:string):number[]{
 
 const ranges=/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:-|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi;
 const normalizeClock=(text:string)=>text.replace(/\b\d{4}-\d{2}-\d{2}\b/g,' ').replace(/[–—−]/g,'-').replace(/\b(\d{1,2})h(\d{2})\b/gi,'$1:$2').replace(/\b([ap])\.?m\.?/gi,'$1m');
-export function syllabusClock(text:string):{startTime:string;endTime:string}|null {
+export function syllabusClock(text:string, officeHours = false):{startTime:string;endTime:string}|null {
   for(const match of normalizeClock(text).matchAll(ranges)){
     const [,left,m1,mer1,right,m2,mer2]=match;
     const h1=Number(left),h2=Number(right),minute1=Number(m1??0),minute2=Number(m2??0);
     if(h1>23||h2>23||minute1>59||minute2>59||mer1&&(h1<1||h1>12)||mer2&&(h2<1||h2>12))continue;
+    if (officeHours && !mer1 && !mer2 && h1 > 0 && h2 > 0 && h1 <= 12 && h2 <= 12 && !/^0/.test(left)) {
+      const inferred = inferOfficeClockRange(h1, minute1, h2, minute2);
+      if (inferred) return inferred;
+      continue;
+    }
     const explicitMinutes = Boolean(m1 && m2);
     if(!mer1&&!mer2&&h1<=12&&h2<=12&&h1!==0&&h2!==0&&!(explicitMinutes && (left.startsWith('0') || (h1>=8 && h1<h2) || (h1===h2 && minute1<minute2))))continue;
     const values=(hour:number,minutes:number,mer?:string)=>mer?[hour%12*60+minutes+(mer.toLowerCase()==='pm'?720:0)]:(mer1||mer2)&&hour<=12?[hour%12*60+minutes,hour%12*60+minutes+720]:[hour*60+minutes];
@@ -29,14 +35,17 @@ export function syllabusClock(text:string):{startTime:string;endTime:string}|nul
   return null;
 }
 
-export function meetingWindows(text:string) {
+export function meetingWindows(text:string, officeHours = false) {
   const normalized=normalizeClock(text);
-  const intervals=[...normalized.matchAll(ranges)].filter(match=>syllabusClock(match[0]));
+  const intervals=[...normalized.matchAll(ranges)].flatMap(match=>{
+    const clock=syllabusClock(match[0], officeHours);
+    return clock ? [{match,clock}] : [];
+  });
   let last=0;
-  return intervals.map(match=>{
+  return intervals.map(({match,clock})=>{
     const scope=normalized.slice(last,match.index);
     last=match.index+match[0].length;
-    return {weekdays:syllabusWeekdays(scope),clock:syllabusClock(match[0])!};
+    return {weekdays:syllabusWeekdays(scope),clock};
   });
 }
 
@@ -53,6 +62,8 @@ export function extractActivities(rows:PdfRow[],state:StudentContext,parseDates:
     if ([teachingRow,firstClass,lastClass].includes(row)&&!meetingWindows(raw).length) continue;
     if(/^(?:office hours|lectures?|tutorials?|lab(?:s|oratories)?|seminars?)\s*:?$/i.test(raw)){heading=raw;continue;}
     if(heading&&row.heading&&row.heading!==heading&&!/^(?:office hours|lectures?|tutorials?|labs?|seminars?)\b/i.test(row.heading))heading='';
+    if (/\b(?:lectures?|lecture videos?|modules?)\b.{0,70}\b(?:posted|released|uploaded|made available)\b/i.test(raw) &&
+        !/\b(?:live|meet(?:s|ing)?|attendance)\b/i.test(raw)) continue;
     if(/\b(?:reading week|no (?:class(?:es)?|lectures?|tutorials?|seminars?|labs?)|cancel(?:led|lation)|late work|prerequisites?|recorded lectures?|academic integrity)\b/i.test(raw+' '+(row.heading||'')))continue;
     const scope=raw+' '+(heading||row.heading||'');
     const named=/\b(?:office hours|consultation hours|student hours)\b/i.test(scope)?'officeHours':/\breview session\b/i.test(scope)?'review':/\b(?:help session|academic support)\b/i.test(scope)?'help':/\b(?:tutorials?|TUT\s*\d{1,3}|T\d{2,3})\b/i.test(scope)?'tutorial':/\b(?:laborator(?:y|ies)|labs?|practical|LAB\s*\d{1,3}|L\d{2,3})\b/i.test(scope)?'lab':/\bseminars?\b/i.test(scope)?'seminar':/\b(?:lectures?|class meetings?|class times?|LEC\s*\d{1,3}|C\d{2,3})\b/i.test(scope)?'lecture':undefined;
@@ -61,13 +72,13 @@ export function extractActivities(rows:PdfRow[],state:StudentContext,parseDates:
     if(!kind||raw.length>220||/\d\s*%/.test(raw))continue;
     const incompleteClass=/^(?:lectures?|tutorials?|labs?|seminars?)\s*:/i.test(raw)&&/\b(?:hours?|minutes?|per week)\b/i.test(raw);
     if(!incompleteClass&&/\b(?:minutes?|hours?)\b/i.test(raw)&&!syllabusWeekdays(raw).length&&!/\b(?:office|consultation|student) hours\b/i.test(raw))continue;
-    const wrapped=next&&row.page===next.page&&next.column===row.column&&row.box.y-next.box.y<28&&(syllabusWeekdays(next.text).length>0||/^days and times/i.test(next.text))&&!syllabusClock(raw);
+    const wrapped=next&&row.page===next.page&&next.column===row.column&&row.box.y-next.box.y<28&&(syllabusWeekdays(next.text).length>0||/^days and times/i.test(next.text))&&!syllabusClock(raw,kind==='officeHours');
     const combined=raw+(wrapped?' '+next.text:'');
     const section=combined.match(/\b(?:section\s+([A-Za-z]?\d{1,3}|[A-Z])|((?:LEC|LAB|TUT|[CTL])\s*\d{2,3}))\b(?!\s*%)/i)?.slice(1).find(Boolean);
     const appointment=/\b(?:by appointment|appointment\s+only)\b/i.test(combined);
     const days=syllabusWeekdays(combined), parsed=parseDates(combined), dates=parsed.dates;
     const explicitDate=dates.length===1&&datePattern.test(combined)?dates[0]:undefined;
-    const windows=meetingWindows(combined);
+    const windows=meetingWindows(combined,kind==='officeHours');
     const optional=['officeHours','review','help'].includes(kind)||/\boptional\b/i.test(combined);
     const availabilityElsewhere=kind==='officeHours'&&/\b(?:posted|published|listed|announced)\s+(?:on|in|via)\b/i.test(combined);
     // Do not swallow numbered deliverable deadlines (e.g. "- Lab 1: September 22") that have no weekday or clock time as recurring class activities.

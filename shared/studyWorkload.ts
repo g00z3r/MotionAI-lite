@@ -73,7 +73,7 @@ export function sameStudyPreferences(profile: StudentProfile, availability: Avai
       p.name.trim(), p.preferredSessionMinutes, p.studyPreference,
       gaps?.enabled ? [true, gaps.weekdays && sortDays(gaps.weekdays)] : [false],
       w.weeklyMinutes, w.dailyMinutes, w.latestFinish, w.minimumBreak, sortDays(w.restDays), sortDays(w.protectedEvenings),!!w.preferWeekends,
-      p.studyPlanning ? [p.studyPlanning.mode, p.studyPlanning.optionalReview, !!p.studyPlanning.requireBreaks, !!p.studyPlanning.unscheduledSuggestions,
+      p.studyPlanning ? [p.studyPlanning.mode, p.studyPlanning.optionalReview, !!p.studyPlanning.requireBreaks, !!p.studyPlanning.unscheduledSuggestions, !!p.studyPlanning.availabilityConfirmed,
         ...Object.keys(defaultStudyPlanning.preparationDays).map(kind => p.studyPlanning!.preparationDays[kind as keyof StudyPlanning['preparationDays']])] : null,
       p.workSchedule ? [p.workSchedule.knownThrough,p.workSchedule.reminderOn] : null,
       rows.map(row=>[row.weekday,availabilityClock(row.startTime) ?? row.startTime,availabilityClock(row.endTime,true) ?? row.endTime]).sort()

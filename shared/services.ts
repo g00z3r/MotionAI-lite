@@ -4,11 +4,30 @@ import type { CommitSemesterOnboardingInput, CommitSemesterOnboardingResult } fr
 export interface ApplicationServices {
   commitSemesterOnboarding(input:CommitSemesterOnboardingInput):Promise<CommitSemesterOnboardingResult>;
   extractTimetable(input:TimetableFile):Promise<TimetableExtraction>;
+  extractTimetableFeed(input:{url:string}):Promise<TimetableExtraction>;
+  previewCalendarImport(input:import('./integrations').CalendarSource):Promise<import('./integrations').CalendarImportPreview>;
+  confirmCalendarImport(input:import('./integrations').CalendarImportSelection):Promise<{saved:number;skipped:number}>;
+  beginLmsImport(input:{provider:import('./integrations').LmsProvider}):Promise<import('./integrations').LmsPair>;
+  getLmsReview(input:{pairId:string}):Promise<import('./integrations').LmsReview|null>;
+  confirmLmsImport(input:import('./integrations').LmsConfirmation):Promise<{courses:number;assignments:number;announcements:number}>;
+  listLmsWatches(input:Record<string,never>):Promise<import('./integrations').LmsWatchStatus[]>;
+  updateLmsWatch(input:{id:string;action:'pause'|'resume'|'disconnect'|'refresh'}):Promise<void>;
+  listConnections(input:Record<string,never>):Promise<import('./integrations').ConnectionSnapshot>;
+  connectOAuth(input:{provider:import('./integrations').OAuthProvider;replaceId?:string}):Promise<{url:string}>;
+  connectCalendarFeed(input:{url:string}):Promise<{id:string}>;
+  configureConnection(input:import('./integrations').ConnectionSettings & {id:string}):Promise<void>;
+  disconnectConnection(input:{id:string}):Promise<{disconnected:boolean}>;
+  syncConnection(input:{id:string}):Promise<void>;
+  syncConnections(input:{auto:true}):Promise<void>;
+  reviewConnectedCalendar(input:{id:string}):Promise<import('./integrations').CalendarImportPreview>;
+  reviewConnectedMail(input:{id:string}):Promise<import('./integrations').MailReview>;
+  confirmConnectedMail(input:{connectionId:string;revision:number;updateIds:string[]}):Promise<{saved:number}>;
+  saveSelectedClassEmail(input:import('./integrations').SelectedClassEmail):Promise<{saved:boolean}>;
   previewTimetable(input:TimetableSelection):Promise<TimetablePlan>;
   confirmTimetable(input:TimetableSelection):Promise<{changed:number;courses:number}>;
   saveAssessmentGroup(input:{id?:string;courseId:string;title:string;weightPercent:number|null;componentIds:string[];mergeFromId?:string;flexible?:import('./types').FlexibleAssessment;optional?:boolean}):Promise<import('./types').AcademicActivity>;
   reportFlexibleAssessment(input:{id:string;date:string;completed:boolean}):Promise<import('./types').AcademicActivity>;
-  saveTeachingException(input:{removeId:string;courseId?:string}|{courseId?:string;exception:Pick<import('./types').AcademicException,'title'|'startDate'|'endDate'> & {kind:NonNullable<import('./types').AcademicException['kind']>}}):Promise<import('./types').AcademicException[]>;
+  saveTeachingException(input:{removeId:string;courseId?:string}|{courseId?:string;sourceRevision?:number;exception:Pick<import('./types').AcademicException,'title'|'startDate'|'endDate'> & {kind:NonNullable<import('./types').AcademicException['kind']>}}):Promise<import('./types').AcademicException[]>;
   confirmSyllabus(input:import('./types').ConfirmSyllabusInput):Promise<{courseId:string;documentId:string;assessments:number;activities:number;reused:boolean}>;
   saveAcademicActivity(input:{activity:Omit<import('./types').AcademicActivity,'id'> & {id?:string}}):Promise<import('./types').AcademicActivity>;
   editAcademicActivity(input:{id:string;scope:'one'|'future'|'all';date:string;patch:import('./types').ActivityPatch}):Promise<import('./types').AcademicActivity>;
@@ -16,11 +35,12 @@ export interface ApplicationServices {
   getWorkloadOutlook(input:Record<string,never>):Promise<import('./types').WorkloadOutlook>;
   saveWorkload(input:{remainingMinutes?:number|null;assessmentId:string;sourceRevision:number;workload:import('./types').WorkloadInputs;estimatedStudyMinutes:number|null}):Promise<void>;
   getStudentContext(input: Record<string, never>): Promise<StudentContext>;
+  getStudyPreview(input: Record<string, never>): Promise<StudentContext['sessions']>;
   updateStudentProfile(input: { patch: Partial<Pick<StudentProfile, 'name' | 'preferredSessionMinutes' | 'studyPreference'>> }): Promise<StudentProfile>;
   importSyllabus(input: SyllabusImport): Promise<SyllabusResult>;
   generateSemesterPlan(input: { start: LocalDate; end: LocalDate }): Promise<ScheduleChangeProposal>;
   getSchedule(input: { start: LocalDate; end: LocalDate }): Promise<Schedule>;
-  reportAssessmentWork(input:{assessmentId:string;sourceRevision:number;actualMinutes:number;outcome:'progress'|'struggling'|'finished';remainingMinutes?:number;pagesRead?:number}):Promise<StudyLog>;
+  reportAssessmentWork(input:{assessmentId:string;sourceRevision:number;actualMinutes?:number;outcome:'progress'|'struggling'|'finished';remainingMinutes?:number;pagesRead?:number}):Promise<StudyLog>;
   logStudySession(input: StudyReport): Promise<StudyLog>;
   submitCheckIn(input: CheckInInput): Promise<CheckInResult>;
   saveStudyPreferences(input:{profile:Pick<StudentProfile,'name'|'preferredSessionMinutes'|'studyPreference'|'classGapStudy'|'studyWorkload'|'studyPlanning'|'workSchedule'>;availability:Availability[]}):Promise<Availability[]>;
@@ -44,6 +64,7 @@ export interface ApplicationServices {
   listSemesters(input: Record<string, never>): Promise<import('./types').Semester[]>;
   createSemester(input: {label:string;start:string;end:string}): Promise<import('./types').Semester>;
   selectSemester(input: {id:string}): Promise<StudentContext>;
+  consolidateImportedCourse(input: { semesterId: string; sourceRevision: number; importedCourseId: string; savedCourseId: string }): Promise<import('./types').Course>;
   saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number;currentGrade?:number;details?:import('./types').CourseDetails}): Promise<import('./types').Course>;
   saveAssessment(input: {id?:string;courseId:string;title:string;dueDate:string;start?:string;end?:string;weightPercent:number;estimatedStudyMinutes?:number|null;planningKind?:Assessment['planningKind']|null;preparationDays?:number|null;deadlineStatus?:Assessment['deadlineStatus']}): Promise<Assessment>;
   saveDocument(input: {id?:string;courseId:string;title:string;filename?:string;base64?:string}): Promise<import('./types').CourseDocument>;
@@ -57,7 +78,7 @@ export interface ApplicationServices {
 }
 
 export interface ApplicationServices {
-  inspectDocument(input:{id:string;search?:string;offset?:number}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];total:number;knowledge:import('./types').AcademicDocumentFact[]}>;
+  inspectDocument(input:{id:string;search?:string;offset?:number;includeDelivery?:boolean}):Promise<{documentId:string;title:string;passages:import('./types').SourceEvidence[];total:number;knowledge:import('./types').AcademicDocumentFact[];courseDelivery?:{mode?:string;lectureRelease?:string}}>;
   setSimulatedClock(input: { now: import('./types').Timestamp | null }): Promise<StudentContext>;
   createStudyBlock(input: {
     date: LocalDate;
@@ -89,4 +110,8 @@ export interface ApplicationServices {
   getLearningGuidance(input: { date?: LocalDate }): Promise<import('./types').LearningGuidance>;
   /** Records done, dismissed or later for a currently shown recommendation. Never changes sessions, logs or proposals. */
   respondToLearning(input: { key: string; action: import('./types').LearningAction | 'restore' }): Promise<import('./types').LearningResponse>;
+  /** Quiet optional BYOK AI assist configuration (never exposes raw API key). */
+  getAiAssistConfig(input: Record<string, never>): Promise<import('./aiAssist').AiAssistPublicConfig>;
+  saveAiAssistConfig(input: import('./aiAssist').SaveAiAssistConfigInput): Promise<import('./aiAssist').AiAssistPublicConfig>;
+  assistSyllabusQuestion(input: import('./aiAssist').AssistSyllabusQuestionInput): Promise<import('./aiAssist').AssistSyllabusQuestionResult>;
 }

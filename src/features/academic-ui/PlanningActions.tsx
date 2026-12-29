@@ -1,3 +1,4 @@
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useState, type FormEvent } from 'react';
 import type { Availability, Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudyPlanning, StudySession } from '../../../shared/types';
 import { studyCapacity, subtract } from '../../../shared/studyCapacity';
@@ -33,7 +34,7 @@ export function CommitmentActions({ s, save, busy, timeOff, review, close, start
     {selected ? <div className="form-actions">
       <button className="text-button danger" disabled={busy} onClick={() => remove(selected.id)}>Review removal</button>
       {!start?.commitmentId && <button className="text-button" disabled={busy} onClick={() => edit()}>Add another event</button>}
-    </div> : commitments.length > 0 && <details className="existing-events">
+    </div> : (timeOff || !start) && commitments.length > 0 && <details className="existing-events">
       <summary>{timeOff ? 'Booked time off' : 'Edit an existing event'}</summary>
       {commitments.map(item => <div className="session" key={item.id}>
         <div><strong>{item.title}</strong><p>{eventLabels[item.category || 'personal']} · {item.allDay
@@ -57,7 +58,7 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
   const initialDate = start?.date && start.date >= min && start.date <= s.semester.end ? start.date : min;
   const initialMinute = start?.minute ?? 17 * 60;
   const initialStart = selected ? dateInput(selected.start, zone) : localInput(initialDate, initialMinute);
-  const initialEnd = selected && start?.commitmentId === selected.id && start.endMinute !== undefined
+  const initialEnd = start?.endMinute !== undefined && (!selected || start.commitmentId === selected.id)
     ? localInput(initialDate, start.endMinute) : selected ? dateInput(selected.end, zone) : localInput(initialDate, initialMinute + 60);
   const [from, setFrom] = useState(initialStart);
   const [until, setUntil] = useState(initialEnd);
@@ -102,21 +103,17 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
   return <form onSubmit={submit}>
     {timeOff && !selected && <p>Time off blocks study. Your classes and deadlines stay where they are.</p>}
     {selected?.seriesId && <p><strong>Repeat scope</strong> · This event on {monthDay(initialStart.slice(0, 10))} only</p>}
-    <label>{timeOff ? 'Label' : 'Event name'}<input name="title" required maxLength={200} defaultValue={selected?.title || (timeOff ? 'Time off' : category==='work'?'Work shift':'')}/></label>
-    {!timeOff && <label>Type<select value={category} onChange={event => setCategory(event.target.value as EventCategory)}>
-      <option value="personal">Personal event</option><option value="work">Work shift</option><option value="appointment">Appointment</option>
-    </select></label>}
-    <label><input type="checkbox" checked={wholeDays} onChange={event => setWholeDays(event.target.checked)}/> All day</label>
+    <label>{timeOff ? 'Label' : 'Event name'}<input name="title" data-initial-focus required maxLength={200} defaultValue={selected?.title || start?.title || (timeOff ? 'Time off' : category==='work'?'Work shift':'')}/></label>
     <div className="form-grid">
       {wholeDays ? <>
-        <label>First day<input name="start" type="date" required min={min} max={s.semester.end} value={firstDay} onChange={event => {
+        <label>First day<WorkspaceDateField name="start" type="date" required min={min} max={s.semester.end} value={firstDay} onChange={event => {
           const value = event.target.value;
           setFirstDay(value);
           if (value > lastDay) setLastDay(value);
         }}/></label>
-        <label>Last day<input name="end" type="date" required min={firstDay || min} max={s.semester.end} value={lastDay} onChange={event => setLastDay(event.target.value)}/></label>
+        <label>Last day<WorkspaceDateField name="end" type="date" required min={firstDay || min} max={s.semester.end} value={lastDay} onChange={event => setLastDay(event.target.value)}/></label>
       </> : <>
-        <label>Starts<input name="start" type="datetime-local" required min={min + 'T00:00'} max={s.semester.end + 'T23:59'} value={from} onChange={event => {
+        <label>Starts<WorkspaceDateField name="start" type="datetime-local" required min={min + 'T00:00'} max={s.semester.end + 'T23:59'} value={from} onChange={event => {
           const value = event.target.value;
           setFrom(value);
           if (value && value >= until) {
@@ -124,27 +121,34 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
             setUntil(localInput(value.slice(0, 10), (hour + 1) * 60 + minute));
           }
         }}/></label>
-        <label>Ends<input name="end" type="datetime-local" required max={calendarDay(s.semester.end, 1) + 'T00:00'} value={until}
+        <label>Ends<WorkspaceDateField name="end" type="datetime-local" required max={calendarDay(s.semester.end, 1) + 'T00:00'} value={until}
           onChange={event => setUntil(event.target.value)}/></label>
       </>}
     </div>
-    {!timeOff && !selected && <><label><input type="checkbox" checked={recurring} onChange={event => setRecurring(event.target.checked)}/> Repeat weekly</label>
+    <details className="event-options" open={recurring || undefined}>
+      <summary>Event options</summary>
+      {!timeOff && <label>Type<select value={category} onChange={event => setCategory(event.target.value as EventCategory)}>
+        <option value="personal">Personal event</option><option value="work">Work shift</option><option value="appointment">Appointment</option>
+      </select></label>}
+      <label><input type="checkbox" checked={wholeDays} onChange={event => setWholeDays(event.target.checked)}/> All day</label>
+      {!timeOff && !selected && <><label><input type="checkbox" checked={recurring} onChange={event => setRecurring(event.target.checked)}/> Repeat weekly</label>
       {recurring && <div className="form-grid"><label>Weeks between events<input name="interval" type="number" min={1} max={16} defaultValue={1} required/></label>
-        <label>Repeat through<input name="until" type="date" min={(wholeDays ? firstDay : from.slice(0, 10)) || min} max={s.semester.end} defaultValue={s.semester.end} required/></label></div>}
-    </>}
+        <label>Repeat through<WorkspaceDateField name="until" type="date" min={(wholeDays ? firstDay : from.slice(0, 10)) || min} max={s.semester.end} defaultValue={s.semester.end} required/></label></div>}
+      </>}
+    </details>
     {timeOff && !selected && movable.length > 0 && <details><summary>Work ahead before time off</summary>
       <label><input type="checkbox" checked={workAhead} onChange={event => setWorkAhead(event.target.checked)}/> Move one affected session earlier</label>
       {workAhead && <div className="form-grid">
         <label>Affected session<select name="ahead-session" required defaultValue=""><option value="">Choose a session</option>
           {movable.map(item => <option key={item.id} value={item.id}>{monthDay(item.date)} · {s.courses.find(c => c.id === item.courseId)?.code} {item.title}</option>)}
         </select></label>
-        <label>Earlier start<input name="ahead-start" type="datetime-local" required min={min + 'T00:00'}/></label>
+        <label>Earlier start<WorkspaceDateField name="ahead-start" type="datetime-local" required min={min + 'T00:00'}/></label>
       </div>}
     </details>}
     <div className="form-actions"><button disabled={busy}>{busy ? 'Checking calendar…' : timeOff?'Review time off':category==='work'?'Save shift':'Save event'}</button>
       {category==='work'&&!timeOff&&!selected&&!recurring&&!wholeDays&&from.slice(0,10)<s.semester.end&&
         <button className="secondary" value="another" disabled={busy}>Save and add another shift</button>}
-      {!wholeDays && <small>{zone}</small>}</div>
+    </div>
   </form>;
 }
 
@@ -193,7 +197,7 @@ export function MoveStudyForm({ s, save, busy, review, close, id, destination }:
     <div className="form-context"><strong>{[s.courses.find(course => course.id === session.courseId)?.code, session.title].filter(Boolean).join(' · ')}</strong>
       <p>{session.mode === 'timed' ? localTime(session.start, s.profile.timezone) : monthDay(session.date) + ' · Flexible'} · {session.durationMinutes} min</p></div>
     <div className="form-grid">
-      <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
+      <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<WorkspaceDateField name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
         defaultValue={destination || start}/></label>
       {session.mode === 'timed' && (
         <label>Duration (minutes)<input name="duration" type="number" min={15} max={360} step={5} defaultValue={session.durationMinutes} required/></label>
@@ -297,15 +301,15 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
       <div className="form-grid">
         <label>
           Date
-          <input type="date" required min={min} max={s.semester.end} value={date} onChange={e => setDate(e.target.value)} />
+          <WorkspaceDateField type="date" required min={min} max={s.semester.end} value={date} onChange={e => setDate(e.target.value)} />
         </label>
         <label>
           Starts
-          <input type="time" required value={fromTime} onChange={e => setFromTime(e.target.value)} />
+          <WorkspaceDateField type="time" required value={fromTime} onChange={e => setFromTime(e.target.value)} />
         </label>
         <label>
           Ends
-          <input type="time" required value={toTime} onChange={e => setToTime(e.target.value)} />
+          <WorkspaceDateField type="time" required value={toTime} onChange={e => setToTime(e.target.value)} />
         </label>
       </div>
 
@@ -325,7 +329,7 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
           </label>
           <label>
             Repeat through
-            <input type="date" min={date} max={s.semester.end} value={until} onChange={e => setUntil(e.target.value)} required />
+            <WorkspaceDateField type="date" min={date} max={s.semester.end} value={until} onChange={e => setUntil(e.target.value)} required />
           </label>
         </div>
       )}
@@ -483,7 +487,7 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
           <label>Session<select name="session" required defaultValue=""><option value="">Choose a session</option>
             {sessions.map(item => <option key={item.id} value={item.id}>{monthDay(item.date)} · {s.courses.find(c => c.id === item.courseId)?.code} {item.title} · {item.durationMinutes} min</option>)}
           </select></label>
-          <label>New start<input name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}/></label>
+          <label>New start<WorkspaceDateField name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}/></label>
         </div>
         <div className="form-actions">
           <button disabled={occupied || !sessions.length}>Review move</button>
@@ -512,7 +516,7 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
           <label>Course<select name="course"><option value="">All courses</option>
             {s.courses.map(course => <option key={course.id} value={course.id}>{course.code}</option>)}
           </select></label>
-          <label>Resume on<input name="resume" type="date" required min={calendarDay(s.today, 1)} max={s.semester.end}/></label>
+          <label>Resume on<WorkspaceDateField name="resume" type="date" required min={calendarDay(s.today, 1)} max={s.semester.end}/></label>
         </div>
         <div className="form-actions">
           <button disabled={occupied || !s.courses.length || s.today >= s.semester.end}>Review postponement</button>

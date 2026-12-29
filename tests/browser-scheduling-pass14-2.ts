@@ -126,9 +126,10 @@ async function run() {
     await page.locator('.planning-toggles').waitFor({ state: 'visible' });
     const legacyModeRadios = await page.locator('input[name="planning-mode"]').count();
     assert.equal(legacyModeRadios, 0, 'Legacy 3-way planning-mode radios must be removed from Settings');
-    const autoCheckbox = page.getByLabel(/Automatically suggest study times on my calendar/i);
+    const autoCheckbox = page.getByLabel('Suggest study blocks on my calendar');
     const todayCheckbox = page.getByLabel(/Show unscheduled recommendations in Today/i);
     assert.equal(await autoCheckbox.isChecked(), true, 'Auto-scheduling must be ON by default');
+    await page.locator('summary', { hasText: 'Study pace and Today suggestions' }).click();
     assert.equal(await todayCheckbox.isChecked(), false, 'Unscheduled Today recommendations start optional/off');
 
     // Enable optional Today recommendations, save, and verify Today renders them cleanly

@@ -4,7 +4,7 @@ import { academicDeadlines, academicOccurrences, activityLabels, calendarDay, ca
 import { defaultCourseStudyMinutes, nextCourseColor } from '../../../shared/studyWorkload';
 import type { ApplicationServices } from '../../../shared/services';
 import { timetableCodeKey, timetableMeetingKey, type TimetableMeeting, type TimetablePlan, type TimetableSelection } from '../../../shared/timetable';
-import { resolveCourseIdentity } from '../../../shared/courseIdentity';
+import { courseIdentityMatches } from '../../../shared/courseIdentity';
 import type { AcademicActivity, ActivitySchedule, Course, StudentContext } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { ServiceError } from '../../core/errors';
@@ -60,7 +60,8 @@ export function planImport(s:StudentContext,input:TimetableSelection) {
     if (row.issues.length && !row.reviewed) { action('review','Review the source details first.'); continue; }
     const code=timetableCodeKey(row.code);
     if (!code && !row.courseId) { action('review','Choose or enter a course.'); continue; }
-    const matching=row.courseId?s.courses.filter(c=>c.id===row.courseId):s.courses.filter(c=>resolveCourseIdentity({code:c.code,name:c.name,crossListedCodes:c.details?.crossListedCodes},{code:row.code,name:row.name}).matched);
+    const matching=row.courseId?s.courses.filter(c=>c.id===row.courseId):courseIdentityMatches({code:row.code,name:row.name},
+      s.courses.map(c=>({id:c.id,code:c.code,name:c.name,crossListedCodes:c.details?.crossListedCodes}))).flatMap(match => s.courses.filter(c=>c.id===match.id));
     if (matching.length>1 || row.courseId && !matching.length) { action('review','Choose which saved course this belongs to.'); continue; }
     let course=matching[0] as Course|undefined;
     const asynchronous=/\basynchronous\b/i.test(row.delivery||'') && !row.start && !row.end;
@@ -79,7 +80,15 @@ export function planImport(s:StudentContext,input:TimetableSelection) {
       action('keep','Already imported. Saved corrections are kept.'); continue;
     }
     if (course) represented.add(course.id);
-    if (asynchronous && course) { action('keep','Course is already saved. No calendar block is needed.'); continue; }
+    if (asynchronous && course) {
+      if (!course.details?.delivery) {
+        course.details = { ...course.details, delivery: row.delivery };
+        action('update','Add the reviewed online delivery mode.');
+      } else {
+        action('keep','Course is already saved. No calendar block is needed.');
+      }
+      continue;
+    }
     const key=timetableMeetingKey({...row,courseId:course?.id,code:course?.code||row.code});
     const earlier=batches.get(key);
     if (earlier!==undefined) {

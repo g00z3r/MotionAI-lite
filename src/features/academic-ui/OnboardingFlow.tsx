@@ -1,7 +1,8 @@
+import { dateRange, longDate, timeRange } from './workspaceDates';
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { activityLabels, classKinds, isClassKind } from '../../../shared/academicCalendar';
 import { resolveCourseIdentity } from '../../../shared/courseIdentity';
-import { importerVersion } from '../../../shared/runtime';
 import {
   findDuplicateSyllabus,
   hasDraftClassTimes,
@@ -13,16 +14,20 @@ import {
   type UnifiedDraftSnapshot,
   type UnifiedOnboardingPreferences
 } from '../../../shared/semesterDraft';
-import { defaultStudyWorkload } from '../../../shared/studyWorkload';
+import { defaultStudyPlanning, defaultStudyWorkload } from '../../../shared/studyWorkload';
+import { StudyHoursFields } from './StudyHours';
 import { resolutionTasks } from '../../../shared/syllabusResolution';
 import { reviewIssues, reviewedSemesterBounds } from '../../../shared/syllabusReview';
-import { timetableCodeKey, type TimetableMeeting } from '../../../shared/timetable';
+import { timetableCodeKey, type TimetableExtraction, type TimetableMeeting } from '../../../shared/timetable';
 import type { Availability, DraftActivity, StudentContext, SyllabusDraft, SyllabusResult } from '../../../shared/types';
-import { callService, services } from '../../api';
+import { callService, currentImporterVersion, services } from '../../api';
 import type { EditorProps } from './Editors';
 import { classWeekdays } from './RecurrenceFields';
 import { SyllabusReview } from './SyllabusReview';
+import { RegistrarDatePicker } from './SemesterSetupFields';
 import { TimetableImage } from './TimetableImport';
+import { TimetableFeed } from './CalendarIntegration';
+import { LmsIntegration } from './LmsIntegration';
 import { UnifiedAcademicReview } from './UnifiedAcademicReview';
 import {
   discardCourseSetup,
@@ -87,18 +92,18 @@ const pacePresets = [
   { label: 'Intensive · 20 hours / week', minutes: 1200 }
 ];
 
-const UNIFIED_STEPS: readonly { id: OnboardingStage | 'finish'; label: string }[] = [
-  { id: 'semester', label: 'Semester setup' },
+const UNIFIED_STEPS: readonly { id: OnboardingStage; label: string }[] = [
+  { id: 'semester', label: 'Dates' },
   { id: 'timetable', label: 'Timetable' },
   { id: 'syllabi', label: 'Syllabi' },
-  { id: 'review', label: 'Academic review' },
-  { id: 'preferences', label: 'Preferences' },
-  { id: 'finish', label: 'Finish' }
+  { id: 'review', label: 'Review' },
+  { id: 'preferences', label: 'Finish' }
 ];
 
 export function OnboardingFlow(props: {
   editor: EditorProps;
   mode: 'onboarding' | 'import';
+  datesAlreadySet?: boolean;
   onComplete: (savedCourseIds: string[]) => void;
   onAddManual: () => void;
   onSkip: () => void;
@@ -112,9 +117,11 @@ export function OnboardingFlow(props: {
 function UnifiedSemesterOnboarding({
   editor,
   onComplete,
-  onSkip
+  onSkip,
+  datesAlreadySet = false
 }: {
   editor: EditorProps;
+  datesAlreadySet?: boolean;
   onComplete: (savedCourseIds: string[]) => void;
   onAddManual: () => void;
   onSkip: () => void;
@@ -123,9 +130,10 @@ function UnifiedSemesterOnboarding({
   const semesterId = s.semester.id;
 
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const [showConnections, setShowConnections] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
-  const [stage, setStage] = useState<OnboardingStage>('semester');
-  const [semesterConfirmed, setSemesterConfirmed] = useState(false);
+  const [stage, setStage] = useState<OnboardingStage>(datesAlreadySet ? 'syllabi' : 'semester');
+  const [semesterConfirmed, setSemesterConfirmed] = useState(datesAlreadySet);
   const [termLabel, setTermLabel] = useState(s.semester.label);
   const [termStart, setTermStart] = useState(s.semester.start);
   const [termEnd, setTermEnd] = useState(s.semester.end);
@@ -215,7 +223,11 @@ function UnifiedSemesterOnboarding({
           );
           setSyllabusFiles(restoredSyllabi);
           setConflictResolutions(saved.conflictResolutions || {});
-          if (saved.preferences) setPrefs(saved.preferences);
+          if (saved.preferences) {
+            const previous = saved.preferences;
+            const preset = quickHoursPresets.find(item => item.id === previous.hoursPreset && item.id !== 'later');
+            setPrefs({ ...previous, studyHours: previous.studyHours ?? preset?.windows() });
+          }
 
           // Automatically refresh untouched syllabus drafts created by an older importer version
           // so resuming an existing draft uses the newly built interpretation logic without
@@ -225,7 +237,7 @@ function UnifiedSemesterOnboarding({
               f.status === 'ready' &&
               !f.userEdited &&
               !f.progress &&
-              (f.importerVersion ?? f.preview?.importerVersion) !== importerVersion
+              (f.importerVersion ?? f.preview?.importerVersion) !== currentImporterVersion()
           );
           if (staleUntouched.length > 0) {
             setSyllabusNotice(
@@ -508,6 +520,21 @@ function UnifiedSemesterOnboarding({
     }
   }
 
+  function addTimetableFeed(extraction: TimetableExtraction) {
+    if (!draftLoaded || timetableFiles.length >= 12) return;
+    const id = crypto.randomUUID();
+    const file = new File([], 'Class schedule link.ics', { type: 'text/calendar' });
+    const known = new Set(timetableMeetings.map(row => row.id));
+    const merged = mergeTimetableMeetings(timetableMeetings, extraction.meetings);
+    const added = merged.meetings.filter(row => !known.has(row.id));
+    setTimetableFiles(previous => [...previous, { id, file, status: 'ready', extraction }]);
+    setTimetableMeetings(merged.meetings);
+    setTimetableSourceByMeetingId(previous => ({
+      ...previous, ...Object.fromEntries(added.map(row => [row.id, id]))
+    }));
+    setTimetableNotice(extraction.warnings.join(' '));
+  }
+
   function replaceTimetableFile(fileId: string, newFile: File) {
     setTimetableNotice('');
     const normalized = /\.(png|jpe?g|webp|pdf|ics)$/i.test(newFile.name)
@@ -570,7 +597,7 @@ function UnifiedSemesterOnboarding({
       issues: []
     };
     setTimetableMeetings(prev => [...prev, meeting]);
-    setTimetableNotice(`Added ${meeting.code} (${days[manualDraft.day - 1].slice(0, 3)} ${manualDraft.start}–${manualDraft.end}).`);
+    setTimetableNotice(`Added ${meeting.code} (${days[manualDraft.day - 1].slice(0, 3)} ${timeRange(manualDraft.start, manualDraft.end)}).`);
     setManualDraft(prev => ({ ...prev, section: '', location: '' }));
   }
 
@@ -614,7 +641,7 @@ function UnifiedSemesterOnboarding({
                 draft,
                 progress: undefined,
                 userEdited: false,
-                importerVersion: preview.importerVersion ?? importerVersion,
+            importerVersion: preview.importerVersion ?? currentImporterVersion(),
                 error: undefined
               }
             : item
@@ -749,7 +776,7 @@ function UnifiedSemesterOnboarding({
 
       if (!skipPreferences) {
         const preset = quickHoursPresets.find(p => p.id === prefs.hoursPreset);
-        const nextAvailability = preset && preset.id !== 'later' ? preset.windows() : s.availability;
+        const nextAvailability = prefs.studyHours ?? (preset && preset.id !== 'later' ? preset.windows() : s.availability);
         const baseWorkload = s.profile.studyWorkload ?? defaultStudyWorkload;
         preferencesPayload = {
           profile: {
@@ -758,7 +785,9 @@ function UnifiedSemesterOnboarding({
             studyPreference: prefs.studyPreference,
             classGapStudy: s.profile.classGapStudy,
             studyWorkload: { ...baseWorkload, weeklyMinutes: prefs.weeklyMinutes },
-            studyPlanning: s.profile.studyPlanning,
+            studyPlanning: nextAvailability.length ? {
+              ...defaultStudyPlanning, ...s.profile.studyPlanning, availabilityConfirmed: true
+            } : s.profile.studyPlanning,
             workSchedule: s.profile.workSchedule
           },
           availability: nextAvailability
@@ -917,8 +946,7 @@ function UnifiedSemesterOnboarding({
           </button>
         </div>
         <p>
-          Add your semester dates, timetable, and course syllabi in one place. Motion combines both
-          sources into a single calendar — without booking study sessions automatically.
+          Add syllabi and class times, then review your semester calendar.
         </p>
       </div>
 
@@ -926,11 +954,14 @@ function UnifiedSemesterOnboarding({
         <ol className="onboarding-steps">
           {UNIFIED_STEPS.map((item, idx) => {
             const isCurrent = item.id === stage;
-            const isDone = idx < currentStepIndex;
+            const isDone = idx < currentStepIndex && (
+              item.id === 'semester' ? semesterConfirmed :
+                item.id === 'timetable' ? activeTimetableCount > 0 :
+                  item.id === 'syllabi' ? syllabusFiles.some(file => file.status === 'ready') : reconciled.canCommit
+            );
             const canJump =
-              item.id !== 'finish' &&
-              (idx <= currentStepIndex ||
-                (item.id === 'preferences' ? reconciled.canCommit : true));
+              idx <= currentStepIndex ||
+              (item.id === 'preferences' ? reconciled.canCommit : true);
             return (
               <li
                 key={item.id}
@@ -995,6 +1026,11 @@ function UnifiedSemesterOnboarding({
             Motion uses these dates to place weekly classes and check assessment deadlines.
           </p>
           <form className="edit-form" onSubmit={e => void handleSemesterContinue(e)}>
+            <RegistrarDatePicker apply={term => {
+              setTermLabel(term.label);
+              setTermStart(term.start);
+              setTermEnd(term.end);
+            }}/>
             <label>
               Semester name
               <input
@@ -1008,7 +1044,7 @@ function UnifiedSemesterOnboarding({
             <div className="form-grid">
               <label>
                 First day of classes
-                <input
+                <WorkspaceDateField
                   name="start"
                   type="date"
                   required
@@ -1018,7 +1054,7 @@ function UnifiedSemesterOnboarding({
               </label>
               <label>
                 Last day of semester
-                <input
+                <WorkspaceDateField
                   name="end"
                   type="date"
                   required
@@ -1046,8 +1082,7 @@ function UnifiedSemesterOnboarding({
           <div className="workspace-section">
             <h2>Add your weekly timetable</h2>
             <p className="settings-lead">
-              Paste a screenshot of your university schedule (<kbd>Ctrl+V</kbd> or <kbd>⌘V</kbd>),
-              upload an image, PDF, or calendar file, or enter classes manually.
+              Paste a screenshot (<kbd>Ctrl+V</kbd> or <kbd>⌘V</kbd>) or drop a file — works with Mosaic, ACORN, Quest, SOLUS, PDF, or .ics.
             </p>
 
             <div
@@ -1115,6 +1150,15 @@ function UnifiedSemesterOnboarding({
                 (up to 8 MB each).
               </small>
             </div>
+
+            <TimetableFeed disabled={!draftLoaded || timetableFiles.length >= 12 || readingTimetableCount > 0} onRead={addTimetableFeed}/>
+
+            <details className="workspace-disclosure" onToggle={event => setShowConnections(event.currentTarget.open)}>
+              <summary>Connect a learning platform</summary>
+              {showConnections && <div className="disclosure-body">
+                <LmsIntegration editor={editor} busy={!draftLoaded || readingTimetableCount > 0}/>
+              </div>}
+            </details>
 
             {timetableNotice && (
               <p className="quiet" role="status">
@@ -1249,7 +1293,7 @@ function UnifiedSemesterOnboarding({
                   </label>
                   <label>
                     Start time
-                    <input
+                    <WorkspaceDateField
                       type="time"
                       required
                       value={manualDraft.start}
@@ -1258,7 +1302,7 @@ function UnifiedSemesterOnboarding({
                   </label>
                   <label>
                     End time
-                    <input
+                    <WorkspaceDateField
                       type="time"
                       required
                       value={manualDraft.end}
@@ -1392,7 +1436,7 @@ function UnifiedSemesterOnboarding({
                     );
                   const isStaleEdited =
                     item.status === 'ready' &&
-                    (item.importerVersion ?? item.preview?.importerVersion) !== importerVersion;
+                        (item.importerVersion ?? item.preview?.importerVersion) !== currentImporterVersion();
                   return (
                     <article
                       key={item.id}
@@ -1512,7 +1556,7 @@ function UnifiedSemesterOnboarding({
           <div className="onboarding-footer">
             <div className="form-actions">
               <button type="button" className="secondary" onClick={() => setStage('timetable')}>
-                ← Back to timetable
+                {activeTimetableCount ? 'Review timetable' : 'Add timetable'}
               </button>
               <button
                 type="button"
@@ -1616,10 +1660,9 @@ function UnifiedSemesterOnboarding({
       {stage === 'preferences' && (
         <div className="settings-stack">
           <div className="workspace-section">
-            <h2>Optional study preferences</h2>
+            <h2>Ready to open {s.semester.label}</h2>
             <p className="settings-lead">
-              All settings are optional and can be changed anytime in Settings. Your calendar will
-              open with your classes and deadlines — no automatic study sessions.
+              Your classes and deadlines are ready.
             </p>
 
             <div className="onboarding-summary-strip" role="status">
@@ -1641,64 +1684,70 @@ function UnifiedSemesterOnboarding({
                 void handleFinish(false);
               }}
             >
-              <fieldset>
-                <legend>When do you usually study?</legend>
-                <div className="mode-choices">
-                  {quickHoursPresets.map(option => (
-                    <label key={option.id} className="mode-choice">
-                      <input
-                        type="radio"
-                        name="hours-preset"
-                        value={option.id}
-                        checked={prefs.hoursPreset === option.id}
-                        onChange={() => setPrefs(prev => ({ ...prev, hoursPreset: option.id }))}
-                      />
-                      <strong>{option.label}</strong>
-                      <small>{option.description}</small>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
-              <div className="form-grid">
-                <label>
-                  Weekly study pace
-                  <select
-                    value={prefs.weeklyMinutes}
-                    onChange={e =>
-                      setPrefs(prev => ({ ...prev, weeklyMinutes: Number(e.target.value) }))
-                    }
-                  >
-                    {pacePresets.map(p => (
-                      <option key={p.minutes} value={p.minutes}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Best time of day for focus
-                  <select
-                    value={prefs.studyPreference}
-                    onChange={e =>
-                      setPrefs(prev => ({
-                        ...prev,
-                        studyPreference: e.target.value as UnifiedOnboardingPreferences['studyPreference']
-                      }))
-                    }
-                  >
-                    <option value="morning">Morning</option>
-                    <option value="afternoon">Afternoon</option>
-                    <option value="evening">Evening</option>
-                  </select>
-                </label>
-              </div>
-
               {commitError && (
                 <p className="syllabus-issue" role="alert">
                   {commitError}
                 </p>
               )}
+
+              <section className="setup-study-hours">
+                <h3>When does studying fit your week?</h3>
+                <p className="settings-lead">Set hours now so Motion can suggest study time around your classes. You can move or ignore any suggestion.</p>
+                <StudyHoursFields windows={prefs.studyHours ?? s.availability}
+                  onChange={studyHours => setPrefs(prev => ({ ...prev, hoursPreset: 'later', studyHours }))}/>
+              </section>
+              <div className="form-actions">
+                <button type="submit" disabled={committing}>
+                  {committing ? 'Setting up semester…' : 'Finish & open calendar'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={committing}
+                  onClick={() => void handleFinish(true)}
+                >
+                  Skip for now
+                </button>
+              </div>
+
+              <details className="workspace-disclosure">
+                <summary>More study preferences</summary>
+                <div className="disclosure-body settings-stack">
+                  <div className="form-grid">
+                    <label>
+                      Weekly study pace
+                      <select
+                        value={prefs.weeklyMinutes}
+                        onChange={e =>
+                          setPrefs(prev => ({ ...prev, weeklyMinutes: Number(e.target.value) }))
+                        }
+                      >
+                        {pacePresets.map(p => (
+                          <option key={p.minutes} value={p.minutes}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Best time of day for focus
+                      <select
+                        value={prefs.studyPreference}
+                        onChange={e =>
+                          setPrefs(prev => ({
+                            ...prev,
+                            studyPreference: e.target.value as UnifiedOnboardingPreferences['studyPreference']
+                          }))
+                        }
+                      >
+                        <option value="morning">Morning</option>
+                        <option value="afternoon">Afternoon</option>
+                        <option value="evening">Evening</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </details>
 
               <div className="onboarding-footer">
                 <div className="form-actions">
@@ -1709,17 +1758,6 @@ function UnifiedSemesterOnboarding({
                     onClick={() => setStage('review')}
                   >
                     ← Back to review
-                  </button>
-                  <button type="submit" disabled={committing}>
-                    {committing ? 'Setting up semester…' : 'Finish & open calendar'}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={committing}
-                    onClick={() => void handleFinish(true)}
-                  >
-                    Skip preferences &amp; finish
                   </button>
                 </div>
                 <small>
@@ -1754,7 +1792,7 @@ interface QueueItem {
 
 const formatClassSummary = (row: DraftActivity) =>
   hasDraftClassTimes(row) && row.schedule
-    ? `${row.title}: ${row.schedule.weekdays.map(d => classWeekdays[d - 1]).join('/')} ${row.schedule.startTime}–${row.schedule.endTime}`
+    ? `${row.title}: ${row.schedule.weekdays.map(d => classWeekdays[d - 1]).join('/')} ${timeRange(row.schedule.startTime, row.schedule.endTime)}`
     : `${row.title}: times not listed`;
 
 function sanitizeDraftActivities(draft: SyllabusDraft): SyllabusDraft {
@@ -1816,6 +1854,7 @@ function StandaloneSyllabusImport({
 }: {
   editor: EditorProps;
   mode: 'onboarding' | 'import';
+  datesAlreadySet?: boolean;
   onComplete: (savedCourseIds: string[]) => void;
   onAddManual: () => void;
   onSkip: () => void;

@@ -1,3 +1,5 @@
+import { dateRange, longDate, timeRange } from './workspaceDates';
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useState } from 'react';
 import { GradeButton } from './CommandCentre';
 import type { AcademicActivity, Assessment, FlexibleAssessment } from '../../../shared/types';
@@ -13,6 +15,7 @@ type ComponentEdit = {id?:string;groupId:string;title:string;dueDate:string|null
 export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,openWorkload}:{courseId:string;editAssessment:(row:Assessment)=>void;grade:(id:string)=>void;openWorkload?:(id:string)=>void}&EditorProps) {
   const [editing,setEditing]=useState<GroupEdit>();
   const [component,setComponent]=useState<ComponentEdit>();
+  const [expanded,setExpanded]=useState<string>();
   const groups=assessmentGroups(s,courseId);
   const policy=s.courses.find(course=>course.id===courseId)?.details?.gradingPolicy;
   const leaves=[...s.assessments,...(s.academicActivities||[]).filter(row=>row.kind==='assessment'&&!row.aggregate)].filter(row=>row.courseId===courseId);
@@ -51,16 +54,27 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
       <h3>{component.id?'Edit component':'New component'} · {groups.find(group=>group.id===component.groupId)?.title}</h3>
       <div className="form-grid">
         <label>Title<input required maxLength={150} value={component.title} onChange={e=>updateComponent({...component,title:e.target.value})}/></label>
-        <label>Deadline<input type="date" value={component.dueDate||''} onChange={e=>updateComponent({...component,dueDate:e.target.value||null})}/></label>
+        <label>Deadline<WorkspaceDateField type="date" value={component.dueDate||''} onChange={e=>updateComponent({...component,dueDate:e.target.value||null})}/></label>
         <label>Weight (%)<input type="number" min={0} max={100} step="any" value={component.weightPercent??''} onChange={e=>updateComponent({...component,weightPercent:e.target.value?Number(e.target.value):null})}/></label>
       </div>
       <button>Save component</button> <button type="button" className="secondary" onClick={closeComponent}>Cancel</button>
     </form>}
-    {groups.map(group=><article className="card" key={group.id}>
-      <div className="section-heading"><div><h3>{group.title}</h3><p>{group.weightPercent==null?'Group weight unknown':group.weightPercent+'% total'}{group.optionalAssessment?' · Optional':''}</p></div>
-        <button type="button" className="secondary" disabled={!!editing||!!component} onClick={()=>open(group)}>Edit group</button>{leaves.some(row=>owner(row)===group.id)&&<button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>open()}>Split into a new group</button>}</div>
-      {leaves.filter(row=>owner(row)===group.id).map(row=><div className="session assessment-component" key={row.id}>
-        <div><strong>{row.title}</strong><p>{row.dueDate||'Deadline unknown'} · {describeAssessmentContribution(row.title,row.weightPercent,policy,group.title)}</p></div>
+    {groups.map(group=>{
+      const items = leaves.filter(row=>owner(row)===group.id);
+      const showing = expanded === group.id;
+      return <article className="card" key={group.id}>
+      <div className="section-heading"><div><h3>{group.title}</h3><p>{[
+        group.weightPercent == null ? undefined : group.weightPercent + '% of course grade',
+        group.flexible ? (group.completions?.length ?? 0) + (group.flexible.count ? ' of ' + group.flexible.count : '') + ' completed' : `${items.length} items`,
+        group.optionalAssessment ? 'Optional' : undefined
+      ].filter(Boolean).join(' · ')}</p></div>
+        <button type="button" className="secondary" aria-expanded={showing} onClick={() => setExpanded(showing ? undefined : group.id)}>
+          {showing ? 'Close' : group.flexible ? 'View requirement' : 'View items'}
+        </button>
+      </div>
+      {showing && <div>
+      {items.map(row=><div className="session assessment-component" key={row.id}>
+        <div><strong>{row.title}</strong><p>{row.dueDate ? longDate(row.dueDate) : 'Deadline unknown'} · {describeAssessmentContribution(row.title,row.weightPercent,policy,group.title,'optionalAssessment' in row ? row.optionalAssessment : undefined)}</p></div>
         {'gradePercent' in row&&<GradeButton assessment={row} open={grade}/>}
         {openWorkload && (!('gradePercent' in row) ? !row.optionalAssessment : row.gradePercent===null) && <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>openWorkload(row.id)}>Workload</button>}
         <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>{
@@ -68,9 +82,13 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
           else setComponent({id:row.id,groupId:group.id,title:row.title,dueDate:row.dueDate??null,weightPercent:row.weightPercent??null});
         }}>Edit component</button>
       </div>)}
-      <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>setComponent({groupId:group.id,title:'',dueDate:null,weightPercent:null})}>Add component</button>
       {group.flexible&&<CompletionList group={group} save={save} today={s.today} earliest={s.semester.start}/>}
-    </article>)}
+      <div className="form-actions">
+        <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>setComponent({groupId:group.id,title:'',dueDate:null,weightPercent:null})}>Add component</button>
+        <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>open(group)}>Edit group</button>
+      </div>
+      </div>}
+    </article>;})}
   </section>;
 }
 
@@ -80,13 +98,13 @@ function CompletionList({group,save,today,earliest}:{group:AcademicActivity;save
   const done=group.completions||[];
   return <div>
     <p>{done.length}{rule.count?' of '+rule.count:''} completed{rule.itemWeight!==undefined?' · '+rule.itemWeight+'% each':''}{rule.cadence?' · Weekly opportunities':''}</p>
-    {(rule.opens||rule.closes)&&<p>Completion window {rule.opens||'open start'} to {rule.closes||'open end'}</p>}
-    {rule.milestone&&<p>{done.filter(date=>date<rule.milestone!.before).length} of {rule.milestone.count} completed before {rule.milestone.before}</p>}
+    {(rule.opens||rule.closes)&&<p>Completion window {rule.opens ? longDate(rule.opens) : 'open start'} to {rule.closes ? longDate(rule.closes) : 'open end'}</p>}
+    {rule.milestone&&<p>{done.filter(date=>date<rule.milestone!.before).length} of {rule.milestone.count} completed before {longDate(rule.milestone.before)}</p>}
     {rule.notes&&<p>{rule.notes}</p>}
     <form onSubmit={e=>{e.preventDefault();void save(()=>services.reportFlexibleAssessment({id:group.id,date,completed:true})).catch(()=>{});}}>
-      <label>Completion date<input type="date" required min={rule.opens||earliest} max={rule.closes&&rule.closes<today?rule.closes:today} value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <label>Completion date<WorkspaceDateField type="date" required min={rule.opens||earliest} max={rule.closes&&rule.closes<today?rule.closes:today} value={date} onChange={e=>setDate(e.target.value)}/></label>
       <button disabled={done.includes(date)}>Log completion</button>
     </form>
-    {done.map(value=><div className="session" key={value}><time>{value}</time><button className="text-button" onClick={()=>void save(()=>services.reportFlexibleAssessment({id:group.id,date:value,completed:false})).catch(()=>{})}>Remove completion</button></div>)}
+    {done.map(value=><div className="session" key={value}><time dateTime={value}>{longDate(value)}</time><button className="text-button" onClick={()=>void save(()=>services.reportFlexibleAssessment({id:group.id,date:value,completed:false})).catch(()=>{})}>Remove completion</button></div>)}
   </div>;
 }

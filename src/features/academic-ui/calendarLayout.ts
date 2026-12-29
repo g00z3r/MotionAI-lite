@@ -1,8 +1,10 @@
 import { academicDeadlines, academicOccurrences, activityLabels, eventLabels } from '../../../shared/academicCalendar';
 import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
-import type { StudentContext } from '../../../shared/types';
+import type { StudentContext, StudySession } from '../../../shared/types';
 import { assessmentKind, provisionalStudy } from '../../../shared/studyWorkload';
 export interface TimedBlock { id:string;title:string;courseId:string;start:number;end:number;kind:string;event?:boolean;lane:number;lanes:number }
+const calendarDisplays = (s: StudentContext) => (s.calendarImports ?? []).flatMap(receipt =>
+  receipt.mode === 'display' ? [receipt.event] : []);
 export function zonedParts(timestamp:string,timezone:string){
  const {date,minutes}=localParts(Date.parse(timestamp),timezone);
  return {date,minute:minutes};
@@ -10,6 +12,7 @@ export function zonedParts(timestamp:string,timezone:string){
 export function timedBlocks(s:StudentContext,day:string,showOpportunities=false,visible:(block: Pick<TimedBlock, 'kind'|'event'>)=>boolean=()=>true):TimedBlock[]{
  const items=[...s.sessions.filter(x=>x.mode==='timed'&&x.date===day).map(x=>{if(x.mode!=='timed')throw new Error('Invalid mode');return {id:x.id,title:x.title,courseId:x.courseId,start:x.start,end:x.end,kind:'Study'};}),...s.commitments.filter(x=>!x.allDay).map(x=>({...x,courseId:'',kind:eventLabels[x.category||'personal'],event:true})),...academicDeadlines(s).filter(x=>x.dueDate===day&&Boolean(x.start&&x.end)).map(x=>({id:x.id,title:x.title,courseId:x.courseId,start:x.start!,end:x.end!,kind:'Assessment'}))];
  items.push(...academicOccurrences(s,day,day).filter(a=>a.confirmed&&!a.optional||showOpportunities&&a.optional).map(a=>({id:a.id,title:a.title,courseId:a.courseId,start:a.start,end:a.end,kind:a.optional?'Opportunity':activityLabels[a.kind]})));
+ items.push(...calendarDisplays(s).filter(event=>!event.allDay).map(event=>({id:event.id,title:event.title,courseId:'',start:event.start,end:event.end,kind:'Imported calendar',event:true})));
  return positionCalendarBlocks(items.filter(visible).flatMap(x=>{const start=zonedParts(x.start,s.profile.timezone),end=zonedParts(x.end,s.profile.timezone);if(start.date>day||end.date<day)return [];const from=start.date<day?0:start.minute,to=end.date>day?1440:end.minute;if(to<=from)return [];return [{...x,start:from,end:to}];}));
 }
 export function positionCalendarBlocks<T extends {start:number;end:number}>(items:T[]) {
@@ -37,11 +40,14 @@ export interface CalendarEntry {
   result?: 'completed' | 'missed';
   studyKind?: 'general' | 'assignment' | 'preparation' | 'review';
   provisional?: boolean;
+  preview?: boolean;
   confirmed?: boolean;
   courseColor?: string;
 }
 
-export function calendarEntries(s: StudentContext, date: string, types: ReadonlySet<CalendarType>): CalendarEntry[] {
+export function calendarEntries(s: StudentContext, date: string, types: ReadonlySet<CalendarType>, previews: StudySession[] = []): CalendarEntry[] {
+  const previewIds = new Set(previews.filter(item => item.date === date).map(item => item.id));
+  if (previewIds.size) s = { ...s, sessions: [...s.sessions, ...previews.filter(item => previewIds.has(item.id))] };
   const sessions = new Map(s.sessions.filter(item => item.date === date).map(item => [item.id, item]));
   const deadlines = academicDeadlines(s);
   const byId = new Map(deadlines.map(deadline => [deadline.id, deadline]));
@@ -74,6 +80,11 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
         label: eventLabels[item.category || 'personal'], allDay: true });
     }
   }
+  for (const event of calendarDisplays(s)) {
+    if (event.allDay && overlapsLocalDates(event.start, event.end, date, date, s.profile.timezone)) {
+      untimed.push({ id:event.id, date, title:event.title, type:'personal', label:'Imported calendar', allDay:true });
+    }
+  }
   for (const item of sessions.values()) {
     if (item.mode === 'flexible') untimed.push({ id: item.id, date, title: item.title, type: 'study',
       label: studyLabel(item), studyKind: studyKind(item), courseColor: colors.get(item.courseId), courseId: item.courseId,
@@ -87,9 +98,10 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
     const session = sessions.get(block.id);
     return { id: block.id, date, title: block.title, courseId: block.courseId,
       assessmentId: session?.assessmentId, block, type: blockType(block),
-      label: tentative.has(block.id)?'Tentative assessment':session ? studyLabel(session) : block.kind,
+      label: previewIds.has(block.id) ? 'Suggested study' : tentative.has(block.id)?'Tentative assessment':session ? studyLabel(session) : block.kind,
       studyKind: session && studyKind(session), courseColor: colors.get(block.courseId),
       provisional: session ? session.status === 'planned' && !session.reserved : undefined,
+      preview: previewIds.has(block.id),
       confirmed: session ? session.status === 'planned' && !!session.reserved : undefined,
       result: session?.status === 'planned' ? undefined : session?.status };
   })];

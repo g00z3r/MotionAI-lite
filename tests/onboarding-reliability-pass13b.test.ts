@@ -11,7 +11,7 @@ import {
   parseCourseCode,
   resolveCourseIdentity,
 } from '../shared/courseIdentity';
-import { importerVersion } from '../shared/runtime';
+import { syllabusImporterVersion } from '../server/features/academic/syllabus';
 import {
   prepareUnifiedCommitData,
   reconcileSemesterDraft,
@@ -119,7 +119,7 @@ test('Production onboarding: fresh draft with semantic alias, cross-list, multi-
       pdfBase64: csBase64,
     });
 
-    assert.equal(preview.importerVersion, importerVersion);
+    assert.equal(preview.importerVersion, syllabusImporterVersion());
     assert.equal(reviewIssues(preview.draft!, ctx).filter(i => i.blocking).length, 0);
 
     // Timetable uses abbreviated code "CS 3DB3" while syllabus uses "COMPSCI 3DB3"

@@ -1,3 +1,5 @@
+import { dateRange, longDate, timeRange } from './workspaceDates';
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useEffect, useRef, useState } from 'react';
 import { activityLabels, calendarWeekday, classKinds } from '../../../shared/academicCalendar';
 import { timetableCodeKey, timetableMeetingKey, type TimetableExtraction, type TimetableMeeting, type TimetablePlan, type TimetableSelection } from '../../../shared/timetable';
@@ -6,6 +8,7 @@ import type { EditorProps } from './Editors';
 import { clockLabel, clockMinute } from './workspaceDates';
 import { positionCalendarBlocks } from './calendarLayout';
 import { SyllabusSourcePage } from './SyllabusSourcePage';
+import { TimetableFeed } from './CalendarIntegration';
 
 const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const accept='image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.pdf,.ics';
@@ -47,8 +50,8 @@ function TimetableWeek({meetings,choose}:{meetings:TimetableMeeting[];choose:(id
           .map(({row,start,end,lane,lanes})=><button key={row.id} type="button" className="timetable-block"
           data-included={row.include} data-review={row.issues.length>0 && !row.reviewed} onClick={()=>choose(row.id)}
           style={{top:top(start),height:Math.max(11,top(end)-top(start)-2),left:`calc(${100*lane/lanes}% + .12rem)`,right:`calc(${100*(lanes-lane-1)/lanes}% + .12rem)`}}
-          aria-label={`${row.code||'Unknown course'}, ${day}, ${row.start} to ${row.end}, ${activityLabels[row.kind]}`}>
-          <strong>{row.code||'Unknown course'}</strong><small>{activityLabels[row.kind]} · {row.start}–{row.end}</small>
+          aria-label={`${row.code||'Unknown course'}, ${day}, ${timeRange(row.start!, row.end!)}, ${activityLabels[row.kind]}`}>
+          <strong>{row.code||'Unknown course'}</strong><small>{activityLabels[row.kind]} · {timeRange(row.start!, row.end!)}</small>
         </button>)}
       </div>)}
     </div>
@@ -183,6 +186,10 @@ export function TimetableImport({s,save,onDone,onBack}:{s:EditorProps['s'];save:
       </div>
       <small>Paste with Ctrl+V or ⌘V, drop files here, or select photos, PDFs, and calendar files. You can add multiple files.</small>
     </div>
+    <TimetableFeed disabled={reading} onRead={result=>{
+      setError(''); setConfirmedDates(false); setSources({});
+      setMeetings(result.meetings); setExtractions([result]);
+    }}/>
     {files.length>0 && <ul className="timetable-files">{files.map((file,index)=><li key={`${file.name}:${index}:${file.lastModified}`}>
       {imageFile(file) && <TimetableImage file={file}/>}
       <strong>{file.name}</strong>
@@ -220,8 +227,8 @@ export function TimetableImport({s,save,onDone,onBack}:{s:EditorProps['s'];save:
     {warnings.map(warning=><p key={warning} className="syllabus-issue">{warning}</p>)}
     <TimetableWeek meetings={meetings} choose={showRow}/>
     {usesTerm&&<label className="inline-check timetable-confirm"><input type="checkbox" checked={confirmedDates} onChange={event=>setConfirmedDates(event.target.checked)}/>
-      <span>Use the shown meeting pattern within {s.semester.label} ({s.semester.start} to {s.semester.end}). Check for alternating weeks and breaks outside the source.</span></label>}
-    {!!plan?.response.savedBreaks.length&&<p>Saved breaks and cancellations · {plan.response.savedBreaks.map(item=>`${item.title} (${item.startDate} to ${item.endDate})`).join(', ')}</p>}
+      <span>Use the shown meeting pattern within {s.semester.label} ({dateRange(s.semester.start, s.semester.end)}). Check for alternating weeks and breaks outside the source.</span></label>}
+    {!!plan?.response.savedBreaks.length&&<p>Saved breaks and cancellations · {plan.response.savedBreaks.map(item=>`${item.title} (${dateRange(item.startDate, item.endDate)})`).join(', ')}</p>}
     {!!plan?.response.courses.length&&<p>New courses · {plan.response.courses.join(', ')}</p>}
     {!!plan?.response.missing.length&&<p>Saved courses without a match in this import · {plan.response.missing.join(', ')}. Check for missing pages or courses with no meeting time.</p>}
     {plan?.response.conflicts.map(conflict=><p key={conflict} className="syllabus-issue" role="alert">{conflict} Edit or leave out an imported meeting before saving.</p>)}
@@ -231,7 +238,7 @@ export function TimetableImport({s,save,onDone,onBack}:{s:EditorProps['s'];save:
         <label><input type="checkbox" checked={row.include} disabled={saving} aria-label={`Include ${row.code||'unknown course'} ${row.day?days[row.day-1]:''} ${row.start||''}`} onChange={event=>edit(row.id,{include:event.target.checked})}/></label>
         <button className="text-button" type="button" aria-pressed={selected===row.id} onClick={()=>showRow(row.id)}>
           <strong>{row.code||'Unknown course'} · {activityLabels[row.kind]} {row.section}</strong>
-          <small>{[row.day?days[row.day-1]:'Day unknown',row.start&&row.end?`${row.start}–${row.end}`:'',row.location].filter(Boolean).join(' · ')}</small>
+          <small>{[row.day?days[row.day-1]:'Day unknown',row.start&&row.end?`${timeRange(row.start, row.end)}`:'',row.location].filter(Boolean).join(' · ')}</small>
         </button>
         <small>{row.issues.length&&!row.reviewed?'Check source':row.timing==='grid'?'Time from grid':result?.status==='keep'?result.message:result?.status==='review'?'Needs review':''}</small>
       </li>;
@@ -251,16 +258,16 @@ export function TimetableImport({s,save,onDone,onBack}:{s:EditorProps['s'];save:
           <label>Meeting type<select value={current.kind} onChange={event=>edit(current.id,{kind:event.target.value as TimetableMeeting['kind'],replaceId:undefined})}>{classKinds.map(kind=><option key={kind} value={kind}>{activityLabels[kind]}</option>)}</select></label>
           <label>Section<input maxLength={80} value={current.section||''} onChange={event=>edit(current.id,{section:event.target.value,replaceId:undefined})}/></label>
           <label>Day<select value={current.day||''} onChange={event=>edit(current.id,{day:Number(event.target.value)||undefined,replaceId:undefined})}><option value="">Choose a day</option>{days.map((day,i)=><option key={day} value={i+1}>{day}</option>)}</select></label>
-          <label>Start time<input type="time" value={current.start||''} onChange={event=>edit(current.id,{start:event.target.value||undefined})}/></label>
-          <label>End time<input type="time" value={current.end||''} onChange={event=>edit(current.id,{end:event.target.value||undefined})}/></label>
+          <label>Start time<WorkspaceDateField type="time" value={current.start||''} onChange={event=>edit(current.id,{start:event.target.value||undefined})}/></label>
+          <label>End time<WorkspaceDateField type="time" value={current.end||''} onChange={event=>edit(current.id,{end:event.target.value||undefined})}/></label>
           <label>Location<input maxLength={300} value={current.location||''} onChange={event=>edit(current.id,{location:event.target.value})}/></label>
           <label>Delivery<input maxLength={100} value={current.delivery||''} onChange={event=>edit(current.id,{delivery:event.target.value})}/></label>
-          <label>First date<input type="date" min={s.semester.start} max={s.semester.end} value={current.recurrence?.start||s.semester.start} onChange={event=>{
+          <label>First date<WorkspaceDateField type="date" min={s.semester.start} max={s.semester.end} value={current.recurrence?.start||s.semester.start} onChange={event=>{
             const start=event.target.value||s.semester.start;
             const once=!!current.recurrence && current.recurrence.start===current.recurrence.end;
             edit(current.id,{recurrence:{interval:1,...current.recurrence,start,...(once?{end:start}:{})},...(once?{day:calendarWeekday(start)}:{})});
           }}/></label>
-          <label>Last date<input type="date" min={s.semester.start} max={s.semester.end} value={current.recurrence?.end||s.semester.end} onChange={event=>edit(current.id,{recurrence:{start:s.semester.start,interval:1,...current.recurrence,end:event.target.value||undefined}})}/></label>
+          <label>Last date<WorkspaceDateField type="date" min={s.semester.start} max={s.semester.end} value={current.recurrence?.end||s.semester.end} onChange={event=>edit(current.id,{recurrence:{start:s.semester.start,interval:1,...current.recurrence,end:event.target.value||undefined}})}/></label>
           <label>Repeat<select value={current.recurrence && current.recurrence.start===current.recurrence.end ? 0 : current.recurrence?.interval||1} onChange={event=>{
             const interval=Number(event.target.value);
             const start=current.recurrence?.start||s.semester.start;

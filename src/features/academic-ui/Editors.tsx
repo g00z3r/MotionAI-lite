@@ -1,9 +1,11 @@
+import { WorkspaceDateField } from './WorkspaceDateField';
 import { useEffect, useRef, useState } from 'react';
 import type { Availability, StudentContext, StudyPlanning, StudyWorkload } from '../../../shared/types';
 import { assessmentKindLabels, autoSchedulingEnabled, defaultStudyPlanning, defaultStudyWorkload, sameStudyPreferences, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import { AvailabilityEditor } from './AvailabilityEditor';
+import { StudyHoursFields } from './StudyHours';
 import { availabilityClock } from '../../../shared/availabilityTime';
 import { DocumentText } from './DocumentText';
 import { OnboardingFlow } from './OnboardingFlow';
@@ -26,15 +28,6 @@ const workloadProfiles = [
 ];
 const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const shortDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-function formatWindowRange(window: Availability): string {
-  const start = availabilityClock(window.startTime);
-  const end = availabilityClock(window.endTime, true);
-  if (!start || !end) return `${window.startTime}–${window.endTime}`;
-  const from = clockLabel(clockMinute(start));
-  const to = end === '24:00' ? '12:00 AM' : clockLabel(clockMinute(end));
-  return `${from}–${to}`;
-}
 
 function formatClockText(value: string): string {
   if (!value || value === '24:00') return 'midnight';
@@ -68,7 +61,6 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
 
   const selectedPreset = workloadProfiles.find(item => item.minutes === workload.weeklyMinutes);
   const protectedCount = workload.restDays.length + workload.protectedEvenings.length;
-  const configuredDays = new Set(availability.map(w => w.weekday)).size;
 
   return <form
     id="availability-draft"
@@ -88,6 +80,9 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
           if (normalized.some((row, i) => i > 0 && normalized[i - 1].weekday === row.weekday && normalized[i - 1].endTime > row.startTime)) {
             throw new Error('Study availability windows overlap. Adjust them before saving.');
           }
+          const hoursChanged = !sameStudyPreferences(s.profile, normalized, s.profile, s.availability);
+          const automaticChanged = autoSchedulingEnabled(planning) !== autoSchedulingEnabled(s.profile.studyPlanning);
+          const confirmsHours = (hoursChanged || automaticChanged) && (normalized.length > 0 || !autoSchedulingEnabled(planning));
           await services.saveStudyPreferences({
             profile: {
               name: profile.name,
@@ -95,7 +90,9 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
               studyPreference: profile.studyPreference,
               classGapStudy: profile.classGapStudy,
               studyWorkload: workload,
-              studyPlanning: profile.studyPlanning,
+              studyPlanning: confirmsHours || profile.studyPlanning
+                ? { ...planning, ...(confirmsHours && { availabilityConfirmed: true as const }) }
+                : undefined,
               workSchedule: profile.workSchedule
             },
             availability: normalized
@@ -106,10 +103,10 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
     }}
   >
     <section className="settings-section">
-      <h2>Study planning</h2>
-      <p className="settings-lead">Choose how Motion helps pace your work alongside the study blocks you add yourself.</p>
-
-      <div className="planning-toggles">
+      <h2>Study hours</h2>
+      <p className="settings-lead">Choose when studying fits your week.</p>
+      <StudyHoursFields windows={availability} onChange={setAvailability}/>
+      <div className="planning-toggles study-settings-toggle">
         <label className="planning-toggle-card">
           <input
             type="checkbox"
@@ -122,13 +119,13 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
             })}
           />
           <span>
-            <strong>Automatically suggest study times on my calendar</strong>
-            <small>
-              Places tentative study recommendations in open hours so you can confirm, change, move, or dismiss them. Turn off to add study blocks manually only.
-            </small>
+            <strong>Suggest study blocks on my calendar</strong>
           </span>
         </label>
 
+      </div>
+      <details className="workspace-disclosure">
+        <summary>Study pace and Today suggestions</summary>
         <label className="planning-toggle-card">
           <input
             type="checkbox"
@@ -141,16 +138,10 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
           <span>
             <strong>Show unscheduled recommendations in Today</strong>
             <small>
-              Lists recommended upcoming work in Today without reserving calendar slots. Works whether automatic scheduling is on or off.
+              Lists suggested work in Today without placing it on the calendar.
             </small>
           </span>
         </label>
-      </div>
-      {profile.studyPlanning?.mode === 'flexible' && (
-        <p className="quiet" style={{ marginTop: 'var(--s2)' }}>
-          Your previous daily suggestion preference is preserved. Saving any change above updates it smoothly without affecting your saved sessions.
-        </p>
-      )}
 
       <div className="form-grid" style={{ marginTop: 'var(--s3)' }}>
         <label>
@@ -192,37 +183,9 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
           </select>
         </label>
       </div>
-    </section>
-
-    <section className="settings-section">
-      <div className="section-heading">
-        <div>
-          <h2>Weekly study hours</h2>
-          <p className="settings-lead" style={{ marginBottom: 0 }}>
-            {configuredDays > 0
-              ? `Hours set on ${configuredDays} ${configuredDays === 1 ? 'day' : 'days'} a week${profile.classGapStudy?.enabled ? ' · Gaps between classes enabled' : ''}.`
-              : profile.classGapStudy?.enabled
-                ? 'No regular study windows set yet · Gaps between classes enabled.'
-                : 'No study hours set yet. Add your available times to check weekly workload capacity.'}
-          </p>
-        </div>
-      </div>
-
-      <div className="hours-summary-grid" aria-label="Current weekly study hours summary">
-        {shortDays.map((short, idx) => {
-          const dayWindows = availability.filter(w => w.weekday === idx + 1);
-          const isRest = workload.restDays.includes(idx + 1);
-          return <div className="hours-summary-day" key={short}>
-            <strong>{short}</strong>
-            <span>
-              {isRest ? 'Day off' : dayWindows.length ? dayWindows.map(formatWindowRange).join(', ') : 'No hours'}
-            </span>
-          </div>;
-        })}
-      </div>
-
+      </details>
       <details className="workspace-disclosure">
-        <summary>Edit weekly study hours and campus gaps</summary>
+        <summary>Multiple time ranges and gaps between classes</summary>
         <div className="disclosure-body">
           <AvailabilityEditor
             windows={availability}
@@ -257,7 +220,7 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
           </label>
           <label>
             Finish studying by
-            <input
+            <WorkspaceDateField
               type="time"
               value={workload.latestFinish === '24:00' ? '' : workload.latestFinish}
               onChange={e => changeWorkload({ latestFinish: e.target.value || '24:00' })}
@@ -318,7 +281,7 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
           <div className="form-grid">
             <label>
               Shifts known through
-              <input
+              <WorkspaceDateField
                 type="date"
                 value={profile.workSchedule.knownThrough || ''}
                 onChange={e => setProfile({
@@ -329,7 +292,7 @@ export function Profile({ s, save, dirty: markDirty }: EditorProps) {
             </label>
             <label>
               Remind me in Today on
-              <input
+              <WorkspaceDateField
                 type="date"
                 value={profile.workSchedule.reminderOn || ''}
                 onChange={e => setProfile({
@@ -561,8 +524,8 @@ export function SemesterDetails({ s, save }: EditorProps) {
     }}>
       <label>Semester name<input name="label" maxLength={80} defaultValue={s.semester.label} required/></label>
       <div className="form-grid">
-        <label>First day<input name="start" type="date" defaultValue={s.semester.start} required/></label>
-        <label>Last day<input name="end" type="date" defaultValue={s.semester.end} required/></label>
+        <label>First day<WorkspaceDateField name="start" type="date" defaultValue={s.semester.start} required/></label>
+        <label>Last day<WorkspaceDateField name="end" type="date" defaultValue={s.semester.end} required/></label>
       </div>
       <button>Save semester details</button>
     </form>

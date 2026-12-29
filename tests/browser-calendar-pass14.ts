@@ -116,6 +116,7 @@ try {
 
     // Verify Developer & debug clock in Settings can re-enable simulated clock
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByText('Developer tools', { exact: true }).click();
     await page.locator('summary', { hasText: 'Developer & debug clock' }).click();
     await page.getByRole('button', { name: 'Set simulated clock' }).click();
     await page.locator('.simulation-banner').waitFor({ state: 'visible' });

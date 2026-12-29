@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { ApplicationServices } from '../../../shared/services';
 import type { AcademicActivity, Assessment, ConfirmSyllabusInput, StudentContext } from '../../../shared/types';
 import { academicTitleKey as key, isDatedAssessment, reviewedSemesterBounds, reviewIssues } from '../../../shared/syllabusReview';
-import { resolveCourseIdentity } from '../../../shared/courseIdentity';
+import { courseIdentityMatches, importedCourseCode } from '../../../shared/courseIdentity';
 import { localParts } from '../../../shared/calendarTime';
 import { academicDeadlines, deliveryLabel, seriesAt } from '../../../shared/academicCalendar';
 import type { Store } from '../../core/store';
@@ -48,8 +48,9 @@ export function saveReviewIntoState(
  if(issue)throw new ServiceError('INVALID_INPUT',issue.message);
  let course=input.courseId?requireRecord(state.courses.find(c=>c.id===input.courseId),'Course'):undefined;
  if(!course&&options?.matchByCode){
-  const matches=state.courses.filter(c=>resolveCourseIdentity({code:c.code,name:c.name,crossListedCodes:c.details?.crossListedCodes},{code:draft.courseCode,name:draft.courseName,crossListedCodes:draft.details?.crossListedCodes}).matched);
-  if(matches.length===1)course=matches[0];
+  const matches=courseIdentityMatches({code:draft.courseCode,name:draft.courseName,crossListedCodes:draft.details?.crossListedCodes},
+    state.courses.map(c=>({code:c.code,name:c.name,crossListedCodes:c.details?.crossListedCodes,id:c.id})));
+  if(matches.length===1)course=state.courses.find(c=>c.id===matches[0].id);
  }
  const savedPeople=course?.details?.people;
  if(!course){
@@ -60,6 +61,12 @@ export function saveReviewIntoState(
   // Enrich a timetable-created placeholder course name (where name === code) with the syllabus course name.
   if(key(course.name)===key(course.code)&&key(draft.courseName)!==key(course.code)){
    course.name=draft.courseName;
+  }
+  const normalized = importedCourseCode(course.code);
+  if (normalized && key(normalized) !== key(course.code) && key(normalized) === key(draft.courseCode) &&
+      !state.courses.some(other => other.id !== course?.id && key(other.code) === key(normalized))) {
+    course.code = normalized;
+    course.name = draft.courseName;
   }
   if(draft.details){
    const fields=Object.fromEntries(Object.entries(draft.details).filter(([,value])=>value!==null&&value!==undefined&&(!Array.isArray(value)||value.length>0)));
@@ -120,7 +127,7 @@ export function saveReviewIntoState(
    else{const a:Assessment={id:priorFact?.id||randomUUID(),courseId:course.id,remainingCorrection:priorFact?.remainingCorrection,workload:priorFact?.workload,estimatedStudyMinutes:priorFact?.estimatedStudyMinutes,title:row.title,dueDate:row.dueDate,weightPercent:row.weightPercent,gradePercent:null,groupId,evidence:row.evidence,submission:row.submission,...(status?{deadlineStatus:status}:{}),...(row.start&&row.end?{start:row.start,end:row.end}:{})};state.assessments.push(a);assessmentCount++;}
    state.academicActivities=(state.academicActivities||[]).filter(a=>a.id!==priorFact?.id);
   }else{
-   const fact:AcademicActivity={id:row.aggregate?groupIds.get(key(row.title))!:randomUUID(),courseId:course.id,kind:'assessment',title:row.title,optional:true,optionalAssessment:row.optional,confirmed:false,informational:row.informational,parentTitle:row.parentTitle,groupId,flexible:row.flexible,deadlineStatus:row.deadlineStatus??(row.dueDate?'stated':undefined),dueDate:row.dueDate,start:row.start,end:row.end,weightPercent:row.weightPercent,aggregate:row.aggregate,evidence:row.evidence,quality:row.quality,submission:row.submission};
+   const fact:AcademicActivity={id:row.aggregate?groupIds.get(key(row.title))!:randomUUID(),courseId:course.id,kind:'assessment',title:row.title,optional:true,optionalAssessment:row.optional,confirmed:false,informational:row.informational,parentTitle:row.parentTitle,groupId,flexible:row.flexible,deadlineStatus:row.deadlineStatus??(row.dueDate?'stated':undefined),relativeDeadline:row.relativeDeadline,dueDate:row.dueDate,start:row.start,end:row.end,weightPercent:row.weightPercent,aggregate:row.aggregate,evidence:row.evidence,quality:row.quality,submission:row.submission};
    const previous=priorFact;
    if(previous){if((previous.dueDate!==fact.dueDate||fact.start!==undefined&&(previous.start!==fact.start||previous.end!==fact.end)||previous.weightPercent!==fact.weightPercent||!!previous.aggregate!==!!fact.aggregate||!!previous.informational!==!!fact.informational||row.flexible&&JSON.stringify(previous.flexible)!==JSON.stringify(row.flexible))&&!row.replace)throw new ServiceError('CONFLICT',`${row.title}: explicitly approve updating this incomplete grading fact.`);Object.assign(previous,{...fact,id:previous.id,groupId:groupId??previous.groupId,start:fact.start??(fact.dueDate===previous.dueDate?previous.start:undefined),end:fact.end??(fact.dueDate===previous.dueDate?previous.end:undefined),flexible:fact.flexible??previous.flexible});}
    else{(state.academicActivities||=[]).push(fact);activityCount++;}

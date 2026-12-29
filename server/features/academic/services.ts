@@ -14,8 +14,24 @@ import { workloadModel } from './workloadEstimate';
 import { reservationCheck } from './workloadForecast';
 import { evaluateCourseGrade } from '../../../shared/gradingEngine';
 
+function automaticStudy(state: StudentContext) {
+  const reserved = reservationCheck(state);
+  const logged = new Set(state.logs.map(log => log.sessionId));
+  return (session: StudySession) => session.mode === 'timed' && session.status === 'planned' &&
+    session.date >= state.today && !reserved(session) && !session.userPlaced && !session.blockKind &&
+    !session.seriesId && !logged.has(session.id);
+}
+
+function onlyAutomaticStudyChanges(state: StudentContext, changes: ScheduleChange[]): boolean {
+  const suggestion = automaticStudy(state);
+  return !state.legacyStudyPlan &&
+    changes.every(({ before, after }) => (!before || suggestion(before)) && (!after || suggestion(after)));
+}
+
 function minor(changes: ScheduleChange[], state: StudentContext): boolean {
   if (!changes.length) return true;
+  if (state.profile.studyPlanning?.availabilityConfirmed && state.profile.studyPlanning.mode === 'timed' &&
+      onlyAutomaticStudyChanges(state, changes)) return true;
   const modes = new Set(changes.flatMap(({ before, after }) => [before?.mode, after?.mode].filter(Boolean)));
   if (
     state.profile.studyPlanning &&
@@ -112,8 +128,10 @@ function previewCommitment(state: StudentContext, change: CommitmentChange, allo
   const adjustment = intent ? {} : {repairDates:dates};
   const proposal = propose(draft, reason, state.today,state.semester.end,intent,adjustment);
   proposal.commitmentChange = change;
+  const onlySuggestions = state.profile.studyPlanning?.availabilityConfirmed &&
+    state.profile.studyPlanning.mode === 'timed' && onlyAutomaticStudyChanges(state, proposal.changes);
   const direct = allowDirect && change.kind!=='remove' && change.applyIfUnchanged && change.category!=='timeOff' &&
-    !(change.kind==='add'&&change.timeOff) && !proposal.changes.length;
+    !(change.kind==='add'&&change.timeOff) && (!proposal.changes.length || onlySuggestions);
   proposal.severity = direct ? 'minor' : 'major';
   state.proposals.push(proposal);
   return direct ? settleDraftMinor(state,proposal) : proposal;
@@ -140,14 +158,38 @@ function saveGoal(state:StudentContext,input:Parameters<ApplicationServices['upd
  return goal;
 }
 // Editing keeps its existing response; consumers discover the preview in context.
-// New or unscheduled semesters never auto-populate study sessions until the student explicitly adopts a plan.
 export function previewAfterEdit(state: StudentContext, reason: string, adjustment: Adjustment = {}, requested = false): void {
   const settings = state.profile.studyPlanning;
   if (!requested && settings?.mode === 'on-request' && !adjustment.repairDates && !adjustment.releaseAssessments) return;
   const hasActivePlan = state.sessions.length > 0 || state.proposals.some(p => p.status === 'applied' && p.changes.length > 0);
   if (hasActivePlan) {
     settleDraftMinor(state, propose(state, reason, state.today, state.semester.end, undefined, adjustment));
+  } else if (settings?.availabilityConfirmed && settings.mode === 'timed' && state.availability.length) {
+    syncStudySuggestions(state, reason);
   }
+}
+
+// Availability is permission to place tentative suggestions. Existing reservations
+// and placements still go through the ordinary review policy.
+export function syncStudySuggestions(state: StudentContext, reason: string) {
+  const settings = state.profile.studyPlanning;
+  const suggestion = automaticStudy(state);
+  if (settings?.mode === 'on-request' || !state.availability.length) {
+    if (!state.legacyStudyPlan) state.sessions = state.sessions.filter(session => !suggestion(session));
+    return;
+  }
+  if (!settings?.availabilityConfirmed || settings.mode !== 'timed' || !state.courses.length) return;
+  const proposal = propose(state, reason, state.today, state.semester.end);
+  if (!proposal.changes.length) {
+    state.proposals.pop();
+    return;
+  }
+  if (!proposal.studyLimitException && onlyAutomaticStudyChanges(state, proposal.changes)) {
+    proposal.severity = 'minor';
+  } else {
+    proposal.severity = 'major';
+  }
+  settleDraftMinor(state, proposal);
 }
 function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposal): ScheduleChangeProposal {
   if(proposal.severity==='minor') {

@@ -1,3 +1,5 @@
+import { displayCourseCode } from '../../../shared/courseIdentity';
+import { formatApplicationMessage } from '../../../shared/presentationDates';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { services, setActiveSemester } from '../../api';
@@ -9,29 +11,42 @@ import { OnboardingFlow } from './OnboardingFlow';
 import { TimetableImport } from './TimetableImport';
 import { Planner, type EventStart, type StudyBlockStart } from './Planner';
 import type { ChangeSelection } from './ProvisionalChangeMenu';
-import { StudySessionControls, useStudySession } from './StudySession';
+import { ClockPlayback } from './ClockPlayback';
 import { syncLegacySystemTheme } from './theme';
+import { SemesterSetupFields } from './SemesterSetupFields';
+import { SemesterPicker } from './SemesterPicker';
 import { WorkspaceDialog } from './WorkspaceDialog';
-import { Progress, Settings, Today } from './WorkspacePages';
+import { Connections, Progress, Settings, Today } from './WorkspacePages';
 import type { CalendarEntry } from './calendarLayout';
-import { clockLabel, clockValue, longDate, timestamp } from './workspaceDates';
+import { clockLabel, clockMinute, clockValue, dateInput, longDate, timestamp } from './workspaceDates';
 import { initialCalendarDate, resolveClock } from '../../../shared/clock';
+import { academicDeadlines } from '../../../shared/academicCalendar';
+import { instant } from '../../../shared/calendarTime';
+import type { SaveCalendarDraft } from './CalendarDraft';
+import { ReadingWeekReview } from './ReadingWeekReview';
+import { loadUnifiedDraft } from './syllabusDraftStorage';
 
-const pages = ['Today', 'Calendar', 'Courses', 'Progress', 'Settings'] as const;
+const pages = ['Today', 'Calendar', 'Courses', 'Progress', 'Connections', 'Settings'] as const;
 type Page = typeof pages[number] | 'Import' | 'Timetable import' | 'Onboarding';
 type Dialog =
   | { kind: 'quick' }
+  | { kind: 'clock' }
   | { kind: 'event'; entry: CalendarEntry }
   | { kind: 'workflow'; workflow: Workflow }
+  | { kind: 'semesters' }
   | { kind: 'new-semester' };
 type Message = { text: string; tone: 'busy' | 'error' | 'success'; undo?: UndoAction };
 const defaultCourse: CourseSelection = { id: '', section: 'Assessments' };
 
 export default function App() {
   const client = useQueryClient();
-  const [page, setPage] = useState<Page>('Today');
+  const [requestedPage, setPage] = useState<Page>();
+  const [navExpanded, setNavExpanded] = useState(() => localStorage.getItem('motion-nav-expanded') === 'true');
+  const [checkedDraftFor, setCheckedDraftFor] = useState('');
+  const [connectionsTab, setConnectionsTab] = useState<'school' | 'updates'>('school');
   const [calendarDate, setCalendarDate] = useState('');
   const [justConfirmedId, setJustConfirmedId] = useState<string | null>(null);
+  const [dismissedPreviews, setDismissedPreviews] = useState<string[]>([]);
   const [course, setCourse] = useState(defaultCourse);
   const [dialog, setDialog] = useState<Dialog>();
   const [message, setMessage] = useState<Message>();
@@ -48,7 +63,6 @@ export default function App() {
   const mountedPage = useRef<Page>('Today');
   const [skippedOnboarding, setSkippedOnboarding] = useState<Record<string, boolean>>({});
   const [activeOnboarding, setActiveOnboarding] = useState<Record<string, boolean>>({});
-  const [dismissedInvite, setDismissedInvite] = useState<Record<string, boolean>>({});
 
   useEffect(() => syncLegacySystemTheme(), []);
 
@@ -68,13 +82,44 @@ export default function App() {
   });
   const semesters = useQuery({ queryKey: ['semesters'], queryFn: () => services.listSemesters({}) });
   const s = context.data;
-  const timer = useStudySession(s);
+  const checkingLanding = !!s?.courses.length && !requestedPage && checkedDraftFor !== s.semester.id;
+  const page = requestedPage ?? 'Today';
+  const preview = useQuery({
+    queryKey: ['study-preview', s?.semester.id, s?.revision, s?.today],
+    queryFn: () => services.getStudyPreview({}),
+    enabled: !!s?.courses.length && !s.availability.length && !s.profile.studyPlanning?.availabilityConfirmed &&
+      (!s.profile.studyPlanning || s.profile.studyPlanning.mode === 'timed') && (page === 'Today' || page === 'Calendar'),
+    staleTime: 60_000
+  });
+  const previews = (preview.data ?? []).filter(item => !dismissedPreviews.includes(item.id));
+
+  useEffect(() => {
+    if (!s?.semester.id) return;
+    const sync = () => { void services.syncConnections({ auto:true }).catch(() => {}); };
+    const timer = window.setInterval(sync, 60_000);
+    sync();
+    return () => window.clearInterval(timer);
+  }, [s?.semester.id]);
 
   useEffect(() => {
     if (s && s.courses.length === 0 && !skippedOnboarding[s.semester.id] && !activeOnboarding[s.semester.id]) {
       setActiveOnboarding(prev => ({ ...prev, [s.semester.id]: true }));
     }
   }, [s?.semester.id, s?.courses.length]);
+
+  useEffect(() => {
+    const id = s?.semester.id;
+    if (!id) return;
+    let current = true;
+    void loadUnifiedDraft(id).then(draft => {
+      if (current && draft && (draft.timetableFiles.length || draft.timetableMeetings.length || draft.syllabusFiles.length)) {
+        setActiveOnboarding(previous => ({ ...previous, [id]: true }));
+      }
+    }).catch(() => {}).finally(() => {
+      if (current) setCheckedDraftFor(id);
+    });
+    return () => { current = false; };
+  }, [s?.semester.id]);
 
   useEffect(() => {
     function guard(event: BeforeUnloadEvent) {
@@ -179,10 +224,51 @@ export default function App() {
   function openCourse(selection: CourseSelection) {
     navigate(() => { setCourse(selection); setPage('Courses'); setDialog(undefined); });
   }
+  function openAssessment(courseId: string, assessmentId: string) {
+    openCourse({ id: courseId, section: 'Assessments', assessmentId });
+  }
+  function openConnections(tab: 'school' | 'updates' = 'school') {
+    setConnectionsTab(tab);
+    go('Connections');
+  }
   function addEvent(start: EventStart) { openWorkflow({ view: start.category === 'timeOff' ? 'time-off' : 'commitments', start }); }
   function addStudyBlock(studyStart: StudyBlockStart) { openWorkflow({ view: 'study-block', studyStart }); }
+  const saveDraft: SaveCalendarDraft = async draft => {
+    if (!s) return;
+    const start = new Date(instant(draft.date, draft.start, s.profile.timezone)).toISOString();
+    const end = new Date(instant(draft.date, draft.end, s.profile.timezone)).toISOString();
+    if (draft.study) {
+      const { courseId, assessmentId } = draft.study;
+      let createdId = '';
+      return save(async () => {
+        const result = await services.createStudyBlock({ date: draft.date, start, end, title: draft.title,
+          blockKind: 'dedicated', courseId, assessmentId, reserved: true });
+        createdId = result.created[0].id;
+      }, 'Study block added.', { run: async () => { await services.deleteStudyBlock({ sessionId: createdId }); } });
+    }
+    let applied = false;
+    await save(async () => {
+      const result = await services.previewCommitmentChange({ kind: 'add', title: draft.title, start, end, applyIfUnchanged: true });
+      applied = result.status === 'applied';
+    }, () => applied ? 'Event added.' : 'Changes ready to review.');
+    if (!applied) openWorkflow({ view: 'review' });
+  };
+  function editPreview(id: string, target?: { date: string; start: number; end: number }, selection?: ChangeSelection) {
+    const suggestion = previews.find(item => item.id === id && item.mode === 'timed');
+    if (!s || !suggestion || suggestion.mode !== 'timed') return false;
+    const start = clockMinute(dateInput(suggestion.start, s.profile.timezone).slice(11));
+    const courseId = selection?.kind === 'general' ? undefined : selection?.rec.courseId ?? suggestion.courseId;
+    addStudyBlock({
+      date: target?.date ?? suggestion.date, minute: target?.start ?? start,
+      endMinute: target?.end ?? start + suggestion.durationMinutes, courseId,
+      assessmentId: selection ? (selection.kind === 'task' ? selection.rec.assessmentId : undefined) : suggestion.assessmentId,
+      title: selection?.kind === 'general' ? 'Study time' : selection?.rec.title ?? suggestion.title
+    });
+    return true;
+  }
   function moveStudyDirect(id: string, targetDate: string, startMinute: number, endMinute: number) {
     if (!s) return;
+    if (editPreview(id, { date: targetDate, start: startMinute, end: endMinute })) return;
     const existing = s.sessions.find(item => item.id === id && item.mode === 'timed' && item.status === 'planned');
     if (!existing || existing.mode !== 'timed') {
       openWorkflow({ view: 'move', id, destination: targetDate + 'T' + clockValue(startMinute) });
@@ -209,6 +295,7 @@ export default function App() {
   }
   function resizeStudyDirect(id: string, targetDate: string, startMinute: number, endMinute: number) {
     if (!s) return;
+    if (editPreview(id, { date: targetDate, start: startMinute, end: endMinute })) return;
     const existing = s.sessions.find(item => item.id === id && item.mode === 'timed' && item.status === 'planned');
     if (!existing || existing.mode !== 'timed') return;
     const prev = { ...existing };
@@ -232,6 +319,17 @@ export default function App() {
   }
   function confirmStudyDirect(id: string) {
     if (!s) return;
+    const suggestion = previews.find(item => item.id === id);
+    if (suggestion?.mode === 'timed') {
+      let createdId = '';
+      void save(async () => {
+        const result = await services.createStudyBlock({ date: suggestion.date, start: suggestion.start, end: suggestion.end,
+          blockKind: suggestion.courseId ? 'dedicated' : 'general', courseId: suggestion.courseId || undefined,
+          assessmentId: suggestion.assessmentId, title: suggestion.title, reserved: true });
+        createdId = result.created[0].id;
+      }, 'Study block confirmed.', { run: async () => { await services.deleteStudyBlock({ sessionId: createdId }); } }).catch(() => {});
+      return;
+    }
     const existing = s.sessions.find(item => item.id === id && item.status === 'planned');
     if (!existing) return;
     setJustConfirmedId(id);
@@ -248,6 +346,7 @@ export default function App() {
   }
   function changeStudyDirect(id: string, selection: ChangeSelection) {
     if (!s) return;
+    if (editPreview(id, undefined, selection)) return;
     const existing = s.sessions.find(item => item.id === id && item.status === 'planned');
     if (!existing) return;
     const prev = { ...existing };
@@ -280,7 +379,7 @@ export default function App() {
         title: rec.title,
         reserved: false
       }),
-      `Changed suggestion to ${rec.courseCode} · ${rec.title}.`,
+      `Changed suggestion to ${displayCourseCode(rec.courseCode)} · ${rec.title}.`,
       {
         run: async () => {
           await services.updateStudyBlock({
@@ -297,6 +396,12 @@ export default function App() {
   }
   function dismissStudyDirect(id: string) {
     if (!s) return;
+    if (previews.some(item => item.id === id)) {
+      setDismissedPreviews(previous => [...previous, id]);
+      setMessage({ tone: 'success', text: 'Suggestion dismissed.',
+        undo: { run: async () => { setDismissedPreviews(previous => previous.filter(item => item !== id)); } } });
+      return;
+    }
     const existing = s.sessions.find(item => item.id === id && item.status === 'planned');
     if (!existing) return;
     const prev = { ...existing };
@@ -322,6 +427,7 @@ export default function App() {
     ).catch(() => {});
   }
   function selectEntry(entry: CalendarEntry) {
+    if (entry.preview && editPreview(entry.id)) return;
     navigate(() => { setMessage(undefined); setDialog({ kind: 'event', entry }); });
   }
   function openGrade(id?: string) { openWorkflow({ view: 'grades', id }); }
@@ -330,6 +436,7 @@ export default function App() {
       void save(async () => {
         await client.cancelQueries();
         const selected = await services.selectSemester({ id: create ? await create() : id });
+        if (create) sessionStorage.setItem('motion-term-dates:' + selected.semester.id, 'confirmed');
         term.current = selected.semester.id;
         setActiveSemester(selected.semester.id);
         client.setQueryData(['context'], selected);
@@ -337,7 +444,7 @@ export default function App() {
         setCourse(defaultCourse);
         setCalendarDate('');
         setDialog(undefined);
-        setPage('Today');
+        setPage(selected.courses.length ? undefined : 'Today');
       }, create ? 'New semester created.' : 'Semester opened.').catch(() => {});
     });
   }
@@ -348,23 +455,27 @@ export default function App() {
   };
   const date = calendarDate || (s ? initialCalendarDate(s.today, s.semester) : '');
   const actions: [string, () => void][] = [
-    ['Add a study block', () => addStudyBlock({ date })],
-    ['Upload syllabi', () => go(s && !s.courses.length ? 'Onboarding' : 'Import')],
-    ['Add a course manually', () => openCourse({ ...defaultCourse, adding: true })],
     ['Add an event', () => addEvent({ date })],
+    ['Update progress', () => openWorkflow({ view: 'progress' })],
+    ['Add a study block', () => addStudyBlock({ date })],
+    ['Study hours and suggestions', () => openWorkflow({ view: 'study-hours' })],
+    ['Record a grade', () => openGrade()],
+    ['Preview future days with timelapse', () => navigate(() => setDialog({ kind: 'clock' }))],
     ['Add a work shift', () => addEvent({ date, category: 'work' })],
     ['Book time off', () => addEvent({ date, category: 'timeOff' })],
-    ['Explore or update study plan', () => openWorkflow({ view: 'plan' })],
-    ['Report study', () => openWorkflow({ view: 'log' })],
-    ['Daily check-in', () => openWorkflow({ view: 'check-in' })],
-    ['Record a grade', () => openGrade()],
-    ['Edit study hours & settings', () => go('Settings')],
+    ['Log a study session', () => openWorkflow({ view: 'log' })],
+    ['Log multiple sessions', () => openWorkflow({ view: 'check-in' })],
+    ['Manage existing events', () => openWorkflow({ view: 'commitments' })],
+    ['Preview a study plan', () => openWorkflow({ view: 'plan' })],
+    ['Open advanced settings', () => go('Settings')],
+    ['Upload syllabi', () => go(s && !s.courses.length ? 'Onboarding' : 'Import')],
+    ['Add a course manually', () => openCourse({ ...defaultCourse, adding: true })],
     ['Review suggested changes', () => openWorkflow({ view: 'review' })],
     ['Start a new semester', () => navigate(() => setDialog({ kind: 'new-semester' }))]
   ];
 
   const status = message && <div className={'workspace-message message-' + message.tone} role={message.tone === 'error' ? 'alert' : 'status'}>
-    {message.tone === 'busy' && <span className="spinner" aria-hidden="true"/>}<span>{message.text}</span>
+    {message.tone === 'busy' && <span className="spinner" aria-hidden="true"/>}<span>{formatApplicationMessage(message.text)}</span>
     {message.undo && <button className="text-button undo-button" disabled={busy} onClick={() => {
       const undo = message.undo!;
       void save(undo.run, 'Change undone.').catch(() => {});
@@ -379,10 +490,23 @@ export default function App() {
   const isOnboardingView = page === 'Onboarding' || showAutoOnboarding;
 
   let dialogContent: ReactNode;
+  let dialogFooter: ReactNode;
   let dialogTitle = '';
   if (s && dialog?.kind === 'quick') {
     dialogTitle = 'Quick actions';
-    dialogContent = <QuickActions actions={actions}/>;
+    const code = (courseId: string) => displayCourseCode(s.courses.find(course => course.id === courseId)?.code);
+    const assessmentActions: [string, () => void][] = [
+      ...academicDeadlines(s).filter(item => item.gradePercent === null).map((item): [string, () => void] => [
+        `Update progress · ${code(item.courseId)} · ${item.title}`, () => openWorkflow({ view: 'progress', id: item.id })
+      ]),
+      ...s.assessments.map((item): [string, () => void] => [
+        `Record grade · ${code(item.courseId)} · ${item.title}`, () => openGrade(item.id)
+      ])
+    ];
+    dialogContent = <QuickActions actions={actions} assessmentActions={assessmentActions}/>;
+  } else if (s && dialog?.kind === 'clock') {
+    dialogTitle = 'Preview future days';
+    dialogContent = <ClockPlayback key={s.semester.id} s={s}/>;
   } else if (s && dialog?.kind === 'event') {
     dialogTitle = dialog.entry.title;
     dialogContent = <EventDetails entry={dialog.entry} s={s} busy={busy} save={save} close={closeDialog}
@@ -402,9 +526,15 @@ export default function App() {
       workflow={dialog.workflow}
       open={setWorkflow}
       close={closeDialog}
-      finishCheckIn={timer.complete}
       openSettings={() => { closeDialog(); go('Settings'); }}
     />;
+  } else if (s && dialog?.kind === 'semesters') {
+    dialogTitle = 'Semesters';
+    dialogContent = <SemesterPicker options={semesters.data || [s.semester]} current={s.semester.id} busy={busy}
+      select={id => id === s.semester.id ? closeDialog() : switchSemester(id)}/>;
+    dialogFooter = <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'new-semester' })}>
+      <span aria-hidden="true">+</span> New semester
+    </button>;
   } else if (s && dialog?.kind === 'new-semester') {
     dialogTitle = 'Start a new semester';
     dialogContent = <form className="edit-form" onSubmit={event => {
@@ -416,12 +546,7 @@ export default function App() {
         end: String(form.get('end'))
       })).id);
     }}>
-      <p className="quiet">Creates a fresh semester workspace. Your existing semesters stay safely preserved.</p>
-      <label>Semester name<input name="label" maxLength={80} required placeholder="Winter 2027" autoFocus/></label>
-      <div className="form-grid">
-        <label>First day<input name="start" type="date" required/></label>
-        <label>Last day<input name="end" type="date" required/></label>
-      </div>
+      <SemesterSetupFields autoFocus/>
       <div className="form-actions">
         <button disabled={busy}>Create &amp; open semester</button>
         <button type="button" className="secondary" onClick={closeDialog}>Cancel</button>
@@ -429,34 +554,30 @@ export default function App() {
     </form>;
   }
 
-  return <div className="workspace-shell">
+  return <div className="workspace-shell" data-nav-expanded={navExpanded} data-workspace-page={isOnboardingView ? 'Onboarding' : page}>
     <a className="skip-link" href="#workspace-main">Skip to main content</a>
-    <header className="workspace-top">
+    <div className="workspace-top">
       <div className="brand-group">
-        <button className="workspace-brand" aria-label="Motion home" onClick={() => go('Today')}>
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span>Motion<span className="brand-dot">.</span></span>
+        <button type="button" className="workspace-brand" title="Motion home" aria-label="Motion home"
+          onClick={() => go('Today')}>
+          <span className="brand-mark" aria-hidden="true"/>
+          <span className="brand-wordmark" aria-hidden="true">Motion</span>
         </button>
-        {s && <select
-          className="semester-select"
-          aria-label="Active semester"
-          disabled={busy}
-          value={s.semester.id}
-          onChange={event => {
-            if (event.target.value === '__new__') {
-              navigate(() => setDialog({ kind: 'new-semester' }));
-            } else {
-              switchSemester(event.target.value);
-            }
-          }}
-        >
-          {(semesters.data || [s.semester]).map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
-          <option value="__new__">+ New semester…</option>
-        </select>}
+        <button type="button" className="secondary rail-toggle" aria-controls="workspace-navigation" aria-expanded={navExpanded}
+          aria-label={navExpanded ? 'Collapse navigation' : 'Expand navigation'}
+          title={navExpanded ? 'Collapse navigation' : 'Expand navigation'}
+          onClick={() => {
+            localStorage.setItem('motion-nav-expanded', String(!navExpanded));
+            setNavExpanded(!navExpanded);
+          }}><span aria-hidden="true"/></button>
       </div>
-      <nav className="primary-nav" aria-label="Main navigation">
+      <nav className="primary-nav" id="workspace-navigation" aria-label="Main navigation">
         {pages.map(item => <button
           key={item}
+          type="button"
+          data-nav={item.toLowerCase()}
+          aria-label={item}
+          title={item}
           aria-current={(item === page || ((page === 'Import' || page === 'Timetable import') && item === 'Courses') || (isOnboardingView && item === 'Today')) ? 'page' : undefined}
           onClick={() => {
             if (s && item !== 'Today' && (s.courses.length === 0 || activeOnboarding[s.semester.id])) {
@@ -465,14 +586,23 @@ export default function App() {
             }
             go(item);
           }}
-        >{item}</button>)}
+        ><span className={'nav-mark nav-mark-' + item.toLowerCase()} aria-hidden="true"/><span className="nav-caption">{item}</span></button>)}
       </nav>
-      <button className="secondary quick-trigger" aria-keyshortcuts="Control+K Meta+K" disabled={!s || busy} onClick={() => setDialog({ kind: 'quick' })}>
-        Quick actions <kbd aria-hidden="true">Ctrl K</kbd>
-      </button>
-    </header>
+    </div>
 
     <main id="workspace-main" ref={main} tabIndex={-1}>
+      <header className="workspace-bar">
+        <button type="button" className="secondary quick-trigger" aria-label="Quick actions" aria-keyshortcuts="Control+K Meta+K"
+          disabled={!s || busy} onClick={() => setDialog({ kind: 'quick' })}>
+          <span className="search-mark" aria-hidden="true"/><span>Search actions</span><kbd aria-hidden="true">Ctrl K</kbd>
+        </button>
+        {s && <button type="button" className="secondary semester-select" aria-label="Active semester" title={s.semester.label}
+          aria-haspopup="dialog" disabled={busy} onClick={() => navigate(() => setDialog({ kind: 'semesters' }))}>
+          <span className="semester-mark" aria-hidden="true"/>
+          <span className="semester-label">{s.semester.label}</span>
+          <span className="disclosure-chevron" aria-hidden="true"/>
+        </button>}
+      </header>
       {simulatedClock && (
         <div className="simulation-banner" role="status" aria-label="Simulated clock active">
           <span>
@@ -492,10 +622,12 @@ export default function App() {
         <button className="text-button" onClick={() => void context.refetch()}>Retry</button>
       </div>}
       {!s && !context.isError && <p className="loading-workspace" role="status"><span className="spinner" aria-hidden="true"/> Loading workspace…</p>}
-      {s && editor && <div className={'page-content ' + (page === 'Calendar' ? 'wide-page' : '')} key={s.semester.id + ':' + editorEpoch}>
+      {checkingLanding && <p className="loading-workspace" role="status"><span className="spinner" aria-hidden="true"/> Opening workspace…</p>}
+      {s && editor && !checkingLanding && <div className={'page-content ' + (page === 'Calendar' ? 'wide-page' : '')} key={s.semester.id + ':' + editorEpoch + ':' + page}>
         {isOnboardingView && <OnboardingFlow
           editor={editor}
           mode="onboarding"
+          datesAlreadySet={sessionStorage.getItem('motion-term-dates:' + s.semester.id) === 'confirmed'}
           onComplete={() => {
             setActiveOnboarding(prev => ({ ...prev, [s.semester.id]: false }));
             setSkippedOnboarding(prev => ({ ...prev, [s.semester.id]: true }));
@@ -527,18 +659,20 @@ export default function App() {
           }}
           addCourseManual={() => openCourse({ ...defaultCourse, adding: true })}
           editAvailability={() => go('Settings')}
-          inviteDismissed={!!dismissedInvite[s.semester.id]}
-          dismissInvite={() => setDismissedInvite(prev => ({ ...prev, [s.semester.id]: true }))}
           confirmStudy={confirmStudyDirect}
           changeStudy={changeStudyDirect}
           dismissStudy={dismissStudyDirect}
           justConfirmedId={justConfirmedId}
           addStudyBlock={addStudyBlock}
           save={save}
+          previews={previews}
           busy={busy}
+          openConnections={openConnections}
+          openAssessment={openAssessment}
         />}
 
         {page === 'Calendar' && <>
+          <ReadingWeekReview key={s.semester.id} s={s} save={save} busy={busy}/>
           {pendingProposal && <div className="calendar-alert">
             <button className="text-button" onClick={() => openWorkflow({ view: 'review' })}>Review suggested changes</button>
           </div>}
@@ -548,6 +682,8 @@ export default function App() {
             setDate={setCalendarDate}
             addEvent={addEvent}
             addStudyBlock={addStudyBlock}
+            saveDraft={saveDraft}
+            previews={previews}
             selectEntry={selectEntry}
             moveStudy={moveStudyDirect}
             resizeStudy={resizeStudyDirect}
@@ -555,12 +691,8 @@ export default function App() {
             changeStudy={changeStudyDirect}
             dismissStudy={dismissStudyDirect}
             justConfirmedId={justConfirmedId}
-            sessionControls={(s.courses.length > 0 || timer.current)
-              ? <StudySessionControls session={timer} busy={busy} open={() => openWorkflow({ view: 'check-in' })}/>
-              : undefined}
-            explorePlanning={() => openWorkflow({ view: 'plan' })}
-            inviteDismissed={!!dismissedInvite[s.semester.id]}
-            dismissInvite={() => setDismissedInvite(prev => ({ ...prev, [s.semester.id]: true }))}
+            reviewStudyPlan={() => openWorkflow({ view: 'plan' })}
+            editStudyHours={() => openWorkflow({ view: 'study-hours' })}
             startOnboarding={() => {
               setSkippedOnboarding(prev => ({ ...prev, [s.semester.id]: false }));
               go('Onboarding');
@@ -574,6 +706,7 @@ export default function App() {
           select={openCourse}
           grade={openGrade}
           openWorkload={id => openWorkflow({ view: 'workload', id })}
+          openProgress={id => openWorkflow({ view: 'progress', id })}
           openTimetableImport={() => go('Timetable import')}
         />}
 
@@ -585,12 +718,15 @@ export default function App() {
         {page === 'Progress' && <Progress
           s={s}
           grade={openGrade}
-          report={() => openWorkflow({ view: 'log' })}
+          report={() => openWorkflow({ view: 'progress' })}
           openCourse={id => openCourse({ id, section: 'Study target' })}
         />}
 
+        {page === 'Connections' && <Connections key={s.semester.id + ':' + connectionsTab} editor={editor} busy={busy} initialTab={connectionsTab}
+          openTimetable={() => go('Timetable import')} openAssessment={openAssessment}/>}
         {page === 'Settings' && <Settings
           editor={editor}
+          openConnections={() => openConnections()}
           createSemester={(label, start, end) =>
             switchSemester('', async () => (await services.createSemester({ label, start, end })).id)}
         />}
@@ -609,7 +745,9 @@ export default function App() {
     {dialog && dialogContent && <WorkspaceDialog
       title={dialogTitle}
       close={closeDialog}
-      className={dialog.kind === 'quick' ? 'quick-dialog' : dialog.kind === 'workflow' && dialog.workflow.view === 'review' ? 'review-dialog' : ''}
+      footer={dialogFooter}
+      className={dialog.kind === 'quick' ? 'quick-dialog' : dialog.kind === 'semesters' ? 'semesters-dialog'
+        : dialog.kind === 'workflow' && dialog.workflow.view === 'review' ? 'review-dialog' : ''}
     >
       {status}
       {dialog.kind === 'workflow' ? <div key={dialog.workflow.view + ':' + (dialog.workflow.id || '')}>{dialogContent}</div> : dialogContent}
@@ -648,15 +786,27 @@ export default function App() {
   </div>;
 }
 
-function QuickActions({ actions }: { actions: [string, () => void][] }) {
+function QuickActions({ actions, assessmentActions }: {
+  actions: [string, () => void][]; assessmentActions: [string, () => void][];
+}) {
   const [query, setQuery] = useState('');
-  const matches = actions.filter(([label]) => query.trim().toLowerCase().split(/ +/).every(word => label.toLowerCase().includes(word)));
+  const [expanded, setExpanded] = useState(false);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = words.length ? [...actions, ...assessmentActions]
+    .filter(([label]) => words.every(word => label.toLowerCase().includes(word))).slice(0, 20) : actions;
+  const visible = words.length || expanded ? matches : matches.slice(0, 6);
   return <form onSubmit={event => { event.preventDefault(); matches[0]?.[1](); }}>
-    <label className="sr-only" htmlFor="action-search">Search actions</label>
-    <input id="action-search" type="search" placeholder="Search actions" autoFocus value={query} onChange={event => setQuery(event.target.value)}/>
-    <ul className="quick-results">{matches.map(([label, action]) => (
-      <li key={label}><button type="button" className="text-button" onClick={action}>{label}<span aria-hidden="true">›</span></button></li>
+    <label className="dialog-search">
+      <span className="search-mark" aria-hidden="true"/>
+      <span className="sr-only">Search actions</span>
+      <input type="search" placeholder="Search actions" value={query} onChange={event => setQuery(event.target.value)}/>
+    </label>
+    <ul className="quick-results">{visible.map(([label, action], index) => (
+      <li key={label + index}><button type="button" className="text-button" onClick={action}>{label}<span className="disclosure-chevron row-chevron" aria-hidden="true"/></button></li>
     ))}</ul>
+    {!words.length && <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? 'Show fewer actions' : 'Show all actions'}
+    </button>}
     {!matches.length && <p role="status">No matching actions.</p>}
   </form>;
 }
