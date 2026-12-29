@@ -24,7 +24,7 @@ import { callService, currentImporterVersion, services } from '../../api';
 import type { EditorProps } from './Editors';
 import { classWeekdays } from './RecurrenceFields';
 import { SyllabusReview } from './SyllabusReview';
-import { RegistrarDatePicker } from './SemesterSetupFields';
+import { RegistrarDatePicker, selectedSchoolDates } from './SemesterSetupFields';
 import { TimetableImage } from './TimetableImport';
 import { TimetableFeed } from './CalendarIntegration';
 import { LmsIntegration } from './LmsIntegration';
@@ -417,15 +417,16 @@ function UnifiedSemesterOnboarding({
   async function handleSemesterContinue(event: React.FormEvent) {
     event.preventDefault();
     if (!termLabel.trim() || !termStart || !termEnd || termStart > termEnd) return;
+    const schoolDates = selectedSchoolDates(new FormData(event.currentTarget as HTMLFormElement));
     const changed =
       termLabel.trim() !== s.semester.label ||
       termStart !== s.semester.start ||
-      termEnd !== s.semester.end;
+      termEnd !== s.semester.end || !!schoolDates;
     if (changed) {
       setSavingTerm(true);
       try {
         await save(
-          () => services.updateSemester({ label: termLabel.trim(), start: termStart, end: termEnd }),
+          () => services.updateSemester({ label: termLabel.trim(), start: termStart, end: termEnd, schoolDates }),
           'Semester dates saved.'
         );
       } catch {

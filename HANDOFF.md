@@ -1,5 +1,36 @@
 # Active Pass Handoff
 
+## Desktop-first UX, school directory, theming, beyond-semester calendar & survey workload
+
+- **Status** Idle. All 13 UX/desktop/calendar/school-connection improvements are verified, packaged (`npm run build:desktop`), and live at `http://127.0.0.1:3001`.
+- **Delivered** 260+ Canada/Great Lakes/US school directory with searchable dropdown (`shared/schoolDirectory.ts`, `LmsIntegration.tsx`); automatic sign-in course discovery in Electron (`integrations/desktop/main.cjs`) and visible Upcoming courses (`scan.js`); per-course colors preserved in Original, Light, and Dark modes + 6 blue/purple accent shade presets (`theme.ts`, `dashboard.css`, `WorkspacePages.tsx`); crisp high-contrast vector logo (`public/motion.svg`, `motion-icon.png`, `motion.ico`); uniform inline SVG nav icons (fixing Courses icon thickening); desktop Window controls moved from header to Settings; cursor-centered calendar hover `+` slot (`HourlyCalendar.tsx`); full calendar event/shift/study-block creation beyond semester boundaries (`commitments.ts`, `studyBlocks.ts`, `PlanningActions.tsx`); completely survey-based `WorkloadEditor` (`Workload.tsx`); inline quick-fill for TBA office hours, classroom details, and TBA assessments + modernized Contacts & deep course settings (`CourseWorkspace.tsx`, `CourseContacts.tsx`, `AcademicActivities.tsx`); dismissible "Review deadline" highlight; and `start.bat` launching Motion Desktop front and centre alongside the webserver (`scripts/start-windows.mjs`).
+- **Verification** `npm run build`, **227/227** unit tests (including `tests/ux-polish-pass.test.ts`), `tests/adaptation-smoke.ts`, `evaluation/evaluate-scheduling.ts`, `evaluation/evaluate-workload.ts`, `npm run build:desktop`, and live `http://127.0.0.1:3001` health + bundle check all passed. `data/db.json` matched backup byte for byte (`SHA-256: 0A415BC3FE969C029EE051339118356258C327AC92F0C9940455883BBD13E466`).
+
+## Syllabus champion training and importer release
+
+- **Status** Idle. Completed permission-filtered dataset build (`ds-bafd9c370f7b`, excluding 346 evaluation-only docs and incorporating 963 fitting examples from the 1,131 marathon decisions), trained and gated challengers across all eligible Lab tasks (preserving all stronger installed/bundled champions), shipped six generalizable deterministic importer upgrades as **`15B.5.3`**, and deployed live at `http://127.0.0.1:3001`.
+- **Delivered** Named-month 2-digit year shorthand (`Mar 9/27`, `Feb.29`), expanded quiz/assignment opening-and-closing window tables, adjacent/cross-page `Handed out X, due Y` pairs and `@ weight%` + weekend (`Saturday`/`Sunday`) title cleanup, bare `Date` and `% of Course/Total/Overall Grade` table headers, mixed `Date | Topic | Assignments` lecture-schedule guard, `Totals` summary exclusion, `throughout course` ongoing aggregate detection, and `evaluationOnlySource` hardening in `training-lab/core/corpus.ts`.
+- **Verification** Production build (`npm run build`), **225/225** unit tests, `tests/adaptation-smoke.ts`, `evaluation/evaluate-syllabus.ts` (`46/46` TP), Training Lab overview (`971` docs, `0` queue failures, `150` locked test groups intact), 5-case Ontario syllabus check (dated assessments `3 -> 26`, release dates `0 -> 18`, review questions `27 -> 23`), and frozen 30-outline Ontario validation (`ds-fde75bedf47f`, run `2026-12-29T04-08-28-754Z-interpreter`: **91.16% Assessment F1**, **38/39 (97.44%) exact deadlines**, **0 incorrect automatic associations**, **0/161 unsupported values**, **0 regressions**) all passed. Live `http://127.0.0.1:3001` verified on API 10 / importer `15B.5.3` with read-only preview (`14` assessments, `13` dated, `10` release dates on `F25 PSYC2330`); `data/db.json` matched backup `data/backups/db-pre-15b53-20261228-231053-751.json` byte for byte at revision `260` across all `27` semesters (`SHA-256: AE475C5746222A17A57724828BC7FF6754B5BDE190D12E9B8051885AD105D02E`). [Pass report](docs/SYLLABUS_CHAMPION_TRAINING_15B53.md)
+
+## Syllabus correction marathon follow-up
+
+- **Status** The training-source batch is complete. Saved 516 corrections to existing interpretations and added 100 missing facts across 49 train syllabi from eight Ontario universities. Together with the prior date-role pass, this gives 1,131 review decisions with zero overlap.
+- **Verification** All 49 revision-checked patches applied. An independent process read back the new annotations and audit entries and checked the previous reviews. Protected Lab files, bundled models and the live student database matched their pre-pass hashes.
+- **Evidence** The eligibility inventory, source decisions, saved receipts and annotation backups are under `data/training-lab-2026/marathon5/`. The evaluation-only archive was excluded from this training-source batch. [Pass report](docs/SYLLABUS_DATE_ROLE_MARATHON.md)
+
+## Targeted syllabus correction marathon
+
+- **Status** Idle. Saved 515 new agent-verified date-role corrections across 34 train outlines from seven Ontario universities. Every saved role differs from the stored interpretation and has a source row and a verification receipt.
+- **Verification** All 34 revision-checked patches applied. A readback matched all 515 labels and verification log entries and preserved prior annotations. Splits, datasets, model files, evaluation runs and the live student database matched their pre-pass hashes.
+- **Evidence** Batch decisions, source rows, receipts and annotation backups are under `data/training-lab-2026/marathon4/`. [Pass report](docs/SYLLABUS_DATE_ROLE_MARATHON.md)
+
+## Guided connections and two-week study planning
+
+- **Status** Idle. The approved plan is live on port 3001. [Approved plan](https://chatgpt.com/space/page_b82b83035b008191a29461615d4edfef)
+- **Scope** Guided school connection and import review, visible sync and reconnect states, calendar and Windows polish, optional school dates, and more predictable study with a rolling two-week window and concrete change review.
+- **Decisions** Show displaced study and any shortfall before saving a study-only day off. Offer calendar dates during setup and add them only on confirmation. Direct Microsoft access depends on school consent.
+- **Verification** Build, 220 tests, adaptation smoke, scheduling and workload evaluators, isolated Edge walkthroughs and the packaged Windows fixture passed. The final live build preserved 27 semesters byte for byte at revision 260. [Design and verification](docs/GUIDED_CONNECTIONS_AND_STUDY.md)
+
 ## Windows school imports and provider connections
 
 - **Status** Idle. The Windows school import and account setup are live on port 3001. Outlook and Google OAuth client settings are in ignored local configuration.

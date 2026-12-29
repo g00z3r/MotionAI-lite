@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { instant } from '../shared/calendarTime';
+import { calendarDay } from '../shared/academicCalendar';
+import { displayCourseCode } from '../shared/courseIdentity';
 
 const PLAYWRIGHT_PATH =
   'file:///C:/Users/Anthony/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs';
@@ -148,6 +150,8 @@ async function run() {
     const block15Week = page.locator(`[data-motion-id="study:${short15Id}"]`);
     await block15Week.waitFor({ state: 'visible' });
     await block15Week.scrollIntoViewIfNeeded();
+    assert.match(await block15Week.locator('.time-event-body strong').innerText(),
+      new RegExp('^' + displayCourseCode(ctx.courses[0].code)));
 
     // Verify 15m block in Week view has adaptive density, accessible resize handle, non-overlapping controls, and is draggable
     const b15Rect = await block15Week.boundingBox();
@@ -186,6 +190,8 @@ async function run() {
     // Verify dense 2-lane overlapping 30m block in Week view remains selectable, resizable & opens EventDetails with Change task
     const block30Week = page.locator(`[data-motion-id="study:${short30Id}"]`);
     await block30Week.waitFor({ state: 'visible' });
+    assert.match(await block30Week.locator('.time-event-body strong').innerText(),
+      new RegExp('^' + displayCourseCode(ctx.courses[1].code)));
     assert.ok((await block30Week.locator('.resize-event').count()) === 1, 'Dense overlapping 30m block must retain resize handle');
     await block30Week.locator('.time-event-body').click();
     await page.locator('dialog[open]').waitFor({ state: 'visible' });
@@ -217,6 +223,17 @@ async function run() {
 
     const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert.equal(desktopOverflow, false, 'Expected zero horizontal overflow on desktop');
+    const beforeDayOff = await callService<any>(url, 'getStudentContext', {});
+    await page.getByRole('button', { name: 'Take a day off', exact: true }).click();
+    await page.getByRole('button', { name: 'Review day off', exact: true }).click();
+    const confirmDay = page.getByRole('button', { name: 'Confirm day off', exact: true });
+    await confirmDay.waitFor();
+    assert.deepEqual(await callService<any>(url, 'getStudentContext', {}), beforeDayOff);
+    await confirmDay.click();
+    await page.getByText('Day off and study changes saved.', { exact:true }).waitFor();
+    const afterDayOff = await callService<any>(url, 'getStudentContext', {});
+    assert.deepEqual(afterDayOff.studyDaysOff, [calendarDay(today, 1)]);
+    assert.deepEqual(afterDayOff.commitments, beforeDayOff.commitments);
 
     await context.close();
 

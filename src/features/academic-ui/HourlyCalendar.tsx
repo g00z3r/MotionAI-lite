@@ -171,10 +171,16 @@ export function HourlyCalendar({
     return () => ro.disconnect();
   }, [days.length]);
 
-  const editable = (date: string) => date >= s.today && date >= s.semester.start && date <= s.semester.end;
+  const editable = (date: string) => date >= s.today;
+  const rawMinuteFromEvent = (event: MouseEvent<HTMLDivElement>) =>
+    (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60);
   const minuteFromEvent = (event: MouseEvent<HTMLDivElement>) => {
-    const raw = (event.clientY - event.currentTarget.getBoundingClientRect().top) / (hourHeight / 60);
+    const raw = rawMinuteFromEvent(event);
     return Math.max(0, Math.min(1425, Math.floor(raw / 15) * 15));
+  };
+  const centeredSlotStart = (event: MouseEvent<HTMLDivElement>) => {
+    const raw = rawMinuteFromEvent(event);
+    return Math.max(0, Math.min(1380, Math.round((raw - 30) / 15) * 15));
   };
 
   function begin(event: DragEvent<HTMLElement>, entry: CalendarEntry, mode: Drag['mode']) {
@@ -349,9 +355,9 @@ export function HourlyCalendar({
                       setHoverSlot(null);
                       return;
                     }
-                    const start = minuteFromEvent(event);
+                    const start = centeredSlotStart(event);
                     const end = Math.min(start + 60, 1440);
-                    if (end - start < 30 || now.date === date && start < now.minutes ||
+                    if (end - start < 30 || now.date === date && end <= now.minutes ||
                       entries.some(entry => entry.block && entry.block.start < end && entry.block.end > start)) {
                       setHoverSlot(null);
                       return;
@@ -380,7 +386,7 @@ export function HourlyCalendar({
                   } else {
                     setDragSelection(null);
                     if (draft || !editable(date) || (event.target as HTMLElement).closest('button')) return;
-                    const start = minuteFromEvent(event);
+                    const start = centeredSlotStart(event);
                     setFocusedSlot({ date, start, end: Math.min(1440, start + 60) });
                   }
                 }}
@@ -393,7 +399,7 @@ export function HourlyCalendar({
                 }}
                 onDoubleClick={event => {
                   if (!editable(date) || (event.target as HTMLElement).closest('button')) return;
-                  const start = minuteFromEvent(event);
+                  const start = centeredSlotStart(event);
                   setFocusedSlot(null);
                   setDraft({ date, start, end: Math.min(1440, start + 60) });
                 }}
@@ -462,7 +468,6 @@ export function HourlyCalendar({
                   const canResize = canMoveStudy || canResizeCommitment;
                   const courseCode = courses.get(entry.courseId || '');
                   const title = entryTitle(entry, courseCode);
-                  const compactTitle = courseCode && entry.title.length > 18 ? courseCode : entry.title;
                   const details = entry.label + ' · ' + entryTime(entry) + (entry.result ? ' · ' + entry.result : '');
                   const blockHeight = Math.max(18, Math.round(height(end - start) - 2));
                   const blockWidth = Math.max(40, colWidth / lanes - 4);
@@ -473,9 +478,10 @@ export function HourlyCalendar({
                         ? 'compact'
                         : 'micro';
                   const showTextChange = density === 'full';
-                  const showIconChange = density !== 'full' && blockWidth >= 68;
-                  const showInlineConfirm = blockWidth >= 56;
-                  const displayTitle = density === 'micro' && blockWidth < 115 ? compactTitle : entry.title;
+                  const showIconChange = density !== 'full' && blockWidth >= (courseCode ? 122 : 68);
+                  const showInlineConfirm = blockWidth >= (courseCode ? 100 : 56);
+                  const displayTitle = courseCode && density !== 'full' ? courseCode
+                    : courseCode && !entry.title.startsWith(courseCode) ? courseCode + ' · ' + entry.title : entry.title;
                   return (
                     <div
                       className={
@@ -502,7 +508,7 @@ export function HourlyCalendar({
                       }}
                     >
                       <button
-                        className={'time-event-body' + (isProvisional ? ' has-provisional-controls' : '')}
+                        className={'time-event-body' + (isProvisional && (showInlineConfirm || showTextChange || showIconChange) ? ' has-provisional-controls' : '')}
                         aria-label={title + (isProvisional ? ' · Suggested · ' : ' · ') + details}
                         title={title + ' · ' + details}
                         onClick={e => {
@@ -523,9 +529,6 @@ export function HourlyCalendar({
                         {isProvisional && density === 'full' && (
                           <small>{clockLabel(start)}</small>
                         )}
-                        {!isProvisional && blockHeight >= 60 && blockWidth >= 94 && <span className="time-event-category">
-                          <i aria-hidden="true"/>{courseCode || entry.label}{entry.result ? (entry.result === 'completed' ? ' · Reported' : ' · Missed') : ''}
-                        </span>}
                       </button>
                       {isProvisional && (showInlineConfirm || showTextChange || showIconChange) && (
                         <div className="provisional-controls" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>

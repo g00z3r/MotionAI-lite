@@ -77,7 +77,7 @@ export function EntryRow({
   focus?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const editable = !!s && entry.date >= s.today && entry.date >= s.semester.start && entry.date <= s.semester.end;
+  const editable = !!s && entry.date >= s.today;
   const isProvisional = entry.type === 'study' && !!entry.provisional && !entry.result && editable && !!confirmStudy && !!changeStudy && !!dismissStudy;
   const isJustConfirmed = entry.type === 'study' && justConfirmedId === entry.id;
   const title = entryTitle(entry, code);
@@ -159,7 +159,7 @@ export function EntryRow({
 
 export function Planner({
   s, date, setDate, addEvent, addStudyBlock, selectEntry, moveStudy, resizeStudy,
-  confirmStudy, changeStudy, dismissStudy, justConfirmedId, startOnboarding, previews, saveDraft, reviewStudyPlan, editStudyHours
+  confirmStudy, changeStudy, dismissStudy, justConfirmedId, startOnboarding, previews, saveDraft, reviewStudyPlan, reviewStudyDayOff, editStudyHours
 }: {
   s: StudentContext;
   date: string;
@@ -177,6 +177,7 @@ export function Planner({
   previews: StudySession[];
   saveDraft: import('./CalendarDraft').SaveCalendarDraft;
   reviewStudyPlan: () => void;
+  reviewStudyDayOff: () => void;
   editStudyHours: () => void;
 }) {
   const [view, setView] = useState<View>(() => matchMedia('(max-width: 680px)').matches ? 'Agenda' : 'Week');
@@ -184,6 +185,7 @@ export function Planner({
   const [availability, setAvailability] = useState(false);
   const [scrollTrigger, setScrollTrigger] = useState(0);
   const [draft, setDraft] = useState<CalendarSlot | null>(null);
+  const [dismissedInvite, setDismissedInvite] = useState(false);
   const plannerRoot = useRef<HTMLElement>(null);
   useEffect(() => setDraft(null), [date, view, s.semester.id]);
 
@@ -233,7 +235,7 @@ export function Planner({
   const activeMonth = monthLabel.format(dayDate(date));
   const activeRange = view === 'Month' ? activeMonth : dateRange(first, calendarDay(first, count - 1));
   const outsideSemester = s.today < s.semester.start || s.today > s.semester.end;
-  const canAdd = date >= s.today && date >= s.semester.start && date <= s.semester.end;
+  const canAdd = date >= s.today;
   const newDraft = () => {
     if (canAdd) setDraft({ date, start: 14 * 60, end: 15 * 60 });
     else addEvent({ date });
@@ -295,12 +297,15 @@ export function Planner({
       </div>
     </div>
 
-    {!s.courses.length && startOnboarding && <div className="schedule-notice study-invite">
+    {!s.courses.length && startOnboarding && !dismissedInvite && <div className="schedule-notice study-invite">
       <div>
-        <strong>Your {s.semester.label} calendar is empty</strong>
-        <p>Upload your syllabi to add classes and deadlines automatically.</p>
+        <strong>Using Motion as a calendar</strong>
+        <p>Add work shifts, events, and study blocks anytime — or upload syllabi whenever you’re ready to bring in classes and deadlines.</p>
       </div>
-      <button onClick={startOnboarding}>Upload syllabi</button>
+      <div className="form-actions">
+        <button onClick={startOnboarding}>Upload syllabi</button>
+        <button type="button" className="text-button" onClick={() => setDismissedInvite(true)}>Dismiss</button>
+      </div>
     </div>}
 
     {provisional && <p className="quiet">Study on days beyond your confirmed work roster is tentative.</p>}
@@ -341,13 +346,13 @@ export function Planner({
       </div>
       <CalendarSidebar s={s} date={date} setDate={setDate} types={types} previews={previews} code={code}
         selectEntry={selectEntry} showAgenda={day => { setDate(day); setView('Agenda'); }}
-        reviewStudyPlan={reviewStudyPlan} editStudyHours={editStudyHours}/>
+        reviewStudyPlan={reviewStudyPlan} reviewStudyDayOff={reviewStudyDayOff} editStudyHours={editStudyHours}/>
     </div>
   </section>;
 }
 
 function CalendarSidebar({
-  s, date, setDate, types, previews, code, selectEntry, showAgenda, reviewStudyPlan, editStudyHours
+  s, date, setDate, types, previews, code, selectEntry, showAgenda, reviewStudyPlan, reviewStudyDayOff, editStudyHours
 }: {
   s: StudentContext;
   date: string;
@@ -358,6 +363,7 @@ function CalendarSidebar({
   selectEntry: (entry: CalendarEntry) => void;
   showAgenda: (date: string) => void;
   reviewStudyPlan: () => void;
+  reviewStudyDayOff: () => void;
   editStudyHours: () => void;
 }) {
   const selectedMonth = date.slice(0, 7) + '-01';
@@ -437,6 +443,7 @@ function CalendarSidebar({
       {studyMinutes > 0 && <p><strong>{studyDuration}</strong> on the calendar this week</p>}
       <div className="planner-study-actions">
         <button type="button" className="secondary" onClick={reviewStudyPlan}>Preview plan</button>
+        <button type="button" className="text-button" onClick={reviewStudyDayOff}>Take a day off</button>
         <button type="button" className="text-button" onClick={editStudyHours}>Study hours</button>
       </div>
     </section>

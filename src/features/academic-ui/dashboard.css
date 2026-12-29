@@ -10,24 +10,24 @@
 }
 
 :root[data-appearance="original"] {
-  --paper: #f0f0f8;
-  --surface-subtle: #f8f6fc;
-  --ink: #242631;
-  --muted: #55596d;
-  --line: #e0e2ec;
-  --strong-line: #8990a5;
-  --accent: #4964a2;
-  --accent-hover: #3c548c;
-  --accent-ink: #3a548f;
-  --accent-soft: #e9edf9;
-  --accent-line: #9caed5;
-  --dashboard-rail: #f8faffc7;
-  --dashboard-shadow: #30375412;
+  --paper: #f1f4fa;
+  --surface-subtle: #f7f9fd;
+  --ink: #1f2430;
+  --muted: #52596c;
+  --line: #dde3ee;
+  --strong-line: #828da3;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #1e4fc2;
+  --accent-soft: #e8f0fe;
+  --accent-line: #93b4f8;
+  --dashboard-rail: #f8faffd4;
+  --dashboard-shadow: #1e2d4d14;
   --dashboard-canvas:
-    radial-gradient(ellipse 70% 50% at 94% 1%, #fceee8 0%, transparent 90%),
-    radial-gradient(ellipse 68% 65% at 5% 3%, #e2ecfa 0%, transparent 92%),
-    radial-gradient(ellipse 75% 45% at 16% 100%, #f0e5fb 0%, transparent 94%),
-    linear-gradient(144deg, #f0f2f9 12%, #f8f4f9 71%, #f3effa);
+    radial-gradient(ellipse 68% 52% at 94% 2%, #eef4ff 0%, transparent 88%),
+    radial-gradient(ellipse 68% 65% at 5% 3%, #dfeafa 0%, transparent 90%),
+    radial-gradient(ellipse 75% 45% at 16% 100%, #e7f0fc 0%, transparent 92%),
+    linear-gradient(148deg, #eff3fa 10%, #f6f8fc 68%, #eef3fb);
   --ev-class-bg: #c6e6f7;
   --ev-class-accent: #3580ad;
   --ev-class-ink: #17374d;
@@ -52,10 +52,86 @@
   --ev-opportunity-bg: #f4d0e5;
   --ev-opportunity-accent: #a05788;
   --ev-opportunity-ink: #5b2a4b;
-  --ev-provisional-bg: #f7f2fc;
-  --ev-provisional-border: #9780c7;
-  --ev-confirmed-bg: #ddd0f5;
-  --ev-confirmed-border: #a081c9;
+  --ev-provisional-bg: #f4f7fd;
+  --ev-provisional-border: #7b9be0;
+  --ev-confirmed-bg: #dce7fb;
+  --ev-confirmed-border: #6d90de;
+}
+
+/* Curated Blue & Purple Accent Shades (Light & Original) */
+:root[data-palette="cobalt"] {
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #1e4fc2;
+  --accent-soft: #e8f0fe;
+  --accent-line: #93b4f8;
+}
+:root[data-palette="indigo"] {
+  --accent: #4338ca;
+  --accent-hover: #3730a3;
+  --accent-ink: #3a30b0;
+  --accent-soft: #ebeafd;
+  --accent-line: #a5a1f3;
+}
+:root[data-appearance="original"][data-palette="indigo"] {
+  --dashboard-canvas:
+    radial-gradient(ellipse 68% 52% at 94% 2%, #eef0ff 0%, transparent 88%),
+    radial-gradient(ellipse 68% 65% at 5% 3%, #e0e7fb 0%, transparent 90%),
+    radial-gradient(ellipse 75% 45% at 16% 100%, #ebe9fc 0%, transparent 92%),
+    linear-gradient(148deg, #eff1fa 10%, #f6f6fc 68%, #eff1fb);
+}
+:root[data-palette="slate"] {
+  --accent: #335c81;
+  --accent-hover: #274866;
+  --accent-ink: #2b4e6e;
+  --accent-soft: #e8eff5;
+  --accent-line: #9cb7cf;
+}
+:root[data-appearance="original"][data-palette="slate"] {
+  --dashboard-canvas:
+    radial-gradient(ellipse 68% 52% at 94% 2%, #edf3f7 0%, transparent 88%),
+    radial-gradient(ellipse 68% 65% at 5% 3%, #e1ebf2 0%, transparent 90%),
+    linear-gradient(148deg, #eff3f6 10%, #f7f9fb 68%, #edf2f6);
+}
+:root[data-palette="violet"] {
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-ink: #5d22be;
+  --accent-soft: #f0e9fe;
+  --accent-line: #bda3f8;
+}
+:root[data-appearance="original"][data-palette="violet"] {
+  --dashboard-canvas:
+    radial-gradient(ellipse 68% 52% at 94% 2%, #f5edff 0%, transparent 88%),
+    radial-gradient(ellipse 68% 65% at 5% 3%, #ebe6fc 0%, transparent 90%),
+    linear-gradient(148deg, #f3f0fa 10%, #f9f6fd 68%, #f1ecfb);
+}
+:root[data-palette="amethyst"] {
+  --accent: #7e3f8f;
+  --accent-hover: #673275;
+  --accent-ink: #6d347c;
+  --accent-soft: #f4eaf7;
+  --accent-line: #c9a3d4;
+}
+:root[data-appearance="original"][data-palette="amethyst"] {
+  --dashboard-canvas:
+    radial-gradient(ellipse 68% 52% at 94% 2%, #faeff7 0%, transparent 88%),
+    radial-gradient(ellipse 68% 65% at 5% 3%, #f0e8f8 0%, transparent 90%),
+    linear-gradient(148deg, #f5eff8 10%, #faf6fb 68%, #f4edf8);
+}
+:root[data-palette="periwinkle"] {
+  --accent: #4964a2;
+  --accent-hover: #3c548c;
+  --accent-ink: #3a548f;
+  --accent-soft: #e9edf9;
+  --accent-line: #9caed5;
+}
+:root[data-appearance="original"][data-palette="periwinkle"] {
+  --dashboard-canvas:
+    radial-gradient(ellipse 70% 50% at 94% 1%, #fceee8 0%, transparent 90%),
+    radial-gradient(ellipse 68% 65% at 5% 3%, #e2ecfa 0%, transparent 92%),
+    radial-gradient(ellipse 75% 45% at 16% 100%, #f0e5fb 0%, transparent 94%),
+    linear-gradient(144deg, #f0f2f9 12%, #f8f4f9 71%, #f3effa);
 }
 
 :root[data-appearance="dark"] {
@@ -63,31 +139,55 @@
   --dashboard-shadow: #0000003d;
   --dashboard-canvas: var(--paper);
 }
+:root[data-appearance="dark"][data-palette="cobalt"] {
+  --accent: #6ea0ff;
+  --accent-hover: #8bb4ff;
+  --accent-ink: #9cc0ff;
+  --accent-soft: #1f2b44;
+  --accent-line: #3e5b94;
+}
+:root[data-appearance="dark"][data-palette="indigo"] {
+  --accent: #8b88ff;
+  --accent-hover: #a2a0ff;
+  --accent-ink: #b2b0ff;
+  --accent-soft: #262646;
+  --accent-line: #4e4d94;
+}
+:root[data-appearance="dark"][data-palette="slate"] {
+  --accent: #7db0d8;
+  --accent-hover: #96c2e3;
+  --accent-ink: #aad0ec;
+  --accent-soft: #202d3a;
+  --accent-line: #43627e;
+}
+:root[data-appearance="dark"][data-palette="violet"] {
+  --accent: #a78bfa;
+  --accent-hover: #bba4fc;
+  --accent-ink: #c8b6fd;
+  --accent-soft: #2d2444;
+  --accent-line: #5d4796;
+}
+:root[data-appearance="dark"][data-palette="amethyst"] {
+  --accent: #c58ad6;
+  --accent-hover: #d4a3e2;
+  --accent-ink: #dfb7ea;
+  --accent-soft: #33243b;
+  --accent-line: #6d4a7d;
+}
+:root[data-appearance="dark"][data-palette="periwinkle"] {
+  --accent: #8fa4e8;
+  --accent-hover: #a6b7f0;
+  --accent-ink: #b3c4f7;
+  --accent-soft: #262e42;
+  --accent-line: #4d5d85;
+}
 
 .workspace-shell .nav-mark {
-  display: block; position: relative; width: 16px; height: 16px; color: currentColor; flex: 0 0 auto;
+  display: inline-grid; place-items: center; width: 20px; height: 20px; color: currentColor; flex: 0 0 auto;
 }
-.nav-mark::before, .nav-mark::after { content: ''; position: absolute; }
-.nav-mark-today::before {
-  inset: 2px auto auto 2px; width: 5px; height: 5px; border-radius: 1.4px; background: currentColor;
-  box-shadow: 7px 0 currentColor, 0 7px currentColor, 7px 7px currentColor;
+.workspace-shell .nav-mark svg {
+  display: block; width: 18px; height: 18px; flex: none;
 }
-.nav-mark-calendar::before { inset: 2px 0 0; border: 1.5px solid; border-radius: 3px; }
-.nav-mark-calendar::after {
-  top: 6px; inset-inline: 2px; height: 1.5px; background: currentColor;
-  box-shadow: 0 4px 0 -0.28px currentColor;
-}
-.nav-mark-courses::before { inset: 1px 1px 1px 2px; border: 1.5px solid; border-radius: 2px 4px 4px 2px; }
-.nav-mark-courses::after { width: 1.5px; height: 11px; background: currentColor; top: 2px; left: 5px; }
-.nav-mark-progress::before { inset: 1px; border: 1.5px solid; border-radius: 50%; }
-.nav-mark-progress::after { width: 5px; height: 5px; top: 3px; left: 7px; border-left: 1.5px solid; border-bottom: 1.5px solid; }
-.nav-mark-connections::before, .nav-mark-connections::after {
-  width: 9px; height: 6px; border: 1.5px solid; border-radius: 5px; transform: rotate(-42deg);
-}
-.nav-mark-connections::before { top: 1px; left: 6px; }
-.nav-mark-connections::after { bottom: 1px; left: 1px; }
-.nav-mark-settings::before { inset: 1px; border: 2px dotted; border-radius: 50%; }
-.nav-mark-settings::after { inset: 5px; border: 1.5px solid; border-radius: 50%; }
 
 .workspace-bar {
   display: flex; justify-content: space-between; align-items: center; gap: .85rem;
@@ -249,10 +349,44 @@
   background: linear-gradient(155deg, color-mix(in srgb, var(--event-bg) 67%, var(--surface)), var(--event-bg) 75%);
   transition: background-color 145ms var(--dashboard-timing), box-shadow 145ms var(--dashboard-timing);
 }
-:root[data-appearance="original"] .planner .entry-class {
-  --event-bg: color-mix(in srgb, var(--course-color, #3f9dca) 37%, #fdfcff);
-  --event-accent: color-mix(in srgb, var(--course-color, #3f9dca) 77%, #2d3b56);
-  --event-ink: #243148;
+/* Preserve per-course colors across Original, Light, and Dark modes */
+.entry-class[style*="--course-color"],
+.entry-study[style*="--course-color"]:not(.is-provisional),
+.entry-deadline[style*="--course-color"] {
+  --event-bg: color-mix(in srgb, var(--course-color) 32%, #ffffff);
+  --event-accent: color-mix(in srgb, var(--course-color) 82%, #1d293f);
+  --event-ink: color-mix(in srgb, var(--course-color) 34%, #182235);
+}
+:root[data-appearance="light"] .entry-class[style*="--course-color"],
+:root[data-appearance="light"] .entry-study[style*="--course-color"]:not(.is-provisional),
+:root[data-appearance="light"] .entry-deadline[style*="--course-color"] {
+  --event-bg: color-mix(in srgb, var(--course-color) 25%, #ffffff);
+  --event-accent: color-mix(in srgb, var(--course-color) 86%, #162033);
+  --event-ink: color-mix(in srgb, var(--course-color) 36%, #141c2b);
+}
+:root[data-appearance="dark"] .entry-class[style*="--course-color"],
+:root[data-appearance="dark"] .entry-study[style*="--course-color"]:not(.is-provisional),
+:root[data-appearance="dark"] .entry-deadline[style*="--course-color"] {
+  --event-bg: color-mix(in srgb, var(--course-color) 34%, #1b1f29);
+  --event-accent: color-mix(in srgb, var(--course-color) 80%, #ffffff);
+  --event-ink: color-mix(in srgb, var(--course-color) 18%, #f3f7ff);
+}
+:root[data-appearance="dark"] .planner .time-event[style*="--course-color"],
+:root[data-appearance="dark"] .planner .untimed-entry[style*="--course-color"],
+:root[data-appearance="dark"] .planner .month-event[style*="--course-color"] {
+  border-color: color-mix(in srgb, var(--event-accent) 44%, transparent);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--event-bg) 88%, #2a3040), var(--event-bg) 80%);
+}
+.planner .time-event.is-provisional[style*="--course-color"],
+.planner .month-event.is-provisional[style*="--course-color"] {
+  --event-accent: color-mix(in srgb, var(--course-color) 76%, var(--ink));
+  border-color: color-mix(in srgb, var(--course-color) 65%, var(--surface));
+}
+.sidebar-event[style*="--course-color"] {
+  background: color-mix(in srgb, var(--event-bg) 78%, var(--surface));
+}
+.sidebar-event[style*="--course-color"]:hover:not(:disabled) {
+  background: var(--event-bg);
 }
 .planner .time-event:hover { box-shadow: 0 2px 5px var(--dashboard-shadow); }
 .planner .time-event.is-provisional, .planner .month-event.is-provisional {
@@ -270,18 +404,16 @@
 .planner .time-event.has-roomy-card:not(.is-provisional) .time-event-body strong {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
 }
-.time-event-category {
-  display: flex; gap: .23rem; align-items: center; margin-top: auto; padding-top: .18rem;
-  font-size: .62rem; line-height: 1.05; font-weight: 660; white-space: nowrap; overflow: hidden; max-width: 100%;
-}
-.time-event-category i { display: block; background: var(--course-color, var(--event-accent)); width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .planner .time-event.event-completed { border-bottom: 2px solid var(--success); }
 .planner .time-event.event-missed { border-bottom: 2px dashed var(--warning-accent); }
 .time-slot-hover {
-  position: absolute; inset-inline: 4px; display: grid; place-items: center;
-  border: 1px dashed var(--strong-line); border-radius: .65rem; background: var(--dashboard-pane);
-  color: var(--muted); font-size: 1.25rem; pointer-events: none; animation: workspace-reveal 110ms var(--dashboard-timing);
+  position: absolute; inset-inline: 4px; display: flex; align-items: center; justify-content: center;
+  border: 1.5px dashed var(--accent-line); border-radius: .65rem;
+  background: color-mix(in srgb, var(--accent-soft) 58%, var(--dashboard-pane));
+  color: var(--accent-ink); font-size: 1.25rem; line-height: 1; pointer-events: none;
+  animation: workspace-reveal 110ms var(--dashboard-timing);
 }
+.time-slot-hover span { display: block; line-height: 1; transform: translateY(-0.5px); }
 .planner .time-slot-focused { border-radius: .65rem; }
 .planner .month-weekday { background: var(--dashboard-pane); }
 .planner .month-cell { border-color: var(--dashboard-grid); }

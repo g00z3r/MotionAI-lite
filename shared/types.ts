@@ -81,7 +81,12 @@ export type CommitmentChange =
   | { kind: 'edit'; id: ID; title: string; start: Timestamp; end: Timestamp; category?:EventCategory;allDay?:boolean;applyIfUnchanged?:boolean }
   | { kind: 'remove'; id: ID };
 export interface StudyShortfall { assessmentId: ID; minutes: number; estimateMinutes?:number }
-export interface ScheduleChangeProposal { id: ID; sourceRevision: number; reason: string; intent?: ScheduleIntent; range?: { start: LocalDate; end: LocalDate }; commitmentChange?: CommitmentChange; repairDates?:LocalDate[]; releaseAssessments?:ID[]; changes: ScheduleChange[]; severity: 'minor' | 'major'; status: 'pending' | 'applied' | 'discarded'; unscheduledMinutes: number; studyShortfalls?: StudyShortfall[]; studyLimitException?: boolean }
+export interface StudyPlanRequest {
+  reason: string;
+  dayOff?: LocalDate;
+  preferences?: { planning: StudyPlanning; availability: Availability[] };
+}
+export interface ScheduleChangeProposal { id: ID; sourceRevision: number; reason: string; intent?: ScheduleIntent; range?: { start: LocalDate; end: LocalDate }; commitmentChange?: CommitmentChange; repairDates?:LocalDate[]; releaseAssessments?:ID[]; changes: ScheduleChange[]; severity: 'minor' | 'major'; status: 'pending' | 'applied' | 'discarded'; unscheduledMinutes: number; studyShortfalls?: StudyShortfall[]; studyLimitException?: boolean; studyPlan?: StudyPlanRequest }
 export interface AcademicProgress { completedMinutes: number; plannedMinutes: number; completedSessions: number; averageGrade: number; flexibleAssessments?:{id:ID;completed:number;required?:number;before?:LocalDate;completedBefore?:number;requiredBefore?:number}[] }
 export interface StudentContext extends WorkspaceContext { revision: number; today: LocalDate; clock?: WorkspaceClock; profile: StudentProfile; courses: Course[]; assessments: Assessment[]; goals: AcademicGoal[]; availability: Availability[]; commitments: Commitment[]; sessions: StudySession[]; logs: StudyLog[]; checkIns: DailyCheckIn[]; proposals: ScheduleChangeProposal[]; legacyStudyPlan?:true }
 export interface Schedule { sessions: StudySession[]; commitments: Commitment[]; assessments: Assessment[]; deadlines?: (Omit<Assessment,'weightPercent'>&{weightPercent:number|null})[]; activities?: AcademicOccurrence[] }
@@ -156,6 +161,11 @@ export interface CourseDocument { knowledge?:AcademicDocumentFact[]; id: string;
 export interface WorkspaceContext { semester: Semester; documents: CourseDocument[] }
 export interface StudentContext { learningResponses?:LearningResponse[] }
 export interface StudentContext { calendarImports?:import('./integrations').CalendarImportReceipt[] }
+export interface StudentContext {
+  studyDaysOff?: LocalDate[];
+  studySuggestionsThrough?: LocalDate;
+  schoolDates?: import('./registrarDates').RegistrarDate[];
+}
 export interface StudentContext {
   lmsImports?:import('./integrations').LmsReceipt[];
   integrationUpdates?:import('./integrations').IntegrationUpdate[];

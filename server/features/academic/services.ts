@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ApplicationServices } from '../../../shared/services';
-import type { CommitmentChange, ScheduleChangeProposal, StudentContext, StudySession, ScheduleChange, StudyReport } from '../../../shared/types';
+import type { CommitmentChange, ScheduleChangeProposal, StudentContext, StudySession, ScheduleChange, StudyReport, StudyPlanRequest } from '../../../shared/types';
 import type { Store } from '../../core/store';
 import { requireRecord, ServiceError } from '../../core/errors';
 
@@ -13,6 +13,47 @@ import { academicDeadlines, academicOccurrences } from '../../../shared/academic
 import { workloadModel } from './workloadEstimate';
 import { reservationCheck } from './workloadForecast';
 import { evaluateCourseGrade } from '../../../shared/gradingEngine';
+import { studyPlanSchema } from '../../core/validation';
+import { resolveClock } from '../../../shared/clock';
+
+const horizonEnd = (state: StudentContext) => {
+  const through = addDays(state.today, 13);
+  return state.semester.end < through ? state.semester.end : through;
+};
+const stagedStudyPlans = new Map<string, { semester: string; workspace: string; expires: number; proposal: ScheduleChangeProposal }>();
+const extending = new Set<string>();
+
+function stageStudyPlanInput(state: StudentContext, input: StudyPlanRequest) {
+  if (input.dayOff) {
+    if (input.dayOff < state.today || input.dayOff < state.semester.start || input.dayOff > horizonEnd(state)) {
+      throw new ServiceError('INVALID_DATE', 'Choose a day within the next two weeks of this semester.');
+    }
+    state.studyDaysOff = [...new Set([...(state.studyDaysOff ?? []), input.dayOff])].sort();
+  }
+  if (input.preferences) {
+    state.profile.studyPlanning = input.preferences.planning;
+    savePlanningAvailability(state, { availability: input.preferences.availability }, false);
+  }
+}
+
+function previewStudyPlan(store: Store, raw: StudyPlanRequest) {
+  const input = studyPlanSchema.parse(raw);
+  const draft = store.read();
+  const through = horizonEnd(draft);
+  stageStudyPlanInput(draft, input);
+  const clock = resolveClock(draft.profile.timezone, draft.clock);
+  const notBefore = clock.date === draft.today ? clock.nowMs : undefined;
+  const proposal = propose(draft, input.reason, draft.today, through, undefined, input.dayOff ? { repairDates: [input.dayOff] } : {}, notBefore);
+  proposal.sourceRevision = draft.revision;
+  proposal.studyPlan = input;
+  proposal.range = { start: draft.today, end: through };
+  proposal.severity = 'major';
+  const now = Date.now();
+  for (const [id, row] of stagedStudyPlans) if (row.expires <= now) stagedStudyPlans.delete(id);
+  if (stagedStudyPlans.size >= 60) stagedStudyPlans.delete(stagedStudyPlans.keys().next().value!);
+  stagedStudyPlans.set(proposal.id, { semester: draft.semester.id, workspace: store.uploadDirectory, expires: now + 30 * 60_000, proposal });
+  return proposal;
+}
 
 function automaticStudy(state: StudentContext) {
   const reserved = reservationCheck(state);
@@ -53,9 +94,10 @@ function retainRemainingStudy(state:StudentContext, assessmentIds:string[]) {
   const revised = new Map<string,StudySession|null>();
   const model=workloadModel(state);
   const isReserved = reservationCheck(state);
+  const logged = new Set(state.logs.map(log => log.sessionId));
   for (const assessment of model.deadlines.filter(a=>assessmentIds.includes(a.id))) {
     let remaining = assessment.gradePercent!==null ? 0 : model.estimate(assessment).remaining;
-    const future = state.sessions.filter(s=>s.assessmentId===assessment.id&&s.status==='planned'&&s.date>=state.today)
+    const future = state.sessions.filter(s=>s.assessmentId===assessment.id&&s.status==='planned'&&s.date>=state.today&&!logged.has(s.id))
       .sort((a,b)=>Number(isReserved(b))-Number(isReserved(a))||a.date.localeCompare(b.date)||(a.mode==='timed'?Date.parse(a.start):Infinity)-(b.mode==='timed'?Date.parse(b.start):Infinity));
     for (const session of future) {
       if (!remaining) { revised.set(session.id,null); continue; }
@@ -75,13 +117,13 @@ function dateExceedsCapacity(state: StudentContext, sessions: StudySession[], da
   catch { return true; }
 }
 
-function propose(state: StudentContext, reason: string, start: string, end: string, intent?: import('../../../shared/types').ScheduleIntent, adjustment:Adjustment={}): ScheduleChangeProposal {
+function propose(state: StudentContext, reason: string, start: string, end: string, intent?: import('../../../shared/types').ScheduleIntent, adjustment:Adjustment={}, notBefore?: number): ScheduleChangeProposal {
   const result = adjustment.releaseAssessments && adjustment.repairDates?.length ?
     allocate({...state,sessions:retainRemainingStudy(state,adjustment.releaseAssessments)},start,end,intent,new Set(adjustment.repairDates))
     : adjustment.releaseAssessments ? {
       sessions:retainRemainingStudy(state,adjustment.releaseAssessments),unscheduledMinutes:0,studyShortfalls:[],studyLimitException:false
     } : adjustment.repairDates?.length===0 ? {sessions:state.sessions,unscheduledMinutes:0,studyShortfalls:[],studyLimitException:false}
-      : allocate(state,start,end,intent,adjustment.repairDates&&new Set(adjustment.repairDates));
+      : allocate(state,start,end,intent,adjustment.repairDates&&new Set(adjustment.repairDates),notBefore);
   const changes: ScheduleChange[]=[];
   const next=new Map(result.sessions.map(s=>[s.id,s]));
   for(const before of state.sessions) {
@@ -92,7 +134,10 @@ function propose(state: StudentContext, reason: string, start: string, end: stri
   for(const after of next.values()) changes.push({id:randomUUID(),sessionId:after.id,before:null,after:structuredClone(after),reason});
   const meaningfulShortfall = !!state.profile.studyPlanning && changes.length > 0 && result.unscheduledMinutes > 0;
   const severity = !result.studyLimitException && !meaningfulShortfall && minor(changes,state) ? 'minor' : 'major';
-  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),...adjustment,changes,severity,status:'pending',unscheduledMinutes:result.unscheduledMinutes,studyShortfalls:result.studyShortfalls,
+  const reserved = reservationCheck(state);
+  const protectsStudy = adjustment.releaseAssessments && changes.some(change => change.before &&
+    (reserved(change.before) || change.before.userPlaced || change.before.blockKind || change.before.seriesId));
+  const proposal: ScheduleChangeProposal={id:randomUUID(),sourceRevision:state.revision+1,reason,...(intent?{intent}:{}),...adjustment,changes,severity:protectsStudy?'major':severity,status:'pending',unscheduledMinutes:result.unscheduledMinutes,studyShortfalls:result.studyShortfalls,
     ...(result.studyLimitException ? {studyLimitException:true} : {})};
   state.proposals.push(proposal);
   return proposal;
@@ -163,7 +208,9 @@ export function previewAfterEdit(state: StudentContext, reason: string, adjustme
   if (!requested && settings?.mode === 'on-request' && !adjustment.repairDates && !adjustment.releaseAssessments) return;
   const hasActivePlan = state.sessions.length > 0 || state.proposals.some(p => p.status === 'applied' && p.changes.length > 0);
   if (hasActivePlan) {
-    settleDraftMinor(state, propose(state, reason, state.today, state.semester.end, undefined, adjustment));
+    const end = settings?.availabilityConfirmed && settings.mode === 'timed' && !adjustment.repairDates
+      ? horizonEnd(state) : state.semester.end;
+    settleDraftMinor(state, propose(state, reason, state.today, end, undefined, adjustment));
   } else if (settings?.availabilityConfirmed && settings.mode === 'timed' && state.availability.length) {
     syncStudySuggestions(state, reason);
   }
@@ -179,9 +226,11 @@ export function syncStudySuggestions(state: StudentContext, reason: string) {
     return;
   }
   if (!settings?.availabilityConfirmed || settings.mode !== 'timed' || !state.courses.length) return;
-  const proposal = propose(state, reason, state.today, state.semester.end);
+  const through = horizonEnd(state);
+  const proposal = propose(state, reason, state.today, through);
   if (!proposal.changes.length) {
     state.proposals.pop();
+    state.studySuggestionsThrough = through;
     return;
   }
   if (!proposal.studyLimitException && onlyAutomaticStudyChanges(state, proposal.changes)) {
@@ -189,9 +238,25 @@ export function syncStudySuggestions(state: StudentContext, reason: string) {
   } else {
     proposal.severity = 'major';
   }
-  settleDraftMinor(state, proposal);
+  if (settleDraftMinor(state, proposal).status === 'applied') state.studySuggestionsThrough = through;
 }
 function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposal): ScheduleChangeProposal {
+  if (proposal.releaseAssessments?.length && !proposal.repairDates?.length) {
+    const historic = new Set(state.logs.map(log => log.sessionId));
+    const reserved = reservationCheck(state);
+    const freed = proposal.changes.filter(({ before, after }) => before && !after &&
+      !reserved(before) && !before.userPlaced && !before.blockKind && !before.seriesId && !historic.has(before.id));
+    if (freed.length && proposal.severity === 'major' && freed.length < proposal.changes.length) {
+      const ids = new Set(freed.map(change => change.sessionId));
+      state.sessions = state.sessions.filter(session => !ids.has(session.id));
+      proposal.changes = proposal.changes.filter(change => !ids.has(change.sessionId));
+      state.proposals.splice(state.proposals.indexOf(proposal), 0, {
+        ...proposal, id: randomUUID(), changes: freed, severity: 'minor', status: 'applied'
+      });
+    }
+    if (freed.length && state.profile.studyPlanning?.mode === 'timed' && state.profile.studyPlanning.availabilityConfirmed &&
+        !state.studySuggestionsThrough) state.studySuggestionsThrough = horizonEnd(state);
+  }
   if(proposal.severity==='minor') {
     // Preview and application share one Store transaction here.
     proposal.sourceRevision=state.revision;
@@ -203,6 +268,16 @@ function settleDraftMinor(state: StudentContext, proposal: ScheduleChangeProposa
 // Atomic helper for C: preview and apply only the existing minor/no-change policy.
 export function reportAdjustment(state: StudentContext, reports:StudyReport[], confidenceChanged=false): Adjustment {
   const onRequest = state.profile.studyPlanning?.mode === 'on-request';
+  const finished = reports.filter(report => report.outcome === 'finished');
+  if (finished.length && finished.length === reports.length) {
+    const assessmentIds = [...new Set(finished.flatMap(report => {
+      const id = state.sessions.find(session => session.id === report.sessionId)?.assessmentId;
+      return id ? [id] : [];
+    }))];
+    const trimmed = assessmentIds.length ? retainRemainingStudy(state, assessmentIds) : state.sessions;
+    const repairDates = dateExceedsCapacity(state, trimmed, state.today) ? [state.today] : [];
+    return assessmentIds.length ? { releaseAssessments: assessmentIds, ...(repairDates.length && { repairDates }) } : { repairDates };
+  }
   if (onRequest && !reports.some(report => report.outcome === 'finished' || report.outcome === 'progress')) {
     return dateExceedsCapacity(state, state.sessions, state.today) ? {repairDates:[state.today]} : {repairDates:[]};
   }
@@ -244,6 +319,7 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   if(proposal.sourceRevision!==state.revision) throw new ServiceError('STALE_PROPOSAL','State changed. Preview a fresh proposal.');
   if((proposal.severity==='major' || !minor(proposal.changes,state)) && !approved) throw new ServiceError('APPROVAL_REQUIRED','Approve this major change first.');
   if (proposal.commitmentChange) stageCommitment(state, proposal.commitmentChange);
+  if (proposal.studyPlan) stageStudyPlanInput(state, proposal.studyPlan);
   const sessions=new Map(state.sessions.map(s=>[s.id,structuredClone(s)]));
   const dates=new Set<string>(), changed=new Set<string>();
   for(const change of proposal.changes) {
@@ -261,12 +337,29 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
   const result=[...sessions.values()];
   validateSchedule(state,result,dates);
   state.sessions=result;
+  if (proposal.studyPlan && !proposal.studyPlan.dayOff && state.profile.studyPlanning?.mode === 'timed' &&
+      state.profile.studyPlanning.availabilityConfirmed) {
+    state.studySuggestionsThrough = proposal.range?.end ?? horizonEnd(state);
+    delete state.legacyStudyPlan;
+  }
   if (state.legacyStudyPlan && !proposal.repairDates && !proposal.releaseAssessments && (!proposal.range || (proposal.range.start<=state.today && proposal.range.end>=state.profile.semesterEnd))) {
     delete state.legacyStudyPlan;
   }
   proposal.status='applied';
   return proposal;
-}export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'previewCommitmentChange' | 'discardScheduleProposal' | 'refreshScheduleProposal' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'simulateScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
+}
+
+function canExtend(state: StudentContext) {
+  const settings = state.profile.studyPlanning;
+  const through = horizonEnd(state);
+  return state.clock?.mode !== 'simulated' && !state.legacyStudyPlan && settings?.mode === 'timed' &&
+    settings.availabilityConfirmed && state.courses.length && state.availability.length &&
+    through >= state.semester.start && through >= state.today &&
+    (!state.studySuggestionsThrough || state.studySuggestionsThrough < through) &&
+    !state.proposals.some(row => row.status === 'pending' && row.sourceRevision === state.revision);
+}
+
+export function academicServices(store: Store): Pick<ApplicationServices, 'importSyllabus' | 'generateSemesterPlan' | 'getSchedule' | 'previewCommitmentChange' | 'discardScheduleProposal' | 'refreshScheduleProposal' | 'recordGrade' | 'updateAcademicGoal' | 'previewScheduleChanges' | 'previewStudyPlan' | 'extendStudyPlan' | 'simulateScheduleChanges' | 'applyScheduleChanges' | 'getAcademicProgress'> {
   return {
     async importSyllabus(input) {
       return importSyllabus(input, store.read());
@@ -292,6 +385,26 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       return assessment;
     }),
     updateAcademicGoal: input => store.mutate(state => saveGoal(state,input)),
+    async previewStudyPlan(input) { return previewStudyPlan(store, input); },
+    async extendStudyPlan() {
+      const current = store.read();
+      const key = store.uploadDirectory + ':' + current.semester.id;
+      if (!canExtend(current) || extending.has(key)) return { extended: false };
+      extending.add(key);
+      try {
+        return await store.mutate(state => {
+          if (!canExtend(state)) return { extended: false };
+          const end = horizonEnd(state);
+          const start = state.studySuggestionsThrough ? addDays(state.studySuggestionsThrough, 1) : state.today;
+          const result = allocate(state, start, end, {}, undefined, Date.now(), true);
+          const existing = new Set(state.sessions.map(session => session.id));
+          validateSchedule(state, result.sessions, new Set(result.sessions.filter(session => !existing.has(session.id)).map(session => session.date)));
+          state.sessions = result.sessions;
+          state.studySuggestionsThrough = end;
+          return { extended: true };
+        });
+      } finally { extending.delete(key); }
+    },
     previewScheduleChanges: ({ reason, intent, applyIfSimple }) => store.mutate(state => {
       const proposal = preview(state, reason, intent);
       const {changes} = proposal;
@@ -328,7 +441,21 @@ export function apply(state: StudentContext, proposalId: string, approved: boole
       proposal.range = previous.range;
       return proposal;
     }),
-    applyScheduleChanges: ({ proposalId, approved }) => store.mutate(state => apply(state, proposalId, approved)),
+    async applyScheduleChanges({ proposalId, approved }) {
+      const staged = stagedStudyPlans.get(proposalId);
+      const result = await store.mutate(state => {
+        if (staged && !state.proposals.some(row => row.id === proposalId)) {
+          if (staged.workspace !== store.uploadDirectory || staged.semester !== state.semester.id || staged.expires <= Date.now() ||
+              staged.proposal.range?.start !== state.today) {
+            throw new ServiceError('STALE_PROPOSAL', 'Refresh the study preview for this semester.');
+          }
+          state.proposals.push(structuredClone(staged.proposal));
+        }
+        return apply(state, proposalId, approved);
+      });
+      if (staged) stagedStudyPlans.delete(proposalId);
+      return result;
+    },
     async getAcademicProgress() {
       const state = store.read();
       const gradedCourses=state.courses.filter(c=>!c.details?.gradingMode||c.details.gradingMode==='weighted');

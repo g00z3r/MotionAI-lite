@@ -88,9 +88,10 @@ function ConnectionCard({ source, editor, disabled, act, reconnect, review }: Ca
     <div className="connection-source-heading">
       <h3>{connectedLabels[source.provider]} · {source.name}</h3>
       <small>{source.paused ? 'Paused' : source.state === 'reconnect' ? 'Sign in again'
-        : source.state === 'setup' ? 'Finish setup' : source.lastChecked
-          ? `Checked ${dateTime(source.lastChecked, editor.s.profile.timezone)}`
-          : 'Waiting for first sync'}{source.pending ? ` · ${source.pending} for review` : ''}</small>
+        : source.state === 'unavailable' ? 'Temporarily unavailable'
+        : source.state === 'setup' ? 'Finish setup' : source.pending ? `${source.pending} ready to review`
+        : source.lastChecked ? 'Up to date' : 'Waiting for first check'}
+        {source.lastChecked && ` · Last successful check ${dateTime(source.lastChecked, editor.s.profile.timezone)}`}</small>
     </div>
     {source.warning && <p role="status">{source.warning}</p>}
     {source.provider !== 'calendar-feed' && <details className="workspace-disclosure" open={source.state === 'setup' || undefined}>
@@ -118,7 +119,7 @@ function ConnectionCard({ source, editor, disabled, act, reconnect, review }: Ca
     <div className="form-actions">
       {source.state === 'reconnect' && source.provider !== 'calendar-feed' ? <button type="button" className="secondary" disabled={disabled}
         onClick={() => { if (source.provider !== 'calendar-feed') reconnect(source.provider, source.id); }}>Reconnect</button> :
-        <button type="button" className="secondary" disabled={disabled || !canSync} onClick={() => void act(() => services.syncConnection({ id: source.id }))}>
+        <button type="button" className="secondary" disabled={disabled || !canSync || source.paused} onClick={() => void act(() => services.syncConnection({ id: source.id }))}>
           Sync now
         </button>}
       <button type="button" className="secondary" disabled={disabled || !source.pending} onClick={() => review(source)}>Review changes</button>
@@ -159,12 +160,15 @@ export function ConnectedSources({ editor, busy, onCalendar, calendarFile, openT
   }
 
   function openConsent(next: OAuthProvider, id?: string) {
+    const consentMessage = next.startsWith('outlook')
+      ? 'Finish sign-in in your browser. If your school requires administrator approval, use a calendar file or add a class email below.'
+      : 'Finish sign-in in your browser. Your account will appear here.';
     const desktop = motionDesktop;
     if (desktop) {
       void act(async () => {
         const connection = await services.connectOAuth({ provider: next, replaceId: id });
         await desktop.openConsent(connection.url);
-        setNotice('Finish sign-in in your browser. Your account will appear here.');
+        setNotice(consentMessage);
       });
       return;
     }
@@ -175,7 +179,7 @@ export function ConnectedSources({ editor, busy, onCalendar, calendarFile, openT
       try {
         const connection = await services.connectOAuth({ provider: next, replaceId: id });
         tab.location.href = connection.url;
-        setNotice('Finish consent in the provider tab. Your connection will appear here after sign-in.');
+        setNotice(consentMessage);
       } catch (error) { tab.close(); throw error; }
     });
   }
@@ -232,7 +236,7 @@ export function ConnectedSources({ editor, busy, onCalendar, calendarFile, openT
             <input inputMode="url" autoComplete="off" spellCheck={false} placeholder="https:// or webcal://" value={feed}
               disabled={disabled} maxLength={4000} onChange={event => setFeed(event.target.value)}/>
           </label>
-          <small>Review once, or subscribe to check for changes.</small>
+          <small>Review once, or subscribe for periodic checks while Motion is open.</small>
           <div className="form-actions">
             <button type="submit" className="secondary" disabled={disabled || !feed.trim()}>Review link once</button>
             <button type="button" className="secondary" disabled={disabled || !feed.trim()} onClick={() => void act(async () => {
@@ -244,10 +248,7 @@ export function ConnectedSources({ editor, busy, onCalendar, calendarFile, openT
           {feedNotice && <p role="status">{feedNotice}</p>}
         </form>
       </div>
-      <details className="workspace-disclosure">
-        <summary>Apple Calendar and other calendars</summary>
-        <p>Import an exported .ics file or use a calendar link. Anyone with a public iCloud calendar link can read that calendar.</p>
-      </details>
+      <p className="quiet">Apple Calendar and other calendars can use an exported .ics file or an allowed feed link. Anyone with a public iCloud link can read that calendar.</p>
     </section>
     <section className="connection-section" aria-label="Manual class email">
       <SelectedEmailForm editor={editor} busy={disabled}/>

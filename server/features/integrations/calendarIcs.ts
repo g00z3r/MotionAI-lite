@@ -36,18 +36,48 @@ function status(event: ICAL.Event) {
   return String(event.component.getFirstPropertyValue('status') ?? '').toUpperCase();
 }
 
+function parseCalendar(text: string, warnings: Set<string>) {
+  const parse = (value: string) => {
+    const root = new ICAL.Component(ICAL.parse(value));
+    if (root.name !== 'vcalendar') throw new Error('Missing calendar');
+    return root;
+  };
+  try { return parse(text); }
+  catch {
+    const events: string[] = [];
+    const shell = text.replace(/^BEGIN:VEVENT\r?\n[\s\S]*?^END:VEVENT(?:\r?\n|$)/gim, event => {
+      if (events.length >= maximumComponents) {
+        throw new ServiceError('CALENDAR_TOO_LARGE', 'This calendar has too many entries. Export a smaller calendar.');
+      }
+      events.push(event.trimEnd());
+      return '';
+    });
+    if (!events.length) throw new Error('Missing event blocks');
+    const root = parse(shell);
+    for (const event of events) {
+      try {
+        const child = parse('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n' + event + '\r\nEND:VCALENDAR').getFirstSubcomponent('vevent');
+        if (!child) throw new Error('Missing event');
+        root.addSubcomponent(child);
+      } catch {
+        warnings.add('Some calendar entries could not be read and were skipped.');
+      }
+    }
+    return root;
+  }
+}
+
 export function readCalendar(text: string, source: string, range: { start: string; end: string }, zone: string): ImportedCalendar {
+  const warnings = new Set<string>();
   let root: ICAL.Component;
   try {
-    const parsed = ICAL.parse(text.replace(/^\uFEFF/, ''));
-    root = new ICAL.Component(parsed);
-    if (root.name !== 'vcalendar') throw new Error();
-  } catch {
+    root = parseCalendar(text.replace(/^\uFEFF/, ''), warnings);
+  } catch (error) {
+    if (error instanceof ServiceError) throw error;
     throw new ServiceError('INVALID_CALENDAR', 'This source did not return an iCalendar (.ics) calendar.');
   }
   const from = instant(range.start, 0, zone);
   const until = instant(calendarDay(range.end, 1), 0, zone);
-  const warnings = new Set<string>();
   const events = new Map<string, ImportedCalendarEvent>();
   const series = new Map<string, { master?: ICAL.Event; exceptions: Map<string, ICAL.Event> }>();
   const components = root.getAllSubcomponents('vevent');

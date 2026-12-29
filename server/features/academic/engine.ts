@@ -119,12 +119,12 @@ export function validateSchedule(state: StudentContext, sessions: StudySession[]
   }
 }
 
-export function preferredStudyStart(state: StudentContext): number {
+export function preferredStudyStart(state: StudentContext, weekday?: number, fallback?: number): number {
   const counts = new Map<number, Set<string>>();
   const first = addDays(state.today, -28), last = addDays(state.today, 14);
   for (const session of state.sessions) {
     if (session.mode !== 'timed' || session.status === 'missed' || !(session.userPlaced || session.reserved) ||
-        session.date < first || session.date > last) continue;
+        session.date < first || session.date > last || (weekday !== undefined && calendarWeekday(session.date) !== weekday)) continue;
     const minute = localParts(Date.parse(session.start), state.profile.timezone).minutes;
     const rounded = Math.min(1410, Math.round(minute / 30) * 30);
     const dates = counts.get(rounded) ?? new Set<string>();
@@ -133,6 +133,7 @@ export function preferredStudyStart(state: StudentContext): number {
   }
   const usual = [...counts].sort((a, b) => b[1].size - a[1].size || a[0] - b[0])[0];
   if (usual && usual[1].size >= 2) return usual[0];
+  if (fallback !== undefined) return fallback;
   return state.profile.studyPreference === 'morning' ? 600 : state.profile.studyPreference === 'afternoon' ? 870 : 1110;
 }
 
@@ -262,6 +263,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
       let adjacentSwitchPenalty = 0;
       let breatherPenalty = 0;
       let consecutivePenalty = 0;
+      let returnToCoursePenalty = 0;
       if (start !== undefined && day.timed.length > 0) {
         let nearestSame = Infinity;
         let nearestOther = Infinity;
@@ -276,6 +278,22 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
         if (nearestAny < 10) breatherPenalty = nearestSame < 10 ? 5.0 : 3.0;
         const streak = consecutiveStreakWith(day.timed, start, end);
         if (streak > 90) consecutivePenalty = Math.min(10, (streak - 90) * 0.08);
+        const runPenalty = (blocks: { start: number; end: number; courseId: string }[]) => {
+          const encountered = new Set<string>();
+          let previous: typeof blocks[number] | undefined;
+          let repeats = 0;
+          for (const block of blocks) {
+            if (previous && (block.start - previous.end > 45 * MINUTE ||
+                day.fixed.some(fixed => fixed.start < block.start && fixed.end > previous!.end))) encountered.clear();
+            if (previous?.courseId !== block.courseId && encountered.has(block.courseId)) repeats++;
+            encountered.add(block.courseId);
+            previous = block;
+          }
+          return repeats;
+        };
+        const ordered = day.timed.slice().sort((a, b) => a.start - b.start);
+        const withBlock = [...ordered, { start, end, courseId: task.courseId }].sort((a, b) => a.start - b.start);
+        returnToCoursePenalty = 12 * Math.max(0, runPenalty(withBlock) - runPenalty(ordered));
       }
       const afterLecture = purpose === 'lecture-review';
       const nearRelevantClass = start !== undefined && !afterLecture && duration >= meaningfulMin
@@ -323,7 +341,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
       const score = dayScore + continuity + (gap ? 1.2 : 0) + (afterLecture ? 3.5 : 0) + nearRelevantClass
         + preference + clockNeatness + durationValue
         - fragmentation - overloadPenalty - shortFragmentPenalty - stubPenalty
-        - adjacentSwitchPenalty - breatherPenalty - consecutivePenalty
+        - adjacentSwitchPenalty - breatherPenalty - consecutivePenalty - returnToCoursePenalty
         - Math.min(0.5, (seenStarts.get(clock)||0) * 0.1);
       if (!best || score > best.score) best = {day,duration,purpose,start,existing,score};
     };
@@ -459,7 +477,7 @@ function bestPlacement(task: StudyTask, days: Day[], limit: number, minimum: num
   return best;
 }
 
-export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: ScheduleIntent = {}, repairDates?: ReadonlySet<string>, previewNotBefore?: number) {
+export function allocate(state: StudentContext, requestedStart: string, requestedEnd: string, intent: ScheduleIntent = {}, repairDates?: ReadonlySet<string>, previewNotBefore?: number, preservePlanned = false) {
   const start = laterDate(laterDate(requestedStart,state.today),state.profile.semesterStart);
   const end = earlierDate(requestedEnd,state.profile.semesterEnd);
   const empty = { sessions: state.sessions, unscheduledMinutes: 0, studyShortfalls: [], studyLimitException: false };
@@ -469,13 +487,18 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   const rule: Workload = {...(state.profile.studyWorkload ?? defaultStudyWorkload),
     ...(settings && {flexiblePlan: settings.mode !== 'timed', breakRule: settings.requireBreaks ? 'minimum' : 'none'})};
   const minimum = Math.min(15,state.profile.preferredSessionMinutes);
-  const excludedDates = new Set(intent.excludeDates);
+  const studyDaysOff = new Set(state.studyDaysOff);
+  const excludedDates = new Set([...studyDaysOff, ...(intent.excludeDates ?? [])]);
   const excludedCourses = new Set(intent.excludeCourseDates?.map(x => x.courseId+':'+x.date));
   const goalDays = new Map(state.goals.map(g=>[g.courseId,g.studyWeekdays]));
   const allowedDate = (date: string, weekday: number) => !excludedDates.has(date) && !rule.restDays.includes(weekday);
   const allowed = (courseId: string, date: string, weekday = calendarWeekday(date)) =>
     allowedDate(date,weekday) && (goalDays.get(courseId)?.includes(weekday) ?? true) && !excludedCourses.has(courseId+':'+date);
-  const editable = state.sessions.filter(s=>s.status==='planned' && s.date>=start && s.date<=end);
+  const isReserved = reservationCheck(state);
+  const logged = new Set(state.logs.map(log => log.sessionId));
+  const editable = preservePlanned ? [] : state.sessions.filter(s=>s.status==='planned' && s.date>=start && s.date<=end &&
+    !(previewNotBefore !== undefined && s.date === state.today && s.mode === 'timed' && Date.parse(s.start) < previewNotBefore) &&
+    !logged.has(s.id) && !(studyDaysOff.has(s.date) && (isReserved(s) || s.userPlaced || s.blockKind || s.seriesId)));
   const editableById = new Map(editable.map(s=>[s.id,s]));
   const kept = state.sessions.filter(s=>!editableById.has(s.id));
   const actual = new Map(state.logs.map(l=>[l.sessionId,l.actualMinutes]));
@@ -490,9 +513,11 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
   const keptDates = byDate(kept), editableDates = byDate(editable);
   const days = new Map<string,Day>();
   const preferredStart = preferredStudyStart(state);
+  const weekdayStarts = Array.from({ length: 7 }, (_, index) => preferredStudyStart(state, index + 1, preferredStart));
   for (let date=start; date<=end; date=addDays(date,1)) {
-    if (!allowedDate(date,calendarWeekday(date))) continue;
-    const day = makeDay(state,date,rule,editableDates.get(date) || [],keptDates.get(date) || [],actual,preferredStart);
+    const weekday = calendarWeekday(date);
+    if (!allowedDate(date,weekday)) continue;
+    const day = makeDay(state,date,rule,editableDates.get(date) || [],keptDates.get(date) || [],actual,weekdayStarts[weekday - 1]);
     if (previewNotBefore !== undefined && date === state.today) day.slots = subtract(day.slots, day.midnight, previewNotBefore);
     days.set(date, day);
   }
@@ -591,19 +616,24 @@ export function allocate(state: StudentContext, requestedStart: string, requeste
     const shortfalls = new Map<string,number>();
     for (const session of displaced.sort((a,b)=>Number(!!b.assessmentId)-Number(!!a.assessmentId))) {
       const assessment = session.assessmentId ? byId.get(session.assessmentId) : undefined;
-      const from = laterDate(laterDate(start,week(session.date)),assessment?.workload?.releaseDate??start);
-      const to = earlierDate(addDays(week(session.date),6),assessment?.dueDate ?? end);
+      const pausedDay = studyDaysOff.has(session.date);
+      const from = laterDate(pausedDay ? start : laterDate(start,week(session.date)),assessment?.workload?.releaseDate??start);
+      const to = earlierDate(pausedDay ? end : addDays(week(session.date),6),assessment?.dueDate ?? end);
       const task: StudyTask = {courseId:session.courseId,assessment,purpose:session.purpose==='lecture-review'?'active-recall':session.purpose,start:from,end:to,
         remaining:session.durationMinutes,placed:0,score:0};
-      const monday=week(session.date), sunday=addDays(monday,6);
-      const used = [...days.values()].filter(d=>d.date>=monday&&d.date<=sunday).reduce((n,d)=>n+d.used,0) +
-        retained.filter(s=>s.date>=monday&&s.date<=sunday&&!days.has(s.date)&&s.status!=='missed'&&(s.status==='completed'||s.date>=state.today))
-          .reduce((n,s)=>n+(actual.get(s.id)??s.durationMinutes),0);
       const eligible = [...days.values()].filter(day=>day.date>=from&&day.date<=to&&allowed(task.courseId,day.date))
         .map(day=>({...day,existing:[],freeByBreak:new Map<string,Slot[]>()}));
-      const place = bestPlacement(task,eligible,rule.weeklyMinutes-used,session.durationMinutes,session.durationMinutes,
-        {...rule,flexiblePlan: session.mode === 'flexible'},[],new Map(),false,
-        intent.postpone ? intent.postpone.date : undefined);
+      const weeks = [...new Set(eligible.map(day => week(day.date)))];
+      const place = weeks.reduce<Candidate | undefined>((best, monday) => {
+        const sunday = addDays(monday, 6);
+        const used = [...days.values()].filter(d=>d.date>=monday&&d.date<=sunday).reduce((n,d)=>n+d.used,0) +
+          retained.filter(s=>s.date>=monday&&s.date<=sunday&&!days.has(s.date)&&s.status!=='missed'&&(s.status==='completed'||s.date>=state.today))
+            .reduce((n,s)=>n+(actual.get(s.id)??s.durationMinutes),0);
+        const candidate = bestPlacement(task,eligible.filter(day => week(day.date) === monday),rule.weeklyMinutes-used,
+          session.durationMinutes,session.durationMinutes,{...rule,flexiblePlan: session.mode === 'flexible'},[],new Map(),false,
+          intent.postpone?.date);
+        return candidate && (!best || candidate.score > best.score) ? candidate : best;
+      }, undefined);
       if (place) {
         const {day, start: at} = place;
         const moved: StudySession = at === undefined

@@ -8,12 +8,33 @@ import { academicTitleKey } from '../../../shared/syllabusReview';
 import { deliveryLabel } from '../../../shared/academicCalendar';
 import { defaultCourseStudyMinutes } from '../../../shared/studyWorkload';
 import { previewAfterEdit } from './services';
+import { confirmedSchoolDates } from './registrarDates';
 
 export function editingServices(store: Store): Pick<ApplicationServices,'updateSemester'|'listSemesters'|'createSemester'|'selectSemester'|'saveCourse'|'saveAssessment'|'saveDocument'|'removeDocument'> {
  const uploadDirectory=store.uploadDirectory;
  return {
-  updateSemester: input=>store.mutate(s=>{if(s.assessments.some(a=>a.dueDate<input.start||a.dueDate>input.end)||s.sessions.some(a=>a.date<input.start||a.date>input.end)||(s.academicActivities||[]).some(a=>[a.schedule,...(a.changes||[]).map(c=>c.patch.schedule)].some(r=>r&&(r.startDate<input.start||r.endDate>input.end)))||(s.academicExceptions||[]).some(a=>a.startDate<input.start||a.endDate>input.end))throw new ServiceError('INVALID_DATE','Dates must include existing assignments and study history.');s.semester={...s.semester,...input};s.profile.semesterStart=input.start;s.profile.semesterEnd=input.end;return s.semester;}),
-  async listSemesters(){return store.list();}, createSemester: input=>store.create(input), selectSemester:({id})=>store.select(id),
+  async updateSemester({ schoolDates, ...input }) {
+    const dates = await confirmedSchoolDates(schoolDates, input.start, input.end);
+    return store.mutate(state => {
+      const outside = (start: string, end = start) => start < input.start || end > input.end;
+      if (state.assessments.some(row => outside(row.dueDate)) || state.sessions.some(row => outside(row.date)) ||
+          state.academicActivities?.some(row => [row.schedule, ...(row.changes ?? []).map(change => change.patch.schedule)]
+            .some(range => range && outside(range.startDate, range.endDate))) ||
+          state.academicExceptions?.some(row => outside(row.startDate, row.endDate))) {
+        throw new ServiceError('INVALID_DATE', 'Dates must include existing assignments and study history.');
+      }
+      state.semester = { ...state.semester, ...input };
+      state.profile.semesterStart = input.start;
+      state.profile.semesterEnd = input.end;
+      if (dates) state.schoolDates = dates;
+      return state.semester;
+    });
+  },
+  async listSemesters(){return store.list();},
+  async createSemester({ schoolDates, ...semester }) {
+    return store.create(semester, await confirmedSchoolDates(schoolDates, semester.start, semester.end));
+  },
+  selectSemester:({id})=>store.select(id),
   saveCourse: input=>store.mutate(s=>{
     let course=input.id ? requireRecord(s.courses.find(c=>c.id===input.id),'Course') : undefined;
     if(s.courses.some(other=>other.id!==course?.id&&academicTitleKey(other.code)===academicTitleKey(input.code)))throw new ServiceError('CONFLICT','A course with this code already exists. Open it to edit its details.');

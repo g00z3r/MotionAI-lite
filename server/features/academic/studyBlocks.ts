@@ -65,9 +65,6 @@ function validateTimedSlot(
   if (date < state.today) {
     throw new ServiceError('HISTORY_PROTECTED', 'Study blocks can only be scheduled on today or future dates.');
   }
-  if (date < state.semester.start || date > state.semester.end) {
-    throw new ServiceError('INVALID_DATE', 'Study block must fall within the active semester.');
-  }
   const { occupied } = studyCapacity(state, date);
   if (occupied.some(slot => startMs < slot.end && endMs > slot.start)) {
     throw new ServiceError('CONFLICT', 'That time overlaps a class, commitment, or scheduled assessment.');
@@ -230,10 +227,10 @@ export function studyBlockServices(
 
         if (input.recurrence) {
           const intervalDays = (input.recurrence.intervalWeeks ?? 1) * 7;
-          const until = input.recurrence.until <= state.semester.end ? input.recurrence.until : state.semester.end;
+          const until = input.recurrence.until;
           const zone = state.profile.timezone;
           const startMin = localParts(startMs, zone).minutes;
-          for (let nextDate = calendarDay(input.date, intervalDays); nextDate <= until; nextDate = calendarDay(nextDate, intervalDays)) {
+          for (let nextDate = calendarDay(input.date, intervalDays); nextDate <= until && created.length < 104; nextDate = calendarDay(nextDate, intervalDays)) {
             if (blockKind === 'dedicated' && input.assessmentId) {
               const assessment = academicDeadlines(state).find(a => a.id === input.assessmentId);
               if (assessment && nextDate > assessment.dueDate) break;

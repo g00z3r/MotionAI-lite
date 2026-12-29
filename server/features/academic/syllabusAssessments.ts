@@ -563,7 +563,7 @@ export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, time
         const barePctCells = row.cells.filter(c => /^\s*\d{1,3}(?:\.\d+)?\s*%\s*$/.test(c.text));
         if (barePctCells.length === 1) weights = readWeights(barePctCells[0].text);
       }
-      if(!title||numericAssessmentTitle.test(title.trim())||tableCellRole(row,row.cells[titleAt])==='weight'||tableCellRole(row,row.cells[titleAt])==='date'||isBullet(title)||assessmentFragment.test(title)||/^(?:method of assessment|assessment|assignment|component|evaluation|item|task|total|final grade|course grade|overall grade|total grade|total marks?|course total)\s*$/i.test(title))continue;
+      if(!title||numericAssessmentTitle.test(title.trim())||tableCellRole(row,row.cells[titleAt])==='weight'||tableCellRole(row,row.cells[titleAt])==='date'||isBullet(title)||assessmentFragment.test(title)||/^(?:method of assessment|assessment|assignment|component|evaluation|item|task|totals?|final grade|course grade|overall grade|total grade|total marks?|course total)\s*$/i.test(title))continue;
       if(row.cells.length<2||(!datePattern.test(date)&&!unannounced.test(date)&&!weights.length)||title.length>100)continue;
       const children:{row:PdfRow;title:string;weight:number|null}[]=[], dates:{row:PdfRow;text:string}[]=[];
       let j=i+1;
@@ -632,7 +632,8 @@ export function structuredAssessments(rows:PdfRow[], parseDates:ParseDates, time
         const joinedLabel = testGroup ?? labels.join(' ');
         const inlineDue = !date && !repeated && !testGroup ? statedDeadline(joinedLabel) : undefined;
         const timing = date || inlineDue || '';
-        const assessment=assessmentFromEvidence(titleText(joinedLabel),weights[0]??null,timing,parseDates,evidence,repeated||!!testGroup);
+        const ongoingTiming = !!date && !datePattern.test(date) && /\b(?:throughout\s+(?:the\s+)?(?:course|term|semester)|weekly|ongoing|every\s+week)\b/i.test(date);
+        const assessment=assessmentFromEvidence(titleText(joinedLabel),weights[0]??null,timing,parseDates,evidence,repeated||!!testGroup||ongoingTiming);
         if(date&&!datePattern.test(date)&&!unannounced.test(date))assessment.submission=date;
         const clock=assessment.dueDate?syllabusClock(timing):null;
         if(assessment.dueDate&&clock)try{

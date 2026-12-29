@@ -25,13 +25,46 @@
       { timeZone: session.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }));
     return formats.get(session.timezone).format(new Date(time));
   }
+  const addDaysIso = (isoDate, deltaDays) => {
+    const ms = Date.parse(isoDate + 'T00:00:00Z');
+    return Number.isFinite(ms) ? new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10) : isoDate;
+  };
+  const parseTermPeriod = value => {
+    const textValue = safe(value).toLowerCase();
+    const yearMatch = textValue.match(/\b(20\d{2})\b/);
+    if (!yearMatch) return undefined;
+    const year = Number(yearMatch[1]);
+    if (/\bwinter\b/.test(textValue)) return { start: `${year}-01-01`, end: `${year}-04-30` };
+    if (/\bspring\b/.test(textValue)) return { start: `${year}-05-01`, end: `${year}-06-30` };
+    if (/\bsummer\b/.test(textValue)) return { start: `${year}-05-01`, end: `${year}-08-31` };
+    if (/\bfall|autumn\b/.test(textValue)) return { start: `${year}-09-01`, end: `${year}-12-31` };
+    return undefined;
+  };
   const isCurrent = (source, session) => {
+    const today = session.today || localDay(Date.now(), session);
     const from = source.start ? localDay(source.start, session) : undefined;
     const to = source.end ? localDay(source.end, session) : undefined;
-    const exactTerm = source.term && session.semester.toLowerCase() === source.term.toLowerCase();
+    const termName = value => safe(value).toLowerCase().replace(/summer\s*\/\s*spring|spring\s*\/\s*summer/g, 'summer')
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+    const exactTerm = !!(source.term && termName(session.semester) === termName(source.term));
+    const activity = (source.activity ?? source.created) && localDay(source.activity ?? source.created, session);
+    const termSpan = parseTermPeriod(source.term);
+    const effectiveStart = from ?? termSpan?.start;
+    const effectiveEnd = to ?? termSpan?.end;
+    const inTerm = exactTerm || (!!from && !!to && from <= session.end && to >= session.start) ||
+      (!from && !to && !!termSpan && termSpan.start <= session.end && termSpan.end >= session.start);
+    const upcomingHorizon = addDaysIso(today > session.end ? today : session.end, 150);
+    const notEnded = !effectiveEnd || effectiveEnd >= today;
+    const startsSoon = !!effectiveStart && effectiveStart > today && effectiveStart <= upcomingHorizon;
+    const nextTermStart = !!effectiveStart && effectiveStart > session.end && effectiveStart <= upcomingHorizon;
+    const upcoming = !inTerm && notEnded && (startsSoon || nextTermStart);
+    const otherTerm = !upcoming && ((!!from && from > session.end) || (!!to && to < session.start) ||
+      (!from && !to && !!termSpan && (termSpan.end < session.start || termSpan.start > session.end)));
     return {
-      inTerm: !!exactTerm || !!from && !!to && from <= session.end && to >= session.start,
-      otherTerm: !!from && from > session.end || !!to && to < session.start
+      inTerm,
+      upcoming,
+      otherTerm,
+      recentActivity: !!activity && activity >= session.recent && activity <= session.end
     };
   };
 
@@ -75,7 +108,8 @@
       account: key(profile?.payload?.id),
       courses: rows.filter(row => row.id && row.name).map(row => ({
         id: key(row.id), code: safe(row.course_code, 100), name: safe(row.name), url: '/courses/' + encodeURIComponent(row.id),
-        start: parseTime(row.start_at ?? row.term?.start_at), end: parseTime(row.end_at ?? row.term?.end_at), term: safe(row.term?.name)
+        start: parseTime(row.start_at ?? row.term?.start_at), end: parseTime(row.end_at ?? row.term?.end_at), term: safe(row.term?.name),
+        activity: parseTime(row.last_activity_at), created: parseTime(row.created_at)
       })),
       notice: more ? 'Showing the first pages of active courses. Open a course directly if it is missing.' : ''
     };
@@ -298,7 +332,8 @@
         catalog = { courses: visibleCourses(provider), notice: 'This scan uses course links visible in the browser. Check the results against your LMS calendar.' };
       }
       return { ...catalog, origin, courses: catalog.courses.map(row => ({ ...row, ...isCurrent(row, session) }))
-        .sort((a, b) => Number(b.inTerm) - Number(a.inTerm) || Number(a.otherTerm) - Number(b.otherTerm)).slice(0, 60) };
+        .sort((a, b) => Number(b.inTerm) - Number(a.inTerm) || Number(!!b.upcoming) - Number(!!a.upcoming) ||
+          Number(a.otherTerm) - Number(b.otherTerm) || Number(b.recentActivity) - Number(a.recentActivity)).slice(0, 80) };
     } catch (error) { return { error: error.message || 'Could not list courses.' }; }
   }
 

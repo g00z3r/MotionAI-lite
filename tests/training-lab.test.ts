@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { importDocument, readAnnotation } from '../training-lab/core/corpus';
+import { evaluationOnlySource, importDocument, readAnnotation, readMeta } from '../training-lab/core/corpus';
 import { enqueue, readQueue, runQueue } from '../training-lab/core/queue';
 import { applyPatch, readHistory, verificationOf } from '../training-lab/core/review';
 import { migrate } from '../training-lab/core/migrations';
@@ -207,6 +207,12 @@ test('training lab: a source for local evaluation stays available for document r
     actor:human, permissionNote:'Local source-grounded evaluation only.',
   });
   assert.ok(docId);
+  const meta = await readMeta(docId);
+  for (const note of [
+    'Previously cached evaluation corpus (public outlines and owner-provided syllabi)',
+    'Publicly posted outline (already in evaluation/syllabus-sources.json).',
+  ]) assert.equal(evaluationOnlySource({ ...meta, source: { ...meta.source, permissionNote: note } }), true);
+  assert.equal(evaluationOnlySource({ ...meta, source: { ...meta.source, permissionNote: 'Publicly posted university department syllabus.' } }), false);
   await runQueue({writeReport:false});
   const annotation = (await readAnnotation(docId))!;
   const record = annotation.records.find(row => row.kind === 'assessment')!;

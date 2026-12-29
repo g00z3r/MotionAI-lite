@@ -158,6 +158,7 @@ export function EventDetails({ s, entry, busy, save, close, workflow, editEvent,
       {commitment?.seriesId && <div><dt>Repeats</dt><dd>Weekly series</dd></div>}
       {commitment && !commitment.allDay && <div><dt>Full time</dt><dd>{localTime(commitment.start, zone)} to {localTime(commitment.end, zone)}</dd></div>}
       {occurrence?.location && <div><dt>Where</dt><dd>{occurrence.location}</dd></div>}
+      {entry.source && <div><dt>Source</dt><dd><a href={entry.source} target="_blank" rel="noreferrer">School calendar</a></dd></div>}
       {deadline && <div><dt>Weight</dt><dd>{deadline.weightPercent === null ? 'Unknown' : deadline.weightPercent + '%'}</dd></div>}
       {deadline?.gradePercent != null && <div><dt>Grade</dt><dd>{deadline.gradePercent}%</dd></div>}
       {deadline?.submission && <div><dt>Submission</dt><dd>{deadline.submission}</dd></div>}

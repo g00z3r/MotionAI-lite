@@ -9,8 +9,8 @@ export function TeachingExceptions({s,save,dirty,courseId}:EditorProps & {course
   const close=()=>{setAdding(false);dirty(false,'teaching-exception-draft');};
   const breaks=(s.academicExceptions||[]).filter(row=>row.courseId===courseId);
   return <section className="card">
-    <div className="section-heading"><h2>{courseId?'Course teaching breaks':'Semester teaching breaks'}</h2><button type="button" disabled={adding} onClick={()=>setAdding(true)}>Add a break</button></div>
-    <p>{courseId?'Suspends required classes for this course.':'Suspends required classes across this semester.'} Study availability and personal events stay on the calendar.</p>
+    <div className="section-heading"><h3>{courseId?'Course teaching breaks':'Semester teaching breaks'}</h3><button type="button" className="secondary" disabled={adding} onClick={()=>setAdding(true)}>Add a break</button></div>
+    <p className="quiet">{courseId?'Suspends required classes for this course.':'Suspends required classes across this semester.'} Study availability and personal events stay on the calendar.</p>
     {adding&&<form id="teaching-exception-draft" className="edit-form" onChange={()=>dirty(true,'teaching-exception-draft')} onSubmit={async e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);
@@ -25,7 +25,7 @@ export function TeachingExceptions({s,save,dirty,courseId}:EditorProps & {course
         <label>First day<WorkspaceDateField name="start" type="date" required min={s.today} max={s.semester.end}/></label>
         <label>Last day<WorkspaceDateField name="end" type="date" required min={s.today} max={s.semester.end}/></label>
       </div>
-      <button>Save teaching break</button> <button type="button" className="secondary" onClick={close}>Cancel</button>
+      <div className="form-actions"><button>Save teaching break</button><button type="button" className="secondary" onClick={close}>Cancel</button></div>
     </form>}
     {breaks.map(row=><div key={row.id} className="session"><div><strong>{row.title}</strong><p>{row.startDate} through {row.endDate}</p></div>
       {row.startDate>=s.today&&<button className="text-button" onClick={()=>{if(window.confirm('Restore class occurrences during '+row.title+'?'))void save(()=>services.saveTeachingException({courseId,removeId:row.id})).catch(()=>{});}}>Remove break</button>}

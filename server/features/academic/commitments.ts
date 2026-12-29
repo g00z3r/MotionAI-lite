@@ -44,8 +44,8 @@ export function stageCommitment(state: StudentContext, change: CommitmentChange)
       throw new ServiceError('INVALID_INPUT','All-day events must begin and end at local midnight.');
     }
     const recurrence=change.kind==='add'?change.recurrence:undefined;
-    if(recurrence&&(recurrence.until<first||recurrence.until>state.semester.end||first!==last||start%60000!==0||end%60000!==0||values.category==='timeOff')){
-      throw new ServiceError('INVALID_INPUT','Weekly events must fit one local day and repeat within this semester.');
+    if(recurrence&&(recurrence.until<first||first!==last||start%60000!==0||end%60000!==0||values.category==='timeOff')){
+      throw new ServiceError('INVALID_INPUT','Weekly events must fit one local day and end on or after the first date.');
     }
     const seriesId=recurrence?randomUUID():undefined;
     const events=[values];
@@ -62,8 +62,8 @@ export function stageCommitment(state: StudentContext, change: CommitmentChange)
         last=date;
       }
     }
-    if (first < state.today || first < state.semester.start || last > state.semester.end) {
-        throw new ServiceError('INVALID_DATE', 'Choose a current or future period within the semester.');
+    if (first < state.today) {
+        throw new ServiceError('INVALID_DATE', 'Choose today or a future date.');
     }
     const conflicts = [
         ...state.commitments.filter(c => c.id !== existing?.id),

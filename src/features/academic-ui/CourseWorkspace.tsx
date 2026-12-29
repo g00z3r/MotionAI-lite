@@ -72,7 +72,7 @@ export function CourseWorkspace({ selection, select, grade, openWorkload, openPr
           </button>)}
         </nav>
         <div key={course.id + selection.section}>
-      {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} openWorkload={openWorkload} openProgress={openProgress} selectedId={selection.assessmentId}/>}
+          {selection.section === 'Assessments' && <Assessments {...editor} course={course} grade={grade} openWorkload={openWorkload} openProgress={openProgress} selectedId={selection.assessmentId} onClearHighlight={() => select({ id: course.id, section: 'Assessments' })}/>}
           {selection.section === 'Timetable' && <>
             <CourseTimetable {...editor} course={course}/>
             <details className="workspace-disclosure"><summary>Class cancellations and breaks</summary><TeachingExceptions {...editor} courseId={course.id}/></details>
@@ -148,8 +148,29 @@ function CourseStudyPreferences({ goal, save, dirty }: EditorProps & { goal?: Pa
   </div>;
 }
 
+const quickWeekdays = [
+  { id: 1, label: 'Mon' },
+  { id: 2, label: 'Tue' },
+  { id: 3, label: 'Wed' },
+  { id: 4, label: 'Thu' },
+  { id: 5, label: 'Fri' }
+] as const;
+
 function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
   const [editing, setEditing] = useState(false);
+  const [quickClassroom, setQuickClassroom] = useState(false);
+  const [classroomDelivery, setClassroomDelivery] = useState(course.details?.delivery || '');
+  const [classroomSection, setClassroomSection] = useState(course.details?.section || '');
+  const [classroomLocation, setClassroomLocation] = useState(course.details?.location || '');
+  const [quickHoursFor, setQuickHoursFor] = useState<string | null>(null);
+  const [quickHoursDays, setQuickHoursDays] = useState<number[]>([1]);
+  const [quickHoursStart, setQuickHoursStart] = useState('14:00');
+  const [quickHoursEnd, setQuickHoursEnd] = useState('15:00');
+  const [quickHoursAppt, setQuickHoursAppt] = useState(false);
+  const [quickHoursLocation, setQuickHoursLocation] = useState('');
+  const [quickHoursActivityId, setQuickHoursActivityId] = useState<string | undefined>();
+  const [quickBusy, setQuickBusy] = useState(false);
+
   const originals = editableContacts(course.details);
   const people = originals.map(person => {
     if (person.name || !person.email) return person;
@@ -157,53 +178,236 @@ function CourseInfo({ course, ...editor }: EditorProps & { course: Course }) {
     return candidates.size === 1 ? { ...person, name: [...candidates][0] } : person;
   });
   const recovered = people.some((person, index) => person.name && !originals[index].name);
-  const contactHours = (contactId: string, contactName?: string) => {
-    const linked = (editor.s.academicActivities ?? []).filter(activity =>
+
+  const linkedOfficeHours = (contactId: string, contactName?: string) =>
+    (editor.s.academicActivities ?? []).filter(activity =>
       activity.kind === 'officeHours' && activity.courseId === course.id &&
       (activity.contactId === contactId || (!activity.contactId && !!contactName && activity.person?.toLowerCase() === contactName.toLowerCase())))
-      .map(activity => seriesAt(activity, editor.s.today)).filter(activity => !activity.cancelled);
+      .map(activity => ({ raw: activity, current: seriesAt(activity, editor.s.today) }))
+      .filter(({ current }) => !current.cancelled);
+
+  const contactHours = (contactId: string, contactName?: string) => {
+    const linked = linkedOfficeHours(contactId, contactName);
     const scheduled = new Map<string, number>();
     const notes = new Set<string>();
+    let tbaActivityId: string | undefined;
     const addSchedule = (schedule: { weekdays: number[]; startTime: string; endTime: string }) => {
       for (const day of schedule.weekdays) scheduled.set(displayCourseHours({ ...schedule, weekdays: [day] }), day);
     };
-    for (const activity of linked) {
-      if (activity.schedule?.weekdays.length && activity.schedule.startTime && activity.schedule.endTime) {
-        addSchedule(activity.schedule);
-      } else if (activity.appointmentOnly) {
+    for (const { raw, current } of linked) {
+      if (current.schedule?.weekdays.length && current.schedule.startTime && current.schedule.endTime) {
+        addSchedule(current.schedule);
+      } else if (current.appointmentOnly) {
         notes.add('By appointment');
       } else {
-        const source = activity.evidence?.[0]?.text.trim();
+        const source = current.evidence?.[0]?.text.trim();
         const suggested = source && sourceOfficeHours(source);
         if (suggested) addSchedule(suggested);
-        else notes.add('Times to be announced');
+        else {
+          notes.add('Times to be announced');
+          tbaActivityId ??= raw.id;
+        }
       }
     }
-    return [...[...scheduled].sort((a, b) => a[1] - b[1]).map(([label]) => label), ...notes];
+    return {
+      rows: [...[...scheduled].sort((a, b) => a[1] - b[1]).map(([label]) => label), ...notes],
+      isTba: notes.has('Times to be announced'),
+      tbaActivityId,
+      firstActivityId: linked[0]?.raw.id
+    };
   };
-  return editing ? <CourseForm {...editor} course={course} done={() => setEditing(false)} cancel={() => setEditing(false)}/> : <>
-    <div className="section-heading"><h3>Details</h3><button className="secondary" onClick={() => setEditing(true)}>Edit course</button></div>
-    <p>{[deliveryLabel(course.details?.delivery), course.details?.section, displayCourseLocation(course.details?.location)].filter(Boolean).join(' · ') || 'No classroom details saved.'}</p>
-    <div className="section-heading"><h3>Contacts</h3>{recovered && <button className="text-button" onClick={() => void editor.save(() =>
-      services.saveCourse({ ...course, details: { ...course.details, people } }), 'Contact names saved.').catch(() => {})}>Save names from syllabus</button>}</div>
-    {people.length ? <ul className="contact-list">{people.map(person => <li key={person.id}>
-      <strong>{person.name || person.email || 'Course contact'}</strong>
-      {person.role && person.role !== 'other' && <small>{person.role === 'ta' ? 'Teaching assistant' : 'Instructor'}</small>}
-      {person.name && person.email && <a href={'mailto:' + person.email}>{person.email}</a>}
-      {(person.office || person.other) && <span>{[displayCourseLocation(person.office), person.other].filter(Boolean).join(' · ')}</span>}
 
-    </li>)}</ul> : <p>No contacts saved.</p>}
-    {people.some(person => contactHours(person.id, person.name).length > 0) && <section className="contact-hours">
-      <h4>Office hours</h4>
+  function openQuickHours(person: (typeof people)[number], existingId?: string) {
+    const existing = existingId ? (editor.s.academicActivities ?? []).find(a => a.id === existingId) : undefined;
+    const cur = existing ? seriesAt(existing, editor.s.today) : undefined;
+    setQuickHoursFor(person.id);
+    setQuickHoursActivityId(existingId);
+    setQuickHoursDays(cur?.schedule?.weekdays?.length ? [...cur.schedule.weekdays] : [1]);
+    setQuickHoursStart(cur?.schedule?.startTime || '14:00');
+    setQuickHoursEnd(cur?.schedule?.endTime || '15:00');
+    setQuickHoursAppt(!!cur?.appointmentOnly);
+    setQuickHoursLocation(cur?.location || person.office || '');
+  }
+
+  async function saveQuickHours(person: (typeof people)[number]) {
+    if (!quickHoursAppt && (!quickHoursDays.length || quickHoursStart >= quickHoursEnd)) return;
+    const startDate = editor.s.today < editor.s.semester.start ? editor.s.semester.start : editor.s.today;
+    const schedule = quickHoursAppt ? undefined : {
+      startDate,
+      endDate: editor.s.semester.end,
+      weekdays: [...quickHoursDays].sort((a, b) => a - b),
+      startTime: quickHoursStart,
+      endTime: quickHoursEnd
+    };
+    setQuickBusy(true);
+    try {
+      await editor.save(() => quickHoursActivityId
+        ? services.editAcademicActivity({
+            id: quickHoursActivityId,
+            date: startDate,
+            scope: 'all',
+            patch: {
+              title: person.name ? `${person.name} office hours` : 'Office hours',
+              contactId: person.id,
+              person: person.name || person.email || undefined,
+              location: quickHoursLocation.trim() || undefined,
+              appointmentOnly: quickHoursAppt,
+              schedule,
+              confirmed: !quickHoursAppt,
+              optional: true,
+              cancelled: false
+            }
+          })
+        : services.saveAcademicActivity({
+            activity: {
+              courseId: course.id,
+              kind: 'officeHours',
+              title: person.name ? `${person.name} office hours` : 'Office hours',
+              contactId: person.id,
+              person: person.name || person.email || undefined,
+              location: quickHoursLocation.trim() || undefined,
+              appointmentOnly: quickHoursAppt,
+              schedule,
+              optional: true,
+              confirmed: !quickHoursAppt
+            }
+          }), 'Office hours saved.');
+      setQuickHoursFor(null);
+    } catch {} finally { setQuickBusy(false); }
+  }
+
+  const classroomText = [deliveryLabel(course.details?.delivery), course.details?.section, displayCourseLocation(course.details?.location)].filter(Boolean).join(' · ');
+
+  return editing ? <CourseForm {...editor} course={course} done={() => setEditing(false)} cancel={() => setEditing(false)}/> : <div className="course-info-stack">
+    <section className="course-info-card">
+      <div className="section-heading">
+        <h3>Classroom &amp; delivery</h3>
+        <div className="form-actions">
+          {!classroomText && !quickClassroom && (
+            <button type="button" className="secondary" onClick={() => {
+              setClassroomDelivery(course.details?.delivery || '');
+              setClassroomSection(course.details?.section || '');
+              setClassroomLocation(course.details?.location || '');
+              setQuickClassroom(true);
+            }}>+ Quick fill</button>
+          )}
+          <button className="secondary" onClick={() => setEditing(true)}>Edit course</button>
+        </div>
+      </div>
+      {classroomText ? <p className="course-info-summary">{classroomText}</p>
+        : !quickClassroom && <p className="quiet">No classroom details saved yet.</p>}
+      {quickClassroom && <form className="quick-fill-bar" onSubmit={async event => {
+        event.preventDefault();
+        setQuickBusy(true);
+        try {
+          await editor.save(() => services.saveCourse({
+            ...course,
+            details: {
+              ...course.details,
+              delivery: classroomDelivery.trim() || undefined,
+              section: classroomSection.trim() || undefined,
+              location: classroomLocation.trim() || undefined
+            }
+          }), 'Classroom details saved.');
+          setQuickClassroom(false);
+        } catch {} finally { setQuickBusy(false); }
+      }}>
+        <div className="form-grid">
+          <label>Delivery<input maxLength={100} placeholder="In-person, Online, Hybrid" value={classroomDelivery} onChange={e => setClassroomDelivery(e.target.value)}/></label>
+          <label>Section<input maxLength={80} placeholder="e.g. C01" value={classroomSection} onChange={e => setClassroomSection(e.target.value)}/></label>
+          <label>Room or link<input maxLength={200} placeholder="e.g. MDCL 1105" value={classroomLocation} onChange={e => setClassroomLocation(e.target.value)}/></label>
+        </div>
+        <div className="form-actions">
+          <button disabled={quickBusy}>Save details</button>
+          <button type="button" className="secondary" disabled={quickBusy} onClick={() => setQuickClassroom(false)}>Cancel</button>
+        </div>
+      </form>}
+    </section>
+
+    <section className="course-info-card">
+      <div className="section-heading">
+        <h3>Contacts</h3>
+        <div className="form-actions">
+          {recovered && <button className="text-button" onClick={() => void editor.save(() =>
+            services.saveCourse({ ...course, details: { ...course.details, people } }), 'Contact names saved.').catch(() => {})}>Save names from syllabus</button>}
+          <button type="button" className="text-button" onClick={() => setEditing(true)}>Manage contacts</button>
+        </div>
+      </div>
+      {people.length ? <ul className="contact-card-list">{people.map(person => {
+        const info = contactHours(person.id, person.name);
+        return <li key={person.id} className="contact-info-item">
+          <div className="contact-info-main">
+            <span className="contact-avatar" aria-hidden="true">{(person.name || person.email || '?').trim().charAt(0).toUpperCase()}</span>
+            <div className="contact-info-copy">
+              <div className="contact-info-name">
+                <strong>{person.name || person.email || 'Course contact'}</strong>
+                {person.role && person.role !== 'other' && <span className="contact-role-pill">{person.role === 'ta' ? 'Teaching assistant' : 'Instructor'}</span>}
+              </div>
+              {person.name && person.email && <a href={'mailto:' + person.email}>{person.email}</a>}
+              {(person.office || person.other) && <span className="quiet">{[displayCourseLocation(person.office), person.other].filter(Boolean).join(' · ')}</span>}
+            </div>
+            {!info.rows.length && quickHoursFor !== person.id && (
+              <button type="button" className="text-button" onClick={() => openQuickHours(person)}>+ Add office hours</button>
+            )}
+          </div>
+          {quickHoursFor === person.id && !info.rows.length && <form className="quick-fill-bar" onSubmit={e => { e.preventDefault(); void saveQuickHours(person); }}>
+            <div className="quick-fill-days">
+              {quickWeekdays.map(day => <button key={day.id} type="button" className={'survey-chip survey-chip-sm' + (quickHoursDays.includes(day.id) ? ' is-selected' : '')}
+                disabled={quickHoursAppt}
+                onClick={() => setQuickHoursDays(prev => prev.includes(day.id) ? prev.filter(d => d !== day.id) : [...prev, day.id])}>{day.label}</button>)}
+              <label className="quick-fill-check"><input type="checkbox" checked={quickHoursAppt} onChange={e => setQuickHoursAppt(e.target.checked)}/> By appointment</label>
+            </div>
+            {!quickHoursAppt && <div className="form-grid">
+              <label>From<WorkspaceDateField type="time" required value={quickHoursStart} onChange={e => setQuickHoursStart(e.target.value)}/></label>
+              <label>To<WorkspaceDateField type="time" required value={quickHoursEnd} onChange={e => setQuickHoursEnd(e.target.value)}/></label>
+              <label>Location / link<input maxLength={200} placeholder="e.g. CNH 228" value={quickHoursLocation} onChange={e => setQuickHoursLocation(e.target.value)}/></label>
+            </div>}
+            <div className="form-actions">
+              <button disabled={quickBusy || (!quickHoursAppt && (!quickHoursDays.length || quickHoursStart >= quickHoursEnd))}>Save office hours</button>
+              <button type="button" className="secondary" disabled={quickBusy} onClick={() => setQuickHoursFor(null)}>Cancel</button>
+            </div>
+          </form>}
+        </li>;
+      })}</ul> : <p className="quiet">No contacts saved.</p>}
+    </section>
+
+    {people.some(person => contactHours(person.id, person.name).rows.length > 0) && <section className="course-info-card contact-hours">
+      <h3>Office hours</h3>
       <dl>{people.map(person => {
-        const hours = contactHours(person.id, person.name);
-        return hours.length > 0 && <div key={person.id}>
-          <dt>{person.name || person.email || 'Course contact'}</dt>
-          {hours.map(row => <dd key={row}>{row}</dd>)}
+        const info = contactHours(person.id, person.name);
+        if (!info.rows.length) return null;
+        return <div key={person.id} className="office-hours-entry">
+          <div className="office-hours-header">
+            <dt>{person.name || person.email || 'Course contact'}</dt>
+            {quickHoursFor !== person.id && (
+              <button type="button" className={info.isTba ? 'secondary quick-fill-trigger' : 'text-button'}
+                onClick={() => openQuickHours(person, info.tbaActivityId ?? info.firstActivityId)}>
+                {info.isTba ? 'Fill in times' : 'Edit hours'}
+              </button>
+            )}
+          </div>
+          {info.rows.map(row => <dd key={row} className={row === 'Times to be announced' ? 'tba-value' : undefined}>{row}</dd>)}
+          {quickHoursFor === person.id && <form className="quick-fill-bar" onSubmit={e => { e.preventDefault(); void saveQuickHours(person); }}>
+            <div className="quick-fill-days">
+              {quickWeekdays.map(day => <button key={day.id} type="button" className={'survey-chip survey-chip-sm' + (quickHoursDays.includes(day.id) ? ' is-selected' : '')}
+                disabled={quickHoursAppt}
+                onClick={() => setQuickHoursDays(prev => prev.includes(day.id) ? prev.filter(d => d !== day.id) : [...prev, day.id])}>{day.label}</button>)}
+              <label className="quick-fill-check"><input type="checkbox" checked={quickHoursAppt} onChange={e => setQuickHoursAppt(e.target.checked)}/> By appointment</label>
+            </div>
+            {!quickHoursAppt && <div className="form-grid">
+              <label>From<WorkspaceDateField type="time" required value={quickHoursStart} onChange={e => setQuickHoursStart(e.target.value)}/></label>
+              <label>To<WorkspaceDateField type="time" required value={quickHoursEnd} onChange={e => setQuickHoursEnd(e.target.value)}/></label>
+              <label>Location / link<input maxLength={200} placeholder="e.g. CNH 228" value={quickHoursLocation} onChange={e => setQuickHoursLocation(e.target.value)}/></label>
+            </div>}
+            <div className="form-actions">
+              <button disabled={quickBusy || (!quickHoursAppt && (!quickHoursDays.length || quickHoursStart >= quickHoursEnd))}>Save office hours</button>
+              <button type="button" className="secondary" disabled={quickBusy} onClick={() => setQuickHoursFor(null)}>Cancel</button>
+            </div>
+          </form>}
         </div>;
       })}</dl>
     </section>}
-  </>;
+  </div>;
 }
 
 function CourseForm({ s, course, save, dirty, done, cancel }: EditorProps & {
@@ -248,8 +452,8 @@ function CourseForm({ s, course, save, dirty, done, cancel }: EditorProps & {
   </form>;
 }
 
-function Assessments({ s, save, dirty, course, grade, openWorkload, openProgress, selectedId }: EditorProps & {
-  course: Course; grade: (id: string) => void; openWorkload: (id: string) => void; openProgress: (id: string) => void; selectedId?: string;
+function Assessments({ s, save, dirty, course, grade, openWorkload, openProgress, selectedId, onClearHighlight }: EditorProps & {
+  course: Course; grade: (id: string) => void; openWorkload: (id: string) => void; openProgress: (id: string) => void; selectedId?: string; onClearHighlight?: () => void;
 }) {
   const [draft, setDraft] = useState<Partial<Omit<Assessment,'estimatedStudyMinutes'|'planningKind'|'preparationDays'>> & {estimatedStudyMinutes?:number|null;planningKind?:Assessment['planningKind']|null;preparationDays?:number|null}>();
   const [showIncomplete, setShowIncomplete] = useState(false);
@@ -258,6 +462,14 @@ function Assessments({ s, save, dirty, course, grade, openWorkload, openProgress
   const values=(item:typeof draft)=>item&&JSON.stringify([item.title?.trim(),item.dueDate,item.weightPercent,item.estimatedStudyMinutes??null,item.planningKind??null,item.preparationDays??null,item.deadlineStatus==='tentative']);
   const changed=!!draft&&values(draft)!==values(draftPrior);
   useEffect(()=>{dirty(changed,'assessment-draft');},[changed]);
+  useEffect(() => {
+    if (!selectedId || !onClearHighlight) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClearHighlight();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedId, onClearHighlight]);
   const groups = assessmentGroups(s, course.id);
   const assessments = s.assessments.filter(a => a.courseId === course.id && !assessmentGroupId(a, groups))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -302,21 +514,28 @@ function Assessments({ s, save, dirty, course, grade, openWorkload, openProgress
         onClick={() => { dirty(false, 'assessment-draft'); setDraft(undefined); }}>Cancel</button></div>
     </form>}
     {!assessments.length && !unweighted.length && !groups.length && <p>No assessments saved.</p>}
-    {assessments.map(a => <div className={'session' + (a.id === selectedId ? ' highlighted-row' : '')} key={a.id}>
-      <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)}{a.deadlineStatus==='tentative'&&' (tentative)'} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
-      <div className="form-actions">
-        {a.gradePercent === null && <button className="secondary" disabled={!!draft} onClick={() => openProgress(a.id)}>Update progress</button>}
-        <GradeButton assessment={a} open={grade}/>
-        <details className="event-options assessment-options">
-          <summary>Details</summary>
-          {a.gradePercent === null && <button className="text-button" disabled={!!draft} onClick={() => openWorkload(a.id)}>Workload</button>}
-          <button className="text-button" disabled={!!draft} onClick={() => setDraft(a)}>Edit details</button>
-        </details>
-      </div>
-    </div>)}
+    {assessments.map(a => {
+      const highlighted = a.id === selectedId;
+      return <div className={'session' + (highlighted ? ' highlighted-row' : '')} key={a.id}
+        onClick={highlighted && onClearHighlight ? event => {
+          if (!(event.target as HTMLElement).closest('button, details, summary, a, input')) onClearHighlight();
+        } : undefined}>
+        <div><strong>{a.title}</strong><p>{monthDay(a.dueDate)}{a.deadlineStatus==='tentative'&&' (tentative)'} · {a.weightPercent}% of course grade{a.gradePercent !== null && ' · Grade ' + a.gradePercent + '%'}</p></div>
+        <div className="form-actions">
+          {highlighted && onClearHighlight && <button type="button" className="text-button" aria-label="Clear highlight" onClick={onClearHighlight}>Clear</button>}
+          {a.gradePercent === null && <button className="secondary" disabled={!!draft} onClick={() => openProgress(a.id)}>Update progress</button>}
+          <GradeButton assessment={a} open={grade}/>
+          <details className="event-options assessment-options">
+            <summary>Details</summary>
+            {a.gradePercent === null && <button className="text-button" disabled={!!draft} onClick={() => openWorkload(a.id)}>Workload</button>}
+            <button className="text-button" disabled={!!draft} onClick={() => { if (highlighted) onClearHighlight?.(); setDraft(a); }}>Edit details</button>
+          </details>
+        </div>
+      </div>;
+    })}
     {!unweighted.length && !showIncomplete && <button type="button" className="text-button" onClick={() => setShowIncomplete(true)}>Add assessment with missing details</button>}
     {(unweighted.length > 0 || showIncomplete) &&
-      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments openWorkload={openWorkload} selectedId={selectedId}/>
+      <AcademicActivities s={s} save={save} dirty={dirty} forCourse={course.id} assessments openWorkload={openWorkload} selectedId={selectedId} onClearHighlight={onClearHighlight}/>
     }
     {!groups.length && !showGroups && <button type="button" className="text-button" onClick={() => setShowGroups(true)}>Add an assessment group</button>}
     {(groups.length > 0 || showGroups) &&

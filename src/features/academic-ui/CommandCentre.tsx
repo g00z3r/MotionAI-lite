@@ -9,11 +9,11 @@ import { StudyHoursForm } from './StudyHours';
 import type { EventStart, StudyBlockStart } from './Planner';
 import { monthDay } from './workspaceDates';
 
-export type WorkflowView = 'progress' | 'log' | 'check-in' | 'grades' | 'time-off' | 'commitments' | 'plan' | 'review' | 'move' | 'workload' | 'study-block' | 'study-hours';
+export type WorkflowView = 'progress' | 'log' | 'check-in' | 'grades' | 'time-off' | 'commitments' | 'plan' | 'review' | 'move' | 'workload' | 'study-block' | 'study-hours' | 'study-day-off';
 export type Workflow = { view: WorkflowView; start?: EventStart; studyStart?: StudyBlockStart; id?: string; destination?: string };
 export const workflowTitles: Record<WorkflowView, string> = {
   workload:'Assessment workload', progress: 'Update progress', log: 'Log a study session', 'check-in': 'Log multiple sessions', grades: 'Record a grade', 'time-off': 'Book time off',
-  'study-hours': 'Study hours',
+  'study-hours': 'Study hours', 'study-day-off': 'Take a day off study',
   commitments: 'Add an event', plan: 'Study plan', review: 'Suggested changes', move: 'Study time', 'study-block': 'Add study block'
 };
 export type UndoAction = { label?: string; run: () => Promise<void> };
@@ -36,7 +36,8 @@ export function WorkflowContent({ s, busy, save, workflow, open, close, openSett
   if (view === 'time-off' || view === 'commitments') return <CommitmentActions
     s={s} busy={busy} save={save} timeOff={view === 'time-off'} start={start} review={review} close={close}/>;
   if (view === 'study-block') return <StudyBlockForm s={s} busy={busy} save={save} close={close} start={workflow.studyStart}/>;
-  if (view === 'plan') return <PlanActions s={s} busy={busy} save={save} review={review} openSettings={openSettings}/>;
+  if (view === 'plan' || view === 'study-day-off') return <PlanActions key={view} s={s} busy={busy} save={save} review={review} close={close}
+    openSettings={openSettings} dayOffOnly={view === 'study-day-off'}/>;
   if (view === 'move') return <MoveStudyForm s={s} busy={busy} save={save} review={review} close={close} id={id!} destination={destination}/>;
   if (view === 'workload' && id) return <WorkloadEditor key={id} s={s} id={id} save={save} close={close}/>;
   if (view === 'grades') return <GradeForm s={s} busy={busy} save={save} id={id} done={close}/>;

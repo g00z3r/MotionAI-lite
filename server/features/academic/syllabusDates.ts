@@ -3,7 +3,10 @@ import { calendarWeekday } from '../../../shared/academicCalendar';
 import type { StudentContext } from '../../../shared/types';
 
 const months = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
-export const datePattern = new RegExp(`\\b(?:${months})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${months})\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b`, 'i');
+const monthSeparator = '(?:\\.\\s*|\\s+)';
+export const datePattern = new RegExp(`\\b(?:${months})${monthSeparator}\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${months})\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b`, 'i');
+const namedSlashYear = new RegExp(`\\b(${months})${monthSeparator}(\\d{1,2})(?:st|nd|rd|th)?\\s*/\\s*(\\d{4}|\\d{2})\\b(?!/)`, 'gi');
+const compactMonth = new RegExp(`\\b(${months})\\.(?=\\d{1,2}\\b)`, 'gi');
 export const unannounced = /\b(?:TBA|TBD|to be (?:announced|determined|scheduled|posted)|registrar|exam(?:ination)? period|unannounced)\b/i;
 export const weekdayPatterns = [/\bmon(?:day)?s?\b/i,/\btue(?:s(?:day)?)?s?\b/i,/\bwed(?:nesday)?s?\b/i,/\bthu(?:r(?:s(?:day)?)?)?s?\b/i,/\bfri(?:day)?s?\b/i,/\bsat(?:urday)?s?\b/i,/\bsun(?:day)?s?\b/i];
 const validDate = (date:string) => {
@@ -46,9 +49,19 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
     dates.push(date);
   };
   if (!datePattern.test(text)) return {dates,options,reasons};
+  const contextualYears=years.length?years:useSemesterYear?semesterYears:[];
   const normalized = text
     .replace(/\b\d+(?:\.\d+)?\s*(?:%|percent\b)/gi,' ')
     .replace(/Sept\b/gi,'Sep')
+    // Resolve an explicit named month before the numeric-date reader can
+    // interpret the day and year in "Mar 9/27" as September 27.
+    .replace(namedSlashYear, (_match, month:string, day:string, suffix:string)=>{
+      const year=suffix.length===4?Number(suffix):contextualYears.find(value=>String(value).endsWith(suffix));
+      if(year!==undefined)return `${month} ${day}, ${year}`;
+      reasons.push('The two-digit year does not match confirmed term context.');
+      return ' | ';
+    })
+    .replace(compactMonth, '$1. ')
     .replace(/\b(Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\.\s+/gi,'$1 ')
     .replace(/\s+,/g,',')
     .replace(/(\d)\s+(st|nd|rd|th)\b/gi,'$1$2')
@@ -61,7 +74,6 @@ export function syllabusDates(text:string, documentTerm:string|null, state:Stude
   const prose = normalized.replace(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g,(_match,a:string,b:string,c?:string)=>{
     const first=Number(a),second=Number(b);
     if (!c && first === 24 && second === 7) return ' 24-7 ';
-    const contextualYears=years.length?years:useSemesterYear?semesterYears:[];
     const year=c?.length===4?Number(c):c?contextualYears.find(value=>String(value).endsWith(c)):undefined;
     if(c&&year===undefined){reasons.push('The two-digit year does not match confirmed term context.');return ' | ';}
     if (first>12 || second>12 || first===second) add(first>12?second:first,first>12?first:second,year);

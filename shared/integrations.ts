@@ -112,6 +112,7 @@ export interface LmsWatchStatus {
   paused: boolean;
   checked?: string;
   reviewId?: string;
+  issue?: 'sign-in' | 'different-account' | 'unavailable';
 }
 
 export interface IntegrationUpdate {

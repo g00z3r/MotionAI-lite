@@ -29,7 +29,7 @@ export const componentSignature=(s:string)=>{
 const comparableTitle=(title:string)=>title.replace(/^final\s+(?=(?:\w+\s+)+(?:proposal|outline|draft)$)/i,'');
 export function titleOf(text:string){
  let title=text.replace(/^\s*\d+(?:\.\d+)?\s*%\s*/,'').replace(/^\s*[•▪●*-]\s*/,'').replace(/^\d+[.)]\s+/,'').split('\t')[0].trim();
- const at=title.search(/\b(?:due|deadline|scheduled|worth|on or before|on (?:(?:Monday|Tuesday|Wednesday|Thursday|Friday)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)))\b|\s*[:–—]\s*(?=\d|TBA|TBD)|\d+(?:\.\d+)?\s*%/i);
+ const at=title.search(/\b(?:due|deadline|scheduled|worth|on or before|on (?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)))\b|\s*[:@–—]\s*(?=\d|TBA|TBD)|\d+(?:\.\d+)?\s*%/i);
  if(at>0)title=title.slice(0,at).trim();
  const dateAt=title.search(monthDate);if(dateAt>0)title=title.slice(0,dateAt).replace(/[,:–—-]\s*$/,'').trim();
  title=title.replace(/^((?:(?:in[- ]class|mid[- ]?term|final|cumulative)\s+)*(?:examinations?|exams?|tests?))\s*(?:\(\s*|:\s*|-{3,}\s*)(?=(?:in[- ](?:person|class)|online|closed[- ]book|open[- ]book|proctored|during|scheduled|\d+\s+hours?)\b).*/i,'$1');
@@ -37,7 +37,7 @@ export function titleOf(text:string){
  title=title.replace(/,\s*(?:written|held|administered|completed)\s+during\s+(?:the\s+)?(?:term|semester|class|exam\s+period)\b.*$/i,'');
  title=title.replace(/\s*\(\s*(?:\d[\d,–-]*\s*(?:words?|pages?|minutes?|mins?)|unannounced(?:\s+and\s+brief)?|brief)\s*\)/gi,'');
  title=title.replace(/\s*(?:[-–—:,]\s*|\(\s*)?(?:TBA|TBD|to be (?:announced|determined))\)?\s*$/i,'');
- title=title.replace(/\s+(?:during exam period.*|on (?:Monday|Tuesday|Wednesday|Thursday|Friday).*|(?:Monday|Tuesday|Wednesday|Thursday|Friday))$/i,'').replace(/[(:,\s]+$/,'');
+ title=title.replace(/\s+(?:during exam period.*|on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday).*|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))$/i,'').replace(/[(:,\s]+$/,'');
  if(/^1\s+(?=[A-Za-z])(?!(?:st|nd|rd|th)\b|(?:hour|hr|minute|min|page|word|week|day|point|mark|percent)s?\b)/i.test(title)){
   title=title.replace(/^1\s+/,'');
   if(/^[a-z]/.test(title))title=title[0].toUpperCase()+title.slice(1);

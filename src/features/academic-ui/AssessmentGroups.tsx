@@ -27,7 +27,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
   function open(group?:AcademicActivity) {
     setEditing(group?{id:group.id,title:group.title,weightPercent:group.weightPercent??null,ids:leaves.filter(row=>owner(row)===group.id).map(row=>row.id),flexible:group.flexible,optional:group.optionalAssessment}:{title:'',weightPercent:null,ids:[]});
   }
-  return <section className="card"><div className="section-heading"><h2>Assessment groups</h2><button disabled={!!editing||!!component} onClick={()=>open()}>Add group</button></div>
+  return <section className="card"><div className="section-heading"><h3>Assessment groups</h3><button className="secondary" disabled={!!editing||!!component} onClick={()=>open()}>Add group</button></div>
     {editing&&<form id="group-draft" className="edit-form" onSubmit={async e=>{e.preventDefault();try{const {ids,...data}=editing;await save(()=>services.saveAssessmentGroup({...data,courseId,componentIds:ids}));closeGroup();}catch{}}}>
       <div className="form-grid">
         <label>Group title<input required maxLength={150} value={editing.title} onChange={e=>update({...editing,title:e.target.value})}/></label>
@@ -43,7 +43,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
       <label><input type="checkbox" checked={!!editing.optional} onChange={e=>update({...editing,optional:e.target.checked})}/>Optional participation</label>
       <label><input type="checkbox" checked={!!editing.flexible} onChange={e=>update({...editing,flexible:e.target.checked?{}:undefined})}/>Track flexible completions</label>
       {editing.flexible&&<FlexibleAssessmentFields value={editing.flexible} onChange={flexible=>update({...editing,flexible})}/>}
-      <button>Save group</button> <button type="button" className="secondary" onClick={closeGroup}>Cancel</button>
+      <div className="form-actions"><button>Save group</button><button type="button" className="secondary" onClick={closeGroup}>Cancel</button></div>
     </form>}
     {component&&<form id="component-draft" className="edit-form" onSubmit={async e=>{
       e.preventDefault();
@@ -57,7 +57,7 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
         <label>Deadline<WorkspaceDateField type="date" value={component.dueDate||''} onChange={e=>updateComponent({...component,dueDate:e.target.value||null})}/></label>
         <label>Weight (%)<input type="number" min={0} max={100} step="any" value={component.weightPercent??''} onChange={e=>updateComponent({...component,weightPercent:e.target.value?Number(e.target.value):null})}/></label>
       </div>
-      <button>Save component</button> <button type="button" className="secondary" onClick={closeComponent}>Cancel</button>
+      <div className="form-actions"><button>Save component</button><button type="button" className="secondary" onClick={closeComponent}>Cancel</button></div>
     </form>}
     {groups.map(group=>{
       const items = leaves.filter(row=>owner(row)===group.id);
@@ -74,13 +74,15 @@ export function AssessmentGroups({s,save,dirty,courseId,editAssessment,grade,ope
       </div>
       {showing && <div>
       {items.map(row=><div className="session assessment-component" key={row.id}>
-        <div><strong>{row.title}</strong><p>{row.dueDate ? longDate(row.dueDate) : 'Deadline unknown'} · {describeAssessmentContribution(row.title,row.weightPercent,policy,group.title,'optionalAssessment' in row ? row.optionalAssessment : undefined)}</p></div>
-        {'gradePercent' in row&&<GradeButton assessment={row} open={grade}/>}
-        {openWorkload && (!('gradePercent' in row) ? !row.optionalAssessment : row.gradePercent===null) && <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>openWorkload(row.id)}>Workload</button>}
-        <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>{
-          if('gradePercent' in row)editAssessment(row);
-          else setComponent({id:row.id,groupId:group.id,title:row.title,dueDate:row.dueDate??null,weightPercent:row.weightPercent??null});
-        }}>Edit component</button>
+        <div><strong>{row.title}</strong><p>{row.dueDate ? longDate(row.dueDate) : 'Deadline to be announced'} · {describeAssessmentContribution(row.title,row.weightPercent,policy,group.title,'optionalAssessment' in row ? row.optionalAssessment : undefined)}</p></div>
+        <div className="form-actions">
+          {'gradePercent' in row&&<GradeButton assessment={row} open={grade}/>}
+          {openWorkload && (!('gradePercent' in row) ? !row.optionalAssessment : row.gradePercent===null) && <button type="button" className="text-button" disabled={!!editing||!!component} onClick={()=>openWorkload(row.id)}>Workload</button>}
+          <button type="button" className={!row.dueDate ? 'secondary' : 'text-button'} disabled={!!editing||!!component} onClick={()=>{
+            if('gradePercent' in row)editAssessment(row);
+            else setComponent({id:row.id,groupId:group.id,title:row.title,dueDate:row.dueDate??null,weightPercent:row.weightPercent??null});
+          }}>{!row.dueDate ? 'Set date' : 'Edit component'}</button>
+        </div>
       </div>)}
       {group.flexible&&<CompletionList group={group} save={save} today={s.today} earliest={s.semester.start}/>}
       <div className="form-actions">

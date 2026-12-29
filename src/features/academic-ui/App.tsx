@@ -13,7 +13,7 @@ import { Planner, type EventStart, type StudyBlockStart } from './Planner';
 import type { ChangeSelection } from './ProvisionalChangeMenu';
 import { ClockPlayback } from './ClockPlayback';
 import { syncLegacySystemTheme } from './theme';
-import { SemesterSetupFields } from './SemesterSetupFields';
+import { SemesterSetupFields, selectedSchoolDates } from './SemesterSetupFields';
 import { SemesterPicker } from './SemesterPicker';
 import { WorkspaceDialog } from './WorkspaceDialog';
 import { Connections, Progress, Settings, Today } from './WorkspacePages';
@@ -25,6 +25,7 @@ import { instant } from '../../../shared/calendarTime';
 import type { SaveCalendarDraft } from './CalendarDraft';
 import { ReadingWeekReview } from './ReadingWeekReview';
 import { loadUnifiedDraft } from './syllabusDraftStorage';
+import { motionDesktop } from './desktop';
 
 const pages = ['Today', 'Calendar', 'Courses', 'Progress', 'Connections', 'Settings'] as const;
 type Page = typeof pages[number] | 'Import' | 'Timetable import' | 'Onboarding';
@@ -159,6 +160,15 @@ export default function App() {
     const timer = window.setInterval(checkRollover, 30_000);
     return () => clearInterval(timer);
   }, [s?.today, s?.profile.timezone, s?.clock?.mode, client]);
+
+  useEffect(() => {
+    if (!s || s.clock?.mode === 'simulated' || s.profile.studyPlanning?.mode !== 'timed' ||
+        !s.profile.studyPlanning.availabilityConfirmed || s.legacyStudyPlan || dirty || busy || dialog) return;
+    void services.extendStudyPlan({}).then(result => {
+      if (result.extended) void client.invalidateQueries({ queryKey: ['context'] });
+    }).catch(() => {});
+  }, [s?.semester.id, s?.today, s?.profile.studyPlanning?.mode, s?.profile.studyPlanning?.availabilityConfirmed,
+    s?.clock?.mode, s?.legacyStudyPlan, dirty, busy, dialog, client]);
 
   useEffect(() => {
     if (message?.tone !== 'success') return;
@@ -467,6 +477,7 @@ export default function App() {
     ['Log multiple sessions', () => openWorkflow({ view: 'check-in' })],
     ['Manage existing events', () => openWorkflow({ view: 'commitments' })],
     ['Preview a study plan', () => openWorkflow({ view: 'plan' })],
+    ['Take a day off study', () => openWorkflow({ view: 'study-day-off' })],
     ['Open advanced settings', () => go('Settings')],
     ['Upload syllabi', () => go(s && !s.courses.length ? 'Onboarding' : 'Import')],
     ['Add a course manually', () => openCourse({ ...defaultCourse, adding: true })],
@@ -543,7 +554,7 @@ export default function App() {
       switchSemester('', async () => (await services.createSemester({
         label: String(form.get('label')),
         start: String(form.get('start')),
-        end: String(form.get('end'))
+        end: String(form.get('end')), schoolDates: selectedSchoolDates(form)
       })).id);
     }}>
       <SemesterSetupFields autoFocus/>
@@ -586,7 +597,7 @@ export default function App() {
             }
             go(item);
           }}
-        ><span className={'nav-mark nav-mark-' + item.toLowerCase()} aria-hidden="true"/><span className="nav-caption">{item}</span></button>)}
+        ><span className={'nav-mark nav-mark-' + item.toLowerCase()} aria-hidden="true"><NavIcon page={item}/></span><span className="nav-caption">{item}</span></button>)}
       </nav>
     </div>
 
@@ -692,6 +703,7 @@ export default function App() {
             dismissStudy={dismissStudyDirect}
             justConfirmedId={justConfirmedId}
             reviewStudyPlan={() => openWorkflow({ view: 'plan' })}
+            reviewStudyDayOff={() => openWorkflow({ view: 'study-day-off' })}
             editStudyHours={() => openWorkflow({ view: 'study-hours' })}
             startOnboarding={() => {
               setSkippedOnboarding(prev => ({ ...prev, [s.semester.id]: false }));
@@ -727,8 +739,8 @@ export default function App() {
         {page === 'Settings' && <Settings
           editor={editor}
           openConnections={() => openConnections()}
-          createSemester={(label, start, end) =>
-            switchSemester('', async () => (await services.createSemester({ label, start, end })).id)}
+            createSemester={semester =>
+              switchSemester('', async () => (await services.createSemester(semester)).id)}
         />}
 
         {page === 'Import' && <section className="workspace-page import-page">
@@ -809,4 +821,53 @@ function QuickActions({ actions, assessmentActions }: {
     </button>}
     {!matches.length && <p role="status">No matching actions.</p>}
   </form>;
+}
+
+function NavIcon({ page }: { page: typeof pages[number] }) {
+  const common = {
+    width: 18,
+    height: 18,
+    viewBox: '0 0 20 20',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.65,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true as const
+  };
+  switch (page) {
+    case 'Today':
+      return <svg {...common}>
+        <rect x="3" y="3" width="5.5" height="5.5" rx="1.5"/>
+        <rect x="11.5" y="3" width="5.5" height="5.5" rx="1.5"/>
+        <rect x="3" y="11.5" width="5.5" height="5.5" rx="1.5"/>
+        <rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.5"/>
+      </svg>;
+    case 'Calendar':
+      return <svg {...common}>
+        <rect x="2.75" y="4.25" width="14.5" height="13" rx="2.5"/>
+        <path d="M2.75 8.5h14.5M6.5 2.5v3M13.5 2.5v3"/>
+      </svg>;
+    case 'Courses':
+      return <svg {...common}>
+        <path d="M4.25 3.5h9.5a2 2 0 0 1 2 2v11a1.5 1.5 0 0 1-1.5 1.5h-10a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/>
+        <path d="M7.25 3.5v14.5"/>
+      </svg>;
+    case 'Progress':
+      return <svg {...common}>
+        <circle cx="10" cy="10" r="7.25"/>
+        <path d="M10 6v4.25l3 1.75"/>
+      </svg>;
+    case 'Connections':
+      return <svg {...common}>
+        <path d="M8.25 11.75 11.75 8.25"/>
+        <path d="M6.5 9.25 5 10.75a3.18 3.18 0 0 0 4.5 4.5l1.5-1.5"/>
+        <path d="M13.5 10.75 15 9.25a3.18 3.18 0 0 0-4.5-4.5L9 6.25"/>
+      </svg>;
+    case 'Settings':
+      return <svg {...common}>
+        <circle cx="10" cy="10" r="2.75"/>
+        <path d="M10 2.75v1.6M10 15.65v1.6M2.75 10h1.6M15.65 10h1.6M4.87 4.87l1.13 1.13M14 14l1.13 1.13M15.13 4.87 14 6M6 14l-1.13 1.13"/>
+      </svg>;
+  }
 }

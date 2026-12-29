@@ -34,6 +34,7 @@ interface Watch {
   id: string; token: string; storeKey: string; semesterId: string; extension: string;
   provider: LmsWatchStatus['provider']; origin: string; account: string; courses: string[];
   armed: boolean; paused: boolean; next: number; created: number; checked?: string; reviewId?: string;
+  issue?: LmsWatchStatus['issue'];
 }
 const watches = new Map<string, Watch>();
 const expireAfter = 20 * 60_000;
@@ -91,6 +92,7 @@ function browserTerm(provider: LmsProvider, state: StudentContext) {
   const recent = calendarDay(state.today, -30);
   return {
     provider, semester: state.semester.label, start: state.semester.start, end: state.semester.end,
+    today: state.today,
     recent: recent > state.semester.start ? recent : state.semester.start,
     timezone: state.profile.timezone
   };
@@ -168,7 +170,9 @@ export function stageQuietLmsScan(store: Store, raw: unknown, authorization?: st
     throw new ServiceError('INVALID_INPUT', 'This scan did not match the approved LMS account and classes.');
   }
   const scan = normalizeScan(input, state);
-  watch.checked = new Date().toISOString();
+  const incomplete = scan.courses.length < watch.courses.length || scan.warnings.length > 0;
+  watch.issue = incomplete ? 'unavailable' : undefined;
+  if (!incomplete) watch.checked = new Date().toISOString();
   watch.next = Date.now() + 15 * 60_000;
   const pair: Pairing = { id: randomUUID(), token: '', storeKey: watch.storeKey, semesterId: watch.semesterId,
     provider: watch.provider, expires: Date.now() + 24 * 60 * 60_000, scan };
@@ -182,6 +186,16 @@ export function stageQuietLmsScan(store: Store, raw: unknown, authorization?: st
     watch.reviewId = pair.id;
   }
   return { received: scan.courses.length };
+}
+
+const watchIssueSchema = z.object({ issue: z.enum(['sign-in', 'different-account', 'unavailable']) }).strict();
+export function recordQuietLmsIssue(store: Store, raw: unknown, authorization?: string, origin?: string) {
+  const watch = getWatch(store, authorization, origin);
+  if (!watch?.armed || watch.paused || watch.semesterId !== store.read().semester.id) {
+    throw new ServiceError('STALE', 'This school connection is paused or no longer active.');
+  }
+  watch.issue = watchIssueSchema.parse(raw).issue;
+  return { recorded: true };
 }
 
 function buildReview(state: StudentContext, pair: Pairing, scan: LmsScan): LmsReview {
@@ -233,7 +247,7 @@ export function lmsImportServices(store: Store): Pick<ApplicationServices,
     async listLmsWatches() {
       const active = store.read().semester.id;
       return [...watches.values()].filter(watch => watch.storeKey === store.uploadDirectory && watch.semesterId === active && watch.armed)
-        .map(({ id, provider, origin, paused, checked, reviewId }) => ({ id, provider, origin, paused, checked,
+        .map(({ id, provider, origin, paused, checked, issue, reviewId }) => ({ id, provider, origin, paused, checked, issue,
           reviewId: reviewId && pairs.has(reviewId) ? reviewId : undefined }));
     },
     async updateLmsWatch(raw) {

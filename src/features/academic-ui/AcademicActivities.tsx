@@ -11,8 +11,8 @@ import { ActivityFields, Evidence } from './SyllabusReview';
 import { localTime } from './ProposalReview';
 import { monthDay } from './workspaceDates';
 
-export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false, openWorkload, selectedId }: EditorProps & {
-  forCourse: string; assessments?: boolean; openWorkload?: (id: string) => void; selectedId?: string;
+export function AcademicActivities({ s, save, dirty: markDirty, forCourse, assessments = false, openWorkload, selectedId, onClearHighlight }: EditorProps & {
+  forCourse: string; assessments?: boolean; openWorkload?: (id: string) => void; selectedId?: string; onClearHighlight?: () => void;
 }) {
   const dirty = (value: boolean) => markDirty(value, 'activity-draft');
   const [edit, setEdit] = useState<DraftActivity | null>(null);
@@ -20,6 +20,10 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
   const [scope, setScope] = useState<'one' | 'future' | 'all'>('future');
   const [date, setDate] = useState(s.today);
   const [notice, setNotice] = useState('');
+  const [quickFillId, setQuickFillId] = useState<string | null>(null);
+  const [quickDate, setQuickDate] = useState('');
+  const [quickWeight, setQuickWeight] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
   const selectedRow = useRef<HTMLElement>(null);
   useEffect(() => {
     if (selectedId) selectedRow.current?.scrollIntoView({ block: 'nearest' });
@@ -89,16 +93,67 @@ export function AcademicActivities({ s, save, dirty: markDirty, forCourse, asses
         : [activityLabels[item.kind], current.optional ? 'Optional' : current.confirmed ? 'Confirmed' : 'Unconfirmed',
           current.schedule ? displayCourseHours(current.schedule) : current.appointmentOnly ? 'By appointment' :
             suggested ? displayCourseHours(suggested) : 'Times to be announced', displayCourseLocation(current.location)];
-      return <article className={'session' + (selectedId === item.id ? ' highlighted-row' : '')} key={item.id}
-        ref={selectedId === item.id ? selectedRow : undefined}>
-        <div><strong>{current.title}</strong><p>{detail.filter(Boolean).join(' · ')}</p>{id === item.id && edit && <Evidence evidence={item.evidence}/>}</div>
-        {assessments && openWorkload && !item.optionalAssessment && <button className="text-button" disabled={!!edit} onClick={() => openWorkload(item.id)}>Workload</button>}
-        <button className="secondary" disabled={!!edit} onClick={() => {
-          const startDate = s.today < s.semester.start ? s.semester.start : s.today;
-          setId(item.id); setDate(startDate);
-          setEdit(suggested ? { ...current, schedule: { ...suggested, startDate, endDate: s.semester.end } } : current);
-          setNotice(''); dirty(true);
-        }}>Edit details</button>
+      const missingDateOrWeight = assessments && (!item.dueDate || item.weightPercent == null);
+      const highlighted = selectedId === item.id;
+      return <article className={'session activity-row' + (highlighted ? ' highlighted-row' : '')} key={item.id}
+        ref={highlighted ? selectedRow : undefined}
+        onClick={highlighted && onClearHighlight ? event => {
+          if (!(event.target as HTMLElement).closest('button, form, input, a')) onClearHighlight();
+        } : undefined}>
+        <div className="activity-row-main">
+          <strong>{current.title}</strong>
+          <p>{detail.filter(Boolean).join(' · ')}</p>
+          {id === item.id && edit && <Evidence evidence={item.evidence}/>}
+          {quickFillId === item.id && assessments && <form className="quick-fill-bar" onSubmit={async event => {
+            event.preventDefault();
+            setQuickBusy(true);
+            setNotice('');
+            try {
+              await save(() => services.saveAcademicActivity({
+                activity: {
+                  ...item,
+                  remainingCorrection: undefined,
+                  workload: undefined,
+                  estimatedStudyMinutes: undefined,
+                  dueDate: quickDate || item.dueDate || undefined,
+                  weightPercent: quickWeight.trim() !== '' ? Number(quickWeight) : item.weightPercent
+                } as Omit<AcademicActivity, 'id'>
+              }), 'Assessment details saved.');
+              setQuickFillId(null);
+            } catch (error) {
+              setNotice(error instanceof Error ? error.message.replace(/^[A-Z_]+:\s*/, '') : 'Could not save details.');
+            } finally { setQuickBusy(false); }
+          }}>
+            <div className="form-grid">
+              {!item.dueDate && <label>Due date
+                <WorkspaceDateField type="date" min={s.semester.start} max={s.semester.end} value={quickDate} onChange={e => setQuickDate(e.target.value)}/>
+              </label>}
+              {item.weightPercent == null && <label>Weight (%)
+                <input type="number" min={0} max={100} step="any" placeholder="e.g. 15" value={quickWeight} onChange={e => setQuickWeight(e.target.value)}/>
+              </label>}
+            </div>
+            <div className="form-actions">
+              <button disabled={quickBusy || (!quickDate && quickWeight.trim() === '')}>Save</button>
+              <button type="button" className="secondary" disabled={quickBusy} onClick={() => setQuickFillId(null)}>Cancel</button>
+            </div>
+          </form>}
+        </div>
+        <div className="form-actions">
+          {highlighted && onClearHighlight && <button type="button" className="text-button" aria-label="Clear highlight" onClick={onClearHighlight}>Clear</button>}
+          {missingDateOrWeight && quickFillId !== item.id && <button type="button" className="secondary" disabled={!!edit} onClick={() => {
+            setQuickFillId(item.id);
+            setQuickDate(item.dueDate || '');
+            setQuickWeight(item.weightPercent != null ? String(item.weightPercent) : '');
+          }}>{!item.dueDate ? 'Set date' : 'Set weight'}</button>}
+          {assessments && openWorkload && !item.optionalAssessment && <button className="text-button" disabled={!!edit} onClick={() => openWorkload(item.id)}>Workload</button>}
+          <button className="text-button" disabled={!!edit} onClick={() => {
+            const startDate = s.today < s.semester.start ? s.semester.start : s.today;
+            setQuickFillId(null);
+            setId(item.id); setDate(startDate);
+            setEdit(suggested ? { ...current, schedule: { ...suggested, startDate, endDate: s.semester.end } } : current);
+            setNotice(''); dirty(true);
+          }}>Edit details</button>
+        </div>
       </article>;
     })}
     {!assessments && next.length > 0 && <>

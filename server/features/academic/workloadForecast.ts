@@ -113,7 +113,7 @@ export function forecastWorkload(state:StudentContext, estimatesOnly=false) {
       continue;
     }
     const weekday=calendarWeekday(date);
-    if (rule.restDays.includes(weekday)) continue;
+    if (rule.restDays.includes(weekday) || state.studyDaysOff?.includes(date)) continue;
     const eligible=active.filter(t=>!t.days || t.days.includes(weekday));
     if (!eligible.length) continue;
     const {available,limit,cutoff:baseCutoff}=dayFor(date);

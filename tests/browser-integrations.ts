@@ -68,6 +68,8 @@ try {
       'UID:browser-calendar','SUMMARY:Calendar lab tour',`DTSTART;VALUE=DATE:${date}`,'END:VEVENT','END:VCALENDAR',''].join('\r\n');
     await page.getByLabel('Calendar file', { exact:true }).setInputFiles({ name:'Browser fixture.ics', mimeType:'text/calendar', buffer:Buffer.from(content) });
     await page.getByRole('button',{ name:'Review events', exact:true }).click();
+    const calendarReview = page.getByRole('dialog', { name: 'Calendar import review' });
+    await calendarReview.locator('summary').filter({ hasText: 'New events' }).click();
     await page.getByText('Calendar lab tour',{ exact:true }).waitFor();
     assert.deepEqual(await readFile(db), old);
     await page.getByRole('button',{ name:'Save selected events' }).click();

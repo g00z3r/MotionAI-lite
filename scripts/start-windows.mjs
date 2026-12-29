@@ -1,11 +1,14 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 if (existsSync('.env') && typeof process.loadEnvFile === 'function') process.loadEnvFile('.env');
 
 const port = Number(process.env.PORT || 3001);
 const url = `http://127.0.0.1:${port}`;
+const require = createRequire(import.meta.url);
 
 async function probe() {
   try {
@@ -36,11 +39,56 @@ async function waitForReady(state, keepWaiting) {
   return state;
 }
 
+function findDesktopTarget() {
+  if (process.env.MOTION_WEB_ONLY === '1' || process.argv.includes('--web')) return undefined;
+  try {
+    const electronExe = require('electron');
+    const mainScript = join(process.cwd(), 'integrations', 'desktop', 'main.cjs');
+    if (typeof electronExe === 'string' && existsSync(electronExe) && existsSync(mainScript)) {
+      return { command: electronExe, args: [mainScript], label: 'Motion Desktop' };
+    }
+  } catch {
+    // Electron package unavailable; check packaged builds below.
+  }
+  const buildsDir = join(process.cwd(), 'data', 'desktop-builds');
+  if (existsSync(buildsDir)) {
+    const dirs = readdirSync(buildsDir).sort().reverse();
+    for (const dir of dirs) {
+      const exe = join(buildsDir, dir, 'Motion.exe');
+      if (existsSync(exe)) return { command: exe, args: [], label: 'Motion.exe' };
+    }
+  }
+  return undefined;
+}
+
 function openBrowser(message) {
   console.log(`${message} ${url}`);
   execFile('rundll32.exe', ['url.dll,FileProtocolHandler', url], error => {
     if (error) console.error(`Could not open the browser automatically. Open ${url} in your browser.`);
   });
+}
+
+function openMotionApp(message) {
+  const desktop = findDesktopTarget();
+  if (!desktop) {
+    openBrowser(message);
+    return;
+  }
+  console.log(`${message} Opening ${desktop.label} (web server: ${url})`);
+  const env = { ...process.env, MOTION_DESKTOP_PORT: String(port) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(desktop.command, desktop.args, {
+    cwd: process.cwd(),
+    env,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  });
+  child.once('error', error => {
+    console.error(`Could not open ${desktop.label}: ${error.message}`);
+    openBrowser('Falling back to browser at');
+  });
+  child.unref();
 }
 
 async function main() {
@@ -54,7 +102,7 @@ async function main() {
 
   const existing = await waitForReady(await probe(), state => state === 'starting');
   if (existing === 'ready') {
-    openBrowser('MotionAI-lite is already running.');
+    openMotionApp('MotionAI-lite server is already running.');
     return;
   }
   if (existing === 'starting') {
@@ -70,7 +118,7 @@ async function main() {
     throw new Error('The built website is missing. Run npm run build from the MotionAI-lite folder first.');
   }
 
-  console.log(`Starting MotionAI-lite at ${url}. Press Ctrl+C in this window to stop it.`);
+  console.log(`Starting MotionAI-lite web server at ${url}. Press Ctrl+C in this window to stop it.`);
   const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { stdio: 'inherit' });
   let stopped = false;
   const exit = new Promise(resolve => {
@@ -88,7 +136,7 @@ async function main() {
     state = await waitForReady(state, current => current === 'starting');
   }
   if (state === 'ready') {
-    openBrowser(stopped ? 'MotionAI-lite is already running.' : 'Opening MotionAI-lite.');
+    openMotionApp(stopped ? 'MotionAI-lite server is already running.' : 'MotionAI-lite server is ready.');
     if (stopped) return;
   } else if (!stopped) {
     console.error(`MotionAI-lite did not become ready within 30 seconds. Check the server output above. When ready, open ${url}.`);

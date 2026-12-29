@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openStore } from '../server/core/store';
+import { createServices } from '../server/core/services';
 import { calendarIntegrationServices, timetableFromCalendar } from '../server/features/integrations/calendarImport';
 import { calendarUrl, publicCalendarAddress } from '../server/features/integrations/calendarFeed';
 import { readCalendar } from '../server/features/integrations/calendarIcs';
 import { calendarEntries } from '../src/features/academic-ui/calendarLayout';
+import { publishedTerms, schoolDatePreview } from '../shared/registrarDates';
 
 const ics = (...events: string[][]) => [
   'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Motion//Calendar fixtures//EN',
@@ -46,6 +48,45 @@ test('calendar feed accepts public HTTPS names and blocks local and non-routable
     '169.254.169.254', '10.0.0.1', '172.20.1.5', '192.168.0.1', '0.0.0.0']) assert.equal(publicCalendarAddress(address), false, address);
   assert.equal(publicCalendarAddress('1.1.1.1'), true);
   assert.equal(publicCalendarAddress('2606:4700:4700::1111'), true);
+});
+
+test('a broken event in a dense calendar does not hide the readable entries', () => {
+  const events = Array.from({ length: 35 }, (_, index) => [
+    `UID:calendar-course-${index}`, 'DTSTART;VALUE=DATE:20261102', `SUMMARY:Course item ${index}`
+  ]);
+  const result = readCalendar(ics(...events,
+    ['UID:bad', 'DTSTART;VALUE=DATE:20261102', 'malformed line without a delimiter'],
+    ['UID:calendar-course-0', 'DTSTART;VALUE=DATE:20261102', 'SEQUENCE:2', 'SUMMARY:Updated course item']
+  ), 'dense', { start: '2026-10-25', end: '2026-11-15' }, 'America/Toronto');
+  assert.equal(result.events.length, events.length);
+  assert.ok(result.events.every(row => row.allDay));
+  assert.ok(result.events.some(row => row.title === 'Updated course item'));
+  assert.ok(result.warnings.some(message => /skipped/.test(message)));
+});
+
+test('school dates require opt-in and appear as sourced display entries', async context => {
+  context.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
+  const directory = await mkdtemp(join(tmpdir(), 'motion-school-dates-'));
+  try {
+    const store = await openStore(join(directory, 'db.json'));
+    const api = createServices(store);
+    const { label, start, end, importantDates } = publishedTerms.mcmaster[0];
+    const skipped = await api.createSemester({ label, start, end });
+    await api.selectSemester({ id: skipped.id });
+    assert.equal(store.read().schoolDates, undefined);
+    const schoolDates = { school: 'mcmaster' as const, term: label, preview: schoolDatePreview(importantDates!) };
+    await assert.rejects(api.createSemester({ label, start, end, schoolDates: { ...schoolDates, preview: 'stale' } }), /dates changed/);
+    const accepted = await api.createSemester({ label, start, end, schoolDates });
+    await api.selectSemester({ id: accepted.id });
+    const state = store.read();
+    assert.deepEqual(state.schoolDates, importantDates);
+    assert.deepEqual(state.commitments, []);
+    assert.deepEqual(state.academicExceptions, []);
+    assert.ok(calendarEntries(state, '2026-10-14', new Set(['personal'])).some(entry =>
+      entry.title === 'Reading week' && entry.allDay && entry.source === importantDates![0].source));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('a class feed shows one weekly pattern and keeps the actual skipped dates', () => {

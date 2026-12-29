@@ -1,6 +1,6 @@
 import { WorkspaceDateField } from './WorkspaceDateField';
 import { useEffect, useState } from 'react';
-import { SemesterSetupFields } from './SemesterSetupFields';
+import { SemesterSetupFields, selectedSchoolDates } from './SemesterSetupFields';
 import { displayCourseCode, importedCourseCode } from '../../../shared/courseIdentity';
 import { useQuery } from '@tanstack/react-query';
 import { academicDeadlines, calendarDay, calendarWeekday } from '../../../shared/academicCalendar';
@@ -18,7 +18,8 @@ import { GradeButton, type Workflow } from './CommandCentre';
 import { Profile, SemesterDetails, type EditorProps } from './Editors';
 import { WorkloadSummary } from './Workload';
 import { TeachingExceptions } from './TeachingExceptions';
-import { applyTheme, resolveStoredTheme, themeOptions, type ThemeChoice } from './theme';
+import { applyPalette, applyTheme, paletteOptions, resolveStoredPalette, resolveStoredTheme, themeOptions, type PaletteChoice, type ThemeChoice } from './theme';
+import { motionDesktop } from './desktop';
 import { LearningGuidanceSection, focusBySession, useLearningGuidance } from './LearningGuidance';
 import type { Save } from './CommandCentre';
 import { GradeFollowUps } from './GradeFollowUps';
@@ -425,14 +426,20 @@ export function Connections({ editor, busy, openTimetable, openAssessment, initi
 
 export function Settings({ editor, createSemester, openConnections }: {
   editor: EditorProps;
-  createSemester: (name: string, start: string, end: string) => void;
+  createSemester: (input: import('../../../shared/services').SemesterSetupInput) => void;
   openConnections: () => void;
 }) {
   const [theme, setTheme] = useState<ThemeChoice>(() => resolveStoredTheme());
+  const [palette, setPalette] = useState<PaletteChoice>(() => resolveStoredPalette());
 
   function selectTheme(next: ThemeChoice) {
     setTheme(next);
     applyTheme(next, true);
+  }
+
+  function selectPalette(next: PaletteChoice) {
+    setPalette(next);
+    applyPalette(next, true);
   }
 
   return <section className="workspace-page settings-page">
@@ -441,30 +448,64 @@ export function Settings({ editor, createSemester, openConnections }: {
     </div>
 
     <details className="settings-disclosure" open>
-      <summary>Appearance <small>{themeOptions.find(option=>option.id===theme)?.label}</small></summary>
-      <fieldset className="theme-fieldset disclosure-body">
-        <legend className="sr-only">Theme</legend>
-        <div className="theme-choices">
-          {themeOptions.map(option => (
-            <label key={option.id} className="theme-choice">
-              <input
-                type="radio"
-                name="motion-theme"
-                value={option.id}
-                checked={theme === option.id}
-                onChange={() => selectTheme(option.id)}
-              />
-              <span className="theme-choice-top">
-                <strong>{option.label}</strong>
-                <span className="theme-swatches" aria-hidden="true">
-                  {option.swatches.map((hex, idx) => <i key={idx} style={{ background: hex }}/>)}
+      <summary>Appearance <small>{themeOptions.find(option=>option.id===theme)?.label} · {paletteOptions.find(option=>option.id===palette)?.label}</small></summary>
+      <div className="disclosure-body settings-appearance-stack">
+        <fieldset className="theme-fieldset">
+          <legend>Mode</legend>
+          <div className="theme-choices">
+            {themeOptions.map(option => (
+              <label key={option.id} className="theme-choice">
+                <input
+                  type="radio"
+                  name="motion-theme"
+                  value={option.id}
+                  checked={theme === option.id}
+                  onChange={() => selectTheme(option.id)}
+                />
+                <span className="theme-choice-top">
+                  <strong>{option.label}</strong>
+                  <span className="theme-swatches" aria-hidden="true">
+                    {option.swatches.map((hex, idx) => <i key={idx} style={{ background: hex }}/>)}
+                  </span>
                 </span>
-              </span>
-              <small>{option.description}</small>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+                <small>{option.description}</small>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="theme-fieldset">
+          <legend>Accent shade</legend>
+          <div className="palette-choices">
+            {paletteOptions.map(option => (
+              <label key={option.id} className="palette-choice">
+                <input
+                  type="radio"
+                  name="motion-palette"
+                  value={option.id}
+                  checked={palette === option.id}
+                  onChange={() => selectPalette(option.id)}
+                />
+                <span className="palette-dot" aria-hidden="true" style={{ background: option.swatch, boxShadow: `0 0 0 3px ${option.tint}` }}/>
+                <span className="palette-copy">
+                  <strong>{option.label}</strong>
+                  <small>{option.description}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {motionDesktop?.windowCommand && <fieldset className="theme-fieldset desktop-window-settings">
+          <legend>Desktop window</legend>
+          <div className="form-actions">
+            <button type="button" className="secondary" onClick={() => void motionDesktop?.windowCommand?.('smaller')}>Zoom out</button>
+            <button type="button" className="secondary" onClick={() => void motionDesktop?.windowCommand?.('reset')}>Actual size (100%)</button>
+            <button type="button" className="secondary" onClick={() => void motionDesktop?.windowCommand?.('larger')}>Zoom in</button>
+            <button type="button" className="secondary" onClick={() => void motionDesktop?.windowCommand?.('fullscreen')}>Toggle full screen</button>
+          </div>
+        </fieldset>}
+      </div>
     </details>
 
     <Profile {...editor}/>
@@ -479,7 +520,8 @@ export function Settings({ editor, createSemester, openConnections }: {
           <form className="edit-form" onSubmit={event => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            createSemester(String(form.get('label')), String(form.get('start')), String(form.get('end')));
+            createSemester({ label: String(form.get('label')), start: String(form.get('start')), end: String(form.get('end')),
+              schoolDates: selectedSchoolDates(form) });
           }}>
             <SemesterSetupFields/>
             <button>Create &amp; open semester</button>

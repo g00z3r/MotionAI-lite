@@ -1,11 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
   <defs>
-    <linearGradient id="bg" x2=".9" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#5045ad"/>
-      <stop offset="1" stop-color="#8363d4"/>
+    <linearGradient id="card-bg" x1="48" y1="18" x2="48" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ede3ff"/>
+      <stop offset="55%" stop-color="#f6f0ff"/>
+      <stop offset="100%" stop-color="#e7d9ff" stop-opacity="0.9"/>
     </linearGradient>
+    <linearGradient id="card-stroke" x1="16" y1="18" x2="80" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#d5c1ff" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#b495f7" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="pin-grad" x1="0" y1="10" x2="0" y2="31" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7c5df6"/>
+      <stop offset="55%" stop-color="#5d3ee6"/>
+      <stop offset="100%" stop-color="#4b2dd4"/>
+    </linearGradient>
+    <linearGradient id="right-arm" x1="46" y1="42" x2="82" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5433e5"/>
+      <stop offset="50%" stop-color="#7553f2"/>
+      <stop offset="100%" stop-color="#9e80fb"/>
+    </linearGradient>
+    <linearGradient id="left-arm" x1="16" y1="38" x2="54" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#cbb4ff"/>
+      <stop offset="52%" stop-color="#b494fc"/>
+      <stop offset="100%" stop-color="#dac8ff"/>
+    </linearGradient>
+    <!-- Exact crisp M outer silhouette with rounded shoulders, rounded legs, and sleek V-valley -->
+    <clipPath id="m-clip">
+      <path d="
+        M 13 75
+        L 13 45
+        A 10 10 0 0 1 28.8 36.8
+        L 48 50.6
+        L 67.2 36.8
+        A 10 10 0 0 1 83 45
+        L 83 75
+        A 10 10 0 0 1 63 75
+        L 63 62.5
+        L 52.2 70.3
+        Q 48 73.3 43.8 70.3
+        L 33 62.5
+        L 33 75
+        A 10 10 0 0 1 13 75
+        Z
+      "/>
+    </clipPath>
   </defs>
-  <rect width="48" height="48" rx="14" fill="url(#bg)"/>
-  <path d="M11 32V22l7-7v11l7-7v9l7-7v9l-6 6v-9l-7 7V23z" fill="#fff"/>
-  <circle cx="35" cy="15" r="3.2" fill="#cbeaff"/>
+
+  <!-- Soft translucent lavender calendar backing -->
+  <rect x="13" y="19" width="70" height="45" rx="14" fill="url(#card-bg)"/>
+  <rect x="13.75" y="19.75" width="68.5" height="43.5" rx="13.25" stroke="url(#card-stroke)" stroke-width="1.5"/>
+
+  <!-- Two crisp purple calendar pins -->
+  <rect x="27.2" y="10.5" width="7.6" height="20.5" rx="3.8" fill="url(#pin-grad)"/>
+  <rect x="28.7" y="12.2" width="2" height="8" rx="1" fill="#ffffff" fill-opacity="0.34"/>
+
+  <rect x="61.2" y="10.5" width="7.6" height="20.5" rx="3.8" fill="url(#pin-grad)"/>
+  <rect x="62.7" y="12.2" width="2" height="8" rx="1" fill="#ffffff" fill-opacity="0.34"/>
+
+  <!-- Folded translucent M ribbon clipped to exact crisp silhouette -->
+  <g clip-path="url(#m-clip)">
+    <!-- Right vivid purple arm extending cleanly through the center V -->
+    <path d="M 83 34 L 83 86 L 63 86 L 63 62.5 L 48 74 L 32 62.5 L 67.2 36.8 Z" fill="url(#right-arm)"/>
+    <!-- Left luminous lavender arm overlapping across the center V -->
+    <path d="M 13 34 L 13 86 L 33 86 L 33 62.5 L 48 74 L 64 62.5 L 28.8 36.8 Z" fill="url(#left-arm)" fill-opacity="0.82"/>
+  </g>
 </svg>

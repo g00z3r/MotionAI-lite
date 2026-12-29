@@ -43,8 +43,10 @@ function metrics(state: StudentContext, sessions: StudySession[], rangeStart = s
 
   let totalDays = 0, eligibleDays = 0, freeDays = 0;
   let peakStudy = 0, peakAcademic = 0, breaks = 0, switches = 0, maxSwitchesPerDay = 0;
-  let consecutive = 0, gaps = 0, sameDayTaskSplits = 0;
+  let consecutive = 0, gaps = 0, sameDayTaskSplits = 0, shortGapReturns = 0;
   const dailyTotals: number[] = [];
+  const firstStarts = new Map<number, number>();
+  let sameWeekdayStartDifference = 0, comparableStarts = 0;
 
   for (let date = rangeStart; date <= rangeEnd; date = calendarDay(date, 1)) {
     totalDays++;
@@ -69,13 +71,26 @@ function metrics(state: StudentContext, sessions: StudySession[], rangeStart = s
     for (const count of taskCounts.values()) if (count > 1) sameDayTaskSplits += count - 1;
 
     const timed = day.filter(s => s.mode === 'timed').sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    if (timed.length) {
+      const at = clock(timed[0].start);
+      const previous = firstStarts.get(weekday);
+      if (previous !== undefined) {
+        sameWeekdayStartDifference += Math.abs(at - previous);
+        comparableStarts++;
+      }
+      firstStarts.set(weekday, at);
+    }
     const derived = cap.derived;
     let streak = 0, daySwitches = 0;
+    const runCourses = new Set<string>();
     timed.forEach((s, i) => {
       starts.set(clock(s.start), 1 + (starts.get(clock(s.start)) || 0));
       const prior = timed[i - 1];
       const gap = prior ? (Date.parse(s.start) - Date.parse(prior.end)) / 60000 : Infinity;
       if (prior && prior.courseId !== s.courseId) { switches++; daySwitches++; }
+      if (gap > 45 || (prior && cap.classes.some(row => row.start < Date.parse(s.start) && row.end > Date.parse(prior.end)))) runCourses.clear();
+      if (prior?.courseId !== s.courseId && runCourses.has(s.courseId)) shortGapReturns++;
+      runCourses.add(s.courseId);
       const required = prior ? prior.durationMinutes <= 25 ? 5 : prior.durationMinutes <= 60 ? 10 : 20 : 0;
       if (gap < required) breaks++;
       streak = gap < 5 ? streak + s.durationMinutes + gap : s.durationMinutes;
@@ -112,6 +127,8 @@ function metrics(state: StudentContext, sessions: StudySession[], rangeStart = s
     consecutive,
     breaks,
     switches,
+    shortGapReturns,
+    sameWeekdayStartDifference: comparableStarts ? Math.round(sameWeekdayStartDifference / comparableStarts) : null,
     maxSwitchesPerDay,
     fragmented,
     under30,
@@ -140,6 +157,22 @@ const scenarios: Record<string, (state: StudentContext) => void> = {
     s.profile.preferredSessionMinutes = 90;
     s.assessments = [{ id: 'essay', courseId: s.courses[0].id, title: 'Research essay', dueDate: '2026-10-23', weightPercent: 30, gradePercent: null, estimatedStudyMinutes: 180 },
       { id: 'quiz', courseId: s.courses[1].id, title: 'Quiz', dueDate: '2026-10-22', weightPercent: 5, gradePercent: null, estimatedStudyMinutes: 20 }];
+  },
+  'several problem sets share the same evening window': s => {
+    s.courses = s.courses.slice(0, 3);
+    s.commitments = [];
+    s.profile.studyPlanning = { ...defaultStudyPlanning, requireBreaks: true, availabilityConfirmed: true };
+    s.profile.studyWorkload = { ...defaultStudyWorkload, dailyMinutes: 180 };
+    s.profile.preferredSessionMinutes = 45;
+    s.availability = s.availability.map(window => ({ ...window, startTime: '16:00', endTime: '21:00' }));
+    const work = [
+      ['cs', 1, 45], ['cs', 1, 60], ['cs', 2, 30], ['calculus', 2, 40],
+      ['calculus', 2, 45], ['psych', 2, 40], ['calculus', 0, 60], ['cs', 1, 30]
+    ] as const;
+    s.assessments = work.map(([courseId, days, estimatedStudyMinutes], index) => ({
+      id: 'item-' + index, courseId, title: 'Problem set ' + (index + 1), dueDate: calendarDay(s.today, days),
+      weightPercent: 8, gradePercent: null, estimatedStudyMinutes
+    }));
   },
   'work shifts, campus gaps and weekend recovery': s => {
     s.availability = s.availability.filter(w => w.weekday < 7).map(w => ({ ...w, startTime: '16:00', endTime: '23:00' }));

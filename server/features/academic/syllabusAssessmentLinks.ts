@@ -439,8 +439,11 @@ export function linkAssessmentSchedules(rows: PdfRow[], assessments: DraftAssess
     const topicLane = !assessmentLane && weekDate && topicColumn;
     const assignment = assessmentLane || topicLane;
     const mixed = assignment && mixedHeading.test(assignment.text.trim());
-    const date = header.cells.find(cell => dateHeading.test(cell.text.trim()));
-    const week = weekDate || header.cells.find(cell => /^week(?:\s*\/\s*date)?$/i.test(cell.text.trim()));
+    const dateColumn = header.cells.find(cell => dateHeading.test(cell.text.trim()) &&
+      (!topicColumn || !/^dates?$/i.test(cell.text.trim())));
+    const meetingDateColumn = topicColumn && header.cells.find(cell => /^dates?$/i.test(cell.text.trim()));
+    const date = dateColumn;
+    const week = weekDate || meetingDateColumn || header.cells.find(cell => /^week(?:\s*\/\s*date)?$/i.test(cell.text.trim()));
     if (!assignment || (!date && !week) || mixed && !date || header.cells.length < 2) continue;
     const block = [];
     for (const row of rows.slice(index + 1, index + 151)) {

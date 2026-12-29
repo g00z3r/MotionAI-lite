@@ -13,7 +13,7 @@ import { isPristineDemo } from './core/seed';
 import type { ServiceName } from '../shared/services';
 import { apiVersion, apiVersionHeader, importerVersionHeader } from '../shared/runtime';
 import { syllabusImporterVersion } from './features/academic/syllabus';
-import { lmsBrowserSession, quietLmsSession, restoreLmsWatches, stageLmsScan, stageQuietLmsScan } from './features/integrations/lmsImport';
+import { lmsBrowserSession, quietLmsSession, recordQuietLmsIssue, restoreLmsWatches, stageLmsScan, stageQuietLmsScan } from './features/integrations/lmsImport';
 import { finishProviderConnection } from './features/integrations/connections';
 import { schools } from '../shared/registrarDates';
 import { registrarTerms } from './features/academic/registrarDates';
@@ -101,7 +101,7 @@ async function start() {
     const origin = req.get('origin');
     if (req.get('host') === `127.0.0.1:${port}` && req.method === 'POST' &&
         !origin && !req.get('sec-fetch-site') && req.get('x-motion-desktop') === 'school-import' &&
-        ['/session', '/complete', '/quiet/session', '/quiet/complete'].includes(req.path)) {
+        ['/session', '/complete', '/quiet/session', '/quiet/complete', '/quiet/issue'].includes(req.path)) {
       res.locals.lmsClient = 'motion-desktop';
       next();
       return;
@@ -133,6 +133,10 @@ async function start() {
     try { res.json({ data: stageQuietLmsScan(store, req.body, req.get('authorization'), res.locals.lmsClient ?? req.get('origin')) }); }
     catch (error) { next(error); }
   });
+  app.post('/api/integrations/lms/quiet/issue', (req, res, next) => {
+    try { res.json({ data: recordQuietLmsIssue(store, req.body, req.get('authorization'), res.locals.lmsClient ?? req.get('origin')) }); }
+    catch (error) { next(error); }
+  });
   app.get('/api/integrations/oauth/callback', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.set('Referrer-Policy', 'no-referrer');
@@ -140,7 +144,7 @@ async function start() {
       await finishProviderConnection(store, req.get('host'), req.query.state, req.query.code);
       res.type('text/plain').send('Account connected. You can close this tab and return to Motion.');
     } catch {
-      res.status(400).type('text/plain').send('The connection was not completed. Return to Motion and try again. Check your school’s consent settings if the issue persists.');
+      res.status(400).type('text/plain').send('The account was not connected. If your school requires administrator approval, you can still use Calendar files and links or add a class email manually in Motion.');
     }
   });
   app.post('/api/services/:name', async (req, res, next) => {

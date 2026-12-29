@@ -1,10 +1,10 @@
 import { WorkspaceDateField } from './WorkspaceDateField';
 import { useState, type FormEvent } from 'react';
-import type { Availability, Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudyPlanning, StudySession } from '../../../shared/types';
+import type { Availability, Commitment, EventCategory, ScheduleChangeProposal, StudentContext, StudyPlanRequest, StudySession } from '../../../shared/types';
 import { studyCapacity, subtract } from '../../../shared/studyCapacity';
 import { localParts } from '../../../shared/calendarTime';
 import { calendarDay, eventLabels } from '../../../shared/academicCalendar';
-import { autoSchedulingEnabled, defaultStudyPlanning, defaultStudyWorkload, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
+import { autoSchedulingEnabled, defaultStudyPlanning, todaySuggestionsEnabled } from '../../../shared/studyWorkload';
 import { services } from '../../api';
 import type { Save } from './CommandCentre';
 import type { EventStart, StudyBlockStart } from './Planner';
@@ -20,7 +20,7 @@ export function CommitmentActions({ s, save, busy, timeOff, review, close, start
 }) {
   const [selected, setSelected] = useState(s.commitments.find(item => item.id === start?.commitmentId));
   const zone = s.profile.timezone;
-  const min = s.today > s.semester.start ? s.today : s.semester.start;
+  const min = s.today;
   const commitments = s.commitments.filter(item => (item.category === 'timeOff') === timeOff)
     .slice().sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   function edit(item?: Commitment) { setSelected(item); }
@@ -28,9 +28,8 @@ export function CommitmentActions({ s, save, busy, timeOff, review, close, start
     void save(() => services.previewCommitmentChange({ kind: 'remove', id }), 'Removal ready to review.').then(review).catch(() => {});
   }
   return <div className="workflow">
-    {min <= s.semester.end && <CommitmentForm key={selected?.id || 'new'} s={s} save={save} busy={busy}
-      timeOff={timeOff} review={review} close={close} start={start} selected={selected}/>}
-    {min > s.semester.end && <p>This semester has ended.</p>}
+    <CommitmentForm key={selected?.id || 'new'} s={s} save={save} busy={busy}
+      timeOff={timeOff} review={review} close={close} start={start} selected={selected}/>
     {selected ? <div className="form-actions">
       <button className="text-button danger" disabled={busy} onClick={() => remove(selected.id)}>Review removal</button>
       {!start?.commitmentId && <button className="text-button" disabled={busy} onClick={() => edit()}>Add another event</button>}
@@ -54,8 +53,9 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
   const [recurring, setRecurring] = useState(!!start?.repeat);
   const [workAhead, setWorkAhead] = useState(false);
   const zone = s.profile.timezone;
-  const min = s.today > s.semester.start ? s.today : s.semester.start;
-  const initialDate = start?.date && start.date >= min && start.date <= s.semester.end ? start.date : min;
+  const min = s.today;
+  const initialDate = start?.date && start.date >= min ? start.date : min;
+  const defaultRepeatUntil = initialDate <= s.semester.end ? s.semester.end : calendarDay(initialDate, 56);
   const initialMinute = start?.minute ?? 17 * 60;
   const initialStart = selected ? dateInput(selected.start, zone) : localInput(initialDate, initialMinute);
   const initialEnd = start?.endMinute !== undefined && (!selected || start.commitmentId === selected.id)
@@ -106,14 +106,14 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
     <label>{timeOff ? 'Label' : 'Event name'}<input name="title" data-initial-focus required maxLength={200} defaultValue={selected?.title || start?.title || (timeOff ? 'Time off' : category==='work'?'Work shift':'')}/></label>
     <div className="form-grid">
       {wholeDays ? <>
-        <label>First day<WorkspaceDateField name="start" type="date" required min={min} max={s.semester.end} value={firstDay} onChange={event => {
+        <label>First day<WorkspaceDateField name="start" type="date" required min={min} value={firstDay} onChange={event => {
           const value = event.target.value;
           setFirstDay(value);
           if (value > lastDay) setLastDay(value);
         }}/></label>
-        <label>Last day<WorkspaceDateField name="end" type="date" required min={firstDay || min} max={s.semester.end} value={lastDay} onChange={event => setLastDay(event.target.value)}/></label>
+        <label>Last day<WorkspaceDateField name="end" type="date" required min={firstDay || min} value={lastDay} onChange={event => setLastDay(event.target.value)}/></label>
       </> : <>
-        <label>Starts<WorkspaceDateField name="start" type="datetime-local" required min={min + 'T00:00'} max={s.semester.end + 'T23:59'} value={from} onChange={event => {
+        <label>Starts<WorkspaceDateField name="start" type="datetime-local" required min={min + 'T00:00'} value={from} onChange={event => {
           const value = event.target.value;
           setFrom(value);
           if (value && value >= until) {
@@ -121,7 +121,7 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
             setUntil(localInput(value.slice(0, 10), (hour + 1) * 60 + minute));
           }
         }}/></label>
-        <label>Ends<WorkspaceDateField name="end" type="datetime-local" required max={calendarDay(s.semester.end, 1) + 'T00:00'} value={until}
+        <label>Ends<WorkspaceDateField name="end" type="datetime-local" required value={until}
           onChange={event => setUntil(event.target.value)}/></label>
       </>}
     </div>
@@ -133,7 +133,7 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
       <label><input type="checkbox" checked={wholeDays} onChange={event => setWholeDays(event.target.checked)}/> All day</label>
       {!timeOff && !selected && <><label><input type="checkbox" checked={recurring} onChange={event => setRecurring(event.target.checked)}/> Repeat weekly</label>
       {recurring && <div className="form-grid"><label>Weeks between events<input name="interval" type="number" min={1} max={16} defaultValue={1} required/></label>
-        <label>Repeat through<WorkspaceDateField name="until" type="date" min={(wholeDays ? firstDay : from.slice(0, 10)) || min} max={s.semester.end} defaultValue={s.semester.end} required/></label></div>}
+        <label>Repeat through<WorkspaceDateField name="until" type="date" min={(wholeDays ? firstDay : from.slice(0, 10)) || min} defaultValue={defaultRepeatUntil} required/></label></div>}
       </>}
     </details>
     {timeOff && !selected && movable.length > 0 && <details><summary>Work ahead before time off</summary>
@@ -146,7 +146,7 @@ function CommitmentForm({ s, save, busy, timeOff, review, close, start, selected
       </div>}
     </details>}
     <div className="form-actions"><button disabled={busy}>{busy ? 'Checking calendar…' : timeOff?'Review time off':category==='work'?'Save shift':'Save event'}</button>
-      {category==='work'&&!timeOff&&!selected&&!recurring&&!wholeDays&&from.slice(0,10)<s.semester.end&&
+      {category==='work'&&!timeOff&&!selected&&!recurring&&!wholeDays&&
         <button className="secondary" value="another" disabled={busy}>Save and add another shift</button>}
     </div>
   </form>;
@@ -197,7 +197,7 @@ export function MoveStudyForm({ s, save, busy, review, close, id, destination }:
     <div className="form-context"><strong>{[s.courses.find(course => course.id === session.courseId)?.code, session.title].filter(Boolean).join(' · ')}</strong>
       <p>{session.mode === 'timed' ? localTime(session.start, s.profile.timezone) : monthDay(session.date) + ' · Flexible'} · {session.durationMinutes} min</p></div>
     <div className="form-grid">
-      <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<WorkspaceDateField name="destination" type="datetime-local" required min={s.today + 'T00:00'} max={s.semester.end + 'T23:59'}
+      <label>{session.mode === 'flexible' ? 'Reserve time starting at' : 'New start'}<WorkspaceDateField name="destination" type="datetime-local" required min={s.today + 'T00:00'}
         defaultValue={destination || start}/></label>
       {session.mode === 'timed' && (
         <label>Duration (minutes)<input name="duration" type="number" min={15} max={360} step={5} defaultValue={session.durationMinutes} required/></label>
@@ -211,8 +211,8 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
   s: StudentContext; save: Save; busy: boolean; close: () => void; start?: StudyBlockStart;
 }) {
   const zone = s.profile.timezone;
-  const min = s.today > s.semester.start ? s.today : s.semester.start;
-  const initialDate = start?.date && start.date >= min && start.date <= s.semester.end ? start.date : min;
+  const min = s.today;
+  const initialDate = start?.date && start.date >= min ? start.date : min;
   const startMin = start?.minute ?? 14 * 60;
   const endMin = start?.endMinute ?? Math.min(1440, startMin + (start?.minutes ?? 60));
   const prefilledCourse = start?.courseId && s.courses.some(c => c.id === start.courseId) ? start.courseId : undefined;
@@ -224,7 +224,7 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
   const [toTime, setToTime] = useState(endMin >= 1440 ? '23:45' : clockValue(endMin));
   const [title, setTitle] = useState(start?.title ?? '');
   const [recurring, setRecurring] = useState(false);
-  const [until, setUntil] = useState(s.semester.end);
+  const [until, setUntil] = useState(initialDate <= s.semester.end ? s.semester.end : calendarDay(initialDate, 56));
   const [intervalWeeks, setIntervalWeeks] = useState(1);
 
   const courseAssessments = s.assessments
@@ -255,8 +255,6 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
       close();
     } catch {}
   }
-
-  if (min > s.semester.end) return <p>This semester has ended.</p>;
 
   return (
     <form className="workflow" onSubmit={submit}>
@@ -301,7 +299,7 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
       <div className="form-grid">
         <label>
           Date
-          <WorkspaceDateField type="date" required min={min} max={s.semester.end} value={date} onChange={e => setDate(e.target.value)} />
+          <WorkspaceDateField type="date" required min={min} value={date} onChange={e => setDate(e.target.value)} />
         </label>
         <label>
           Starts
@@ -329,7 +327,7 @@ export function StudyBlockForm({ s, save, busy, close, start }: {
           </label>
           <label>
             Repeat through
-            <WorkspaceDateField type="date" min={date} max={s.semester.end} value={until} onChange={e => setUntil(e.target.value)} required />
+            <WorkspaceDateField type="date" min={date} value={until} onChange={e => setUntil(e.target.value)} required />
           </label>
         </div>
       )}
@@ -348,10 +346,11 @@ const starterWindows = (preset: 'afternoons' | 'evenings' | 'mornings'): Availab
   return [1, 2, 3, 4, 5].map(weekday => ({ id: crypto.randomUUID(), weekday, startTime, endTime }));
 };
 
-export function PlanActions({ s, save, busy, review, openSettings }: {
-  s: StudentContext; save: Save; busy: boolean; review: () => void; openSettings?: () => void;
+export function PlanActions({ s, save, busy, review, close, openSettings, dayOffOnly }: {
+  s: StudentContext; save: Save; busy: boolean; review: () => void; close: () => void; openSettings?: () => void; dayOffOnly?: boolean;
 }) {
   const [simulation, setSimulation] = useState<ScheduleChangeProposal>();
+  const [planPreview, setPlanPreview] = useState<ScheduleChangeProposal>();
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState('');
   const [autoSchedule, setAutoSchedule] = useState(autoSchedulingEnabled(s.profile.studyPlanning));
@@ -377,55 +376,59 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
   const sessions = s.sessions.filter(session => session.status === 'planned' && session.date >= s.today)
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  async function previewInitialPlan() {
+  async function previewPlan(input: StudyPlanRequest) {
     setError('');
+    setSimulating(true);
     try {
-      await save(async () => {
-        const planningBase = s.profile.studyPlanning ?? defaultStudyPlanning;
-        const nextMode: StudyPlanning['mode'] = autoSchedule ? 'timed' : 'on-request';
-        const nextAvailability = !s.availability.length && quickHours !== 'none'
-          ? starterWindows(quickHours) : s.availability;
-        const needsPrefSave =
-          planningBase.mode !== nextMode ||
-          !!planningBase.unscheduledSuggestions !== showTodaySuggestions ||
-          !s.profile.studyPlanning ||
-          nextAvailability !== s.availability;
-        if (needsPrefSave) {
-          await services.saveStudyPreferences({
-            profile: {
-              name: s.profile.name,
-              preferredSessionMinutes: s.profile.preferredSessionMinutes,
-              studyPreference: s.profile.studyPreference,
-              classGapStudy: s.profile.classGapStudy,
-              studyWorkload: s.profile.studyWorkload ?? defaultStudyWorkload,
-              studyPlanning: { ...planningBase, mode: nextMode, unscheduledSuggestions: showTodaySuggestions },
-              workSchedule: s.profile.workSchedule
-            },
-            availability: nextAvailability
-          });
-        }
-        await services.generateSemesterPlan({ start: s.today, end: s.semester.end });
-      }, 'Study plan ready to review.');
-      review();
-    } catch {}
+      setPlanPreview(await services.previewStudyPlan(input));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally { setSimulating(false); }
   }
 
-  async function replan(catchUp = false) {
-    try {
-      if (!s.sessions.length && !catchUp) {
-        await previewInitialPlan();
-      } else {
-        await request({ reason: catchUp ? 'Find time for outstanding study' : 'Update study plan after changes to goals, deadlines or availability' }, false);
-      }
-    } catch {}
+  function previewInitialPlan() {
+    const availability = !s.availability.length && quickHours !== 'none' ? starterWindows(quickHours) : s.availability;
+    return previewPlan({ reason: 'Plan your next two weeks of study', preferences: {
+      planning: {
+        ...(s.profile.studyPlanning ?? defaultStudyPlanning), mode: autoSchedule ? 'timed' : 'on-request',
+        unscheduledSuggestions: showTodaySuggestions,
+        ...(availability.length ? { availabilityConfirmed: true } : {})
+      },
+      availability
+    } });
+  }
+
+  if (planPreview) return <div className="workflow">
+    <ProposalReview proposal={planPreview} s={s} busy={occupied}
+      approve={() => void save(() => services.applyScheduleChanges({ proposalId: planPreview.id, approved: true }),
+        planPreview.studyPlan?.dayOff ? 'Day off and study changes saved.' : 'Study plan saved.').then(close).catch(() => {})}
+      discard={() => { setPlanPreview(undefined); setError(''); }}
+      refresh={() => void previewPlan(planPreview.studyPlan!)}/>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+
+  if (dayOffOnly) {
+    const start = s.today < s.semester.start ? s.semester.start : s.today;
+    const through = calendarDay(s.today, 13);
+    const end = through < s.semester.end ? through : s.semester.end;
+    const tomorrow = calendarDay(s.today, 1);
+    if (start > end) return <p>Choose a day within two weeks of an active semester.</p>;
+    return <form className="edit-form" onSubmit={event => {
+      event.preventDefault();
+      const dayOff = String(new FormData(event.currentTarget).get('dayOff'));
+      void previewPlan({ reason: 'Keep ' + monthDay(dayOff) + ' free of suggested study', dayOff });
+    }}>
+      <p>See where unfinished study can move before you protect the day. Classes, work, and study you reserved stay on your calendar.</p>
+      <label>Day off<WorkspaceDateField type="date" name="dayOff" required min={start} max={end}
+        defaultValue={tomorrow >= start && tomorrow <= end ? tomorrow : start}/></label>
+      <button disabled={occupied}>{simulating ? 'Checking available time…' : 'Review day off'}</button>
+      {error && <p role="alert">{error}</p>}
+    </form>;
   }
 
   if (isFirstPlan) {
     return <div className="workflow">
-      <p>
-        Motion places tentative study recommendations into your open hours based on your classes, deadlines, and workload limits.
-        You can confirm any session with one click, switch tasks, drag it, or dismiss it—and nothing is added until you approve the preview.
-      </p>
+      <p>Choose when you want to study. Then review the suggested sessions and any work that needs more time.</p>
       <div className="planning-toggles">
         <label className="planning-toggle-card">
           <input type="checkbox" checked={autoSchedule} onChange={e => setAutoSchedule(e.target.checked)} />
@@ -469,9 +472,11 @@ export function PlanActions({ s, save, busy, review, openSettings }: {
   }
 
   return <div className="workflow">
+    <p>See what would move, what would come off the calendar, and what needs more time in the next two weeks.</p>
     <div className="form-actions">
-      <button disabled={occupied || !s.courses.length} onClick={() => void replan()}>Preview updated plan</button>
-      <button className="secondary" disabled={occupied || !s.logs.length} onClick={() => void replan(true)}>Review remaining study</button>
+      <button disabled={occupied || !s.courses.length} onClick={() => void previewPlan({ reason: 'Plan your next two weeks of study' })}>
+        {simulating ? 'Preparing preview…' : 'Review the next two weeks'}
+      </button>
     </div>
     <details><summary>Move a session or work ahead</summary>
       <form onSubmit={async event => {

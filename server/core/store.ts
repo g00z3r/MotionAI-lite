@@ -14,7 +14,7 @@ export interface Store {
   read(): StudentContext;
   mutate<T>(work: (state: StudentContext) => T): Promise<T>;
   list(): Semester[];
-  create(input: Omit<Semester,'id'>): Promise<Semester>;
+  create(input: Omit<Semester,'id'>, schoolDates?: StudentContext['schoolDates']): Promise<Semester>;
   select(id: string): Promise<StudentContext>;
   setSimulatedClock(now: Timestamp | null): Promise<StudentContext>;
   scope(id?: string): Store;
@@ -142,7 +142,7 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
         return result;
       }),
       list: () => Object.values(data().terms).map(t => structuredClone(t.semester)),
-      create: input => transaction(draft => {
+      create: (input, schoolDates) => transaction(draft => {
         check(draft);
         const semester = { ...input, id: randomUUID() }; const current = draft.terms[draft.activeId];
         const profile = { ...current.profile, studyPlanning: current.profile.studyPlanning ?? structuredClone(defaultStudyPlanning), semesterStart:input.start, semesterEnd:input.end };
@@ -164,6 +164,7 @@ export async function openStore(filename = process.env.DB_PATH || 'data/db.json'
           : resolveClock(profile.timezone, termClock).date;
         const availability = profile.studyPlanning.availabilityConfirmed ? structuredClone(current.availability) : [];
         draft.terms[semester.id] = { revision:draft.revision, semester, profile, today, clock: termClock, courses: [], assessments: [], goals: [], availability, commitments: [], sessions: [], logs: [], checkIns: [], proposals: [], documents: [], academicVersion:1,academicActivities:[],academicExceptions:[],syllabusImports:[] };
+        if (schoolDates?.length) draft.terms[semester.id].schoolDates = structuredClone(schoolDates);
         return semester;
       }),
       select: id => transaction(draft => {

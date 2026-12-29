@@ -12,7 +12,7 @@ import { courseConsolidationServices } from '../server/features/academic/courseC
 import { academicOccurrences } from '../shared/academicCalendar';
 import { importedCourseCode } from '../shared/courseIdentity';
 import { tableRegistrarTerms } from '../server/features/academic/registrarDates';
-import { lmsBrowserSession, lmsImportServices, quietLmsSession, stageLmsScan, stageQuietLmsScan } from '../server/features/integrations/lmsImport';
+import { lmsBrowserSession, lmsImportServices, quietLmsSession, recordQuietLmsIssue, stageLmsScan, stageQuietLmsScan } from '../server/features/integrations/lmsImport';
 
 test('LMS scans require a paired companion and explicit approval, and quiet sync remains read-only', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-19T15:00:00Z') });
@@ -52,12 +52,15 @@ test('LMS scans require a paired companion and explicit approval, and quiet sync
     const quietToken = 'Bearer ' + staged.watch.token;
     t.mock.timers.tick(15 * 60_000 + 10);
     assert.equal(quietLmsSession(store, quietToken, extension).status, 'ready');
+    recordQuietLmsIssue(store, { issue: 'sign-in' }, quietToken, extension);
+    assert.equal((await service.listLmsWatches({}))[0].issue, 'sign-in');
     assert.throws(() => stageQuietLmsScan(store, { ...scan, account:'another-account' }, quietToken, extension), /approved LMS account/);
     const changed = structuredClone(scan);
     changed.courses[0].items[0].dueAt = '2026-11-10T00:00:00Z';
     stageQuietLmsScan(store, changed, quietToken, extension);
     assert.deepEqual(store.read(), after);
     const watch = (await service.listLmsWatches({}))[0];
+    assert.equal(watch.issue, undefined);
     const next = await service.getLmsReview({ pairId:watch.reviewId! });
     assert.equal(next?.courses[0].items[0].matches[0].dueDate, '2026-11-06');
     await service.confirmLmsImport({ pairId:watch.reviewId!, sourceRevision:next!.sourceRevision,

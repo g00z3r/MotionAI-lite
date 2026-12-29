@@ -3,6 +3,7 @@ import { localParts } from '../../../shared/calendarTime';
 import type { ScheduleChangeProposal, StudentContext, StudySession } from '../../../shared/types';
 import { dateInput, dateTime, monthDay } from './workspaceDates';
 import { importantShortfalls } from '../../../shared/studyWorkload';
+import { academicDeadlines } from '../../../shared/academicCalendar';
 
 export function localTime(value: string, timezone: string) {
   return dateTime(value, timezone);
@@ -58,10 +59,21 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
     shortened?`${quantity(shortened)} ${shortened===1?'gets':'get'} shorter.`:'',lengthened?`${quantity(lengthened)} ${lengthened===1?'gets':'get'} longer.`:'',
     updated?`${quantity(updated)} ${updated===1?'is':'are'} updated.`:''].filter(Boolean);
   const dates=[...new Set(proposal.changes.flatMap(item=>[item.before?.date,item.after?.date]).filter((date):date is string=>!!date))].sort();
-  const shortfalls=importantShortfalls(s,proposal.studyShortfalls??[],s.today);
+  const deadlineById = new Map(academicDeadlines(s).map(row => [row.id, row]));
+  const shortfalls = proposal.studyPlan
+    ? (proposal.studyShortfalls ?? []).flatMap(item => {
+      const assessment = deadlineById.get(item.assessmentId);
+      return assessment ? [{ ...item, assessment }] : [];
+    }).sort((a, b) => a.assessment.dueDate.localeCompare(b.assessment.dueDate) || b.minutes - a.minutes)
+    : importantShortfalls(s, proposal.studyShortfalls ?? [], s.today);
+  const rows = [...proposal.changes].sort((a, b) =>
+    ((a.after || a.before)?.date ?? '').localeCompare((b.after || b.before)?.date ?? ''));
   return <section className="proposal-review" aria-label="Schedule preview">
     {!approve && proposal.status === 'pending' && <h3>What-if preview</h3>}
     {!change && <p>{reasonLabel(proposal.reason)}</p>}
+    {proposal.studyPlan?.dayOff ? <p>Suggested study will stay off {monthDay(proposal.studyPlan.dayOff)}. Review any work that still needs time.</p>
+      : proposal.studyPlan && proposal.range ? <p>{monthDay(proposal.range.start)} through {monthDay(proposal.range.end)}
+        {proposal.studyPlan.preferences && ' · Applies your selected study hours and preferences'}</p> : null}
     {change && <div className="form-context">
       {change.kind === 'remove' ? <strong>Remove {s.commitments.find(item => item.id === change.id)?.title || 'event'}</strong> : <>
         <strong>{change.kind === 'edit' ? 'Update ' : 'Add '}{change.title}</strong>
@@ -81,19 +93,18 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
       {dates.length>3&&<p>{dates.length} days affected from {monthDay(dates[0])} through {monthDay(dates.at(-1)!)}.</p>}
       {!!proposal.releaseAssessments?.length&&(removed>0||shortened>0)&&<p>Your study report frees time on these days.</p>}
       {proposal.studyLimitException && <p>Your requested move makes a one-time exception to a study limit or break.</p>}
-      {!!shortfalls.length && <details className="workspace-disclosure"><summary>{shortfalls[0].assessment.title} may need more preparation time</summary>
-        <ul>{shortfalls.slice(0,5).map(({assessment,minutes})=><li key={assessment.id}>{assessment.title} · about {Math.round(minutes/15)*15} min still to fit · due {monthDay(assessment.dueDate)}</li>)}</ul>
-        <p>Review the work that matters most, or ask your instructor what to prioritize.</p>
+      {!!shortfalls.length && <details className="workspace-disclosure" open={proposal.studyPlan ? true : undefined}><summary>Study that needs more time</summary>
+        <ul>{(proposal.studyPlan ? shortfalls : shortfalls.slice(0,5)).map(({assessment,minutes})=><li key={assessment.id}>{assessment.title} · {minutes} min still to fit · due {monthDay(assessment.dueDate)}</li>)}</ul>
       </details>}
     </div>
-    {proposal.changes.length > 0 && <details className="workspace-disclosure">
+    {proposal.changes.length > 0 && <details className="workspace-disclosure" open={proposal.studyPlan ? true : undefined}>
       <summary>See session details</summary>
       <div className="proposal-table" role="region" aria-label="Study changes" tabIndex={0}><table>
         <thead><tr><th>Session</th><th>Before</th><th>After</th></tr></thead>
-        <tbody>{proposal.changes.map(item => {
+        <tbody>{rows.map(item => {
           const session = (item.after || item.before)!;
           const course = s.courses.find(c => c.id === session.courseId);
-          return <tr key={item.id}><th scope="row">{displayCourseCode(course?.code, course?.name)} · {session.title}</th>
+          return <tr key={item.id}><th scope="row">{course && displayCourseCode(course.code, course.name) + ' · '}{session.title}</th>
             <td>{describe(item.before)}</td><td>{describe(item.after)}</td></tr>;
         })}</tbody>
       </table></div>
@@ -101,8 +112,8 @@ export function ProposalReview({ proposal, s, busy, approve, refresh, discard, u
     {approve && stale && <p role="status">The calendar changed. Refresh this suggestion before applying it.</p>}
     <div className="form-actions">
       {approve && (stale ? <button disabled={busy} onClick={refresh}>Refresh suggestion</button>
-        : <button disabled={busy} onClick={approve}>{busy ? 'Applying…' : 'Apply changes'}</button>)}
-      {discard && <button className="secondary" disabled={busy} onClick={discard}>Discard suggestion</button>}
+        : <button disabled={busy} onClick={approve}>{busy ? 'Applying…' : proposal.studyPlan?.dayOff ? 'Confirm day off' : 'Apply changes'}</button>)}
+      {discard && <button className="secondary" disabled={busy} onClick={discard}>{proposal.studyPlan ? 'Back' : 'Discard suggestion'}</button>}
       {canUndo && <button className="secondary" disabled={busy} onClick={() => undoMove(previous.id, dateInput(previous.start, zone))}>Review move back</button>}
     </div>
   </section>;

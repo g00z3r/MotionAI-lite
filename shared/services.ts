@@ -48,6 +48,8 @@ export interface ApplicationServices {
   recordGrade(input: { assessmentId: string; gradePercent: number }): Promise<Assessment>;
   updateAcademicGoal(input: { goalId: string; targetGrade?: number; weeklyMinutes?: number;studyWeekdays?:number[]|null }): Promise<AcademicGoal>;
   previewScheduleChanges(input: { reason: string; applyIfSimple?: boolean; intent?: import('./types').ScheduleIntent }): Promise<ScheduleChangeProposal>;
+  previewStudyPlan(input: import('./types').StudyPlanRequest): Promise<ScheduleChangeProposal>;
+  extendStudyPlan(input: Record<string, never>): Promise<{ extended: boolean }>;
   simulateScheduleChanges(input: { reason: string; intent?: import('./types').ScheduleIntent; edits?:import('./types').SimulationEdit[] }): Promise<ScheduleChangeProposal>;
   previewCommitmentChange(input: import('./types').CommitmentChange): Promise<ScheduleChangeProposal>;
   discardScheduleProposal(input: { proposalId: string }): Promise<void>;
@@ -62,7 +64,7 @@ export type ServiceOutput<K extends ServiceName> = Awaited<ReturnType<Applicatio
 
 export interface ApplicationServices {
   listSemesters(input: Record<string, never>): Promise<import('./types').Semester[]>;
-  createSemester(input: {label:string;start:string;end:string}): Promise<import('./types').Semester>;
+ createSemester(input: SemesterSetupInput): Promise<import('./types').Semester>;
   selectSemester(input: {id:string}): Promise<StudentContext>;
   consolidateImportedCourse(input: { semesterId: string; sourceRevision: number; importedCourseId: string; savedCourseId: string }): Promise<import('./types').Course>;
   saveCourse(input: {id?:string;code:string;name:string;color:string;difficulty:number;confidence:number;targetGrade:number;currentGrade?:number;details?:import('./types').CourseDetails}): Promise<import('./types').Course>;
@@ -70,7 +72,8 @@ export interface ApplicationServices {
   saveDocument(input: {id?:string;courseId:string;title:string;filename?:string;base64?:string}): Promise<import('./types').CourseDocument>;
   removeDocument(input: {id:string}): Promise<{removed:boolean}>;
 }
-export interface ApplicationServices { updateSemester(input:{label:string;start:string;end:string}):Promise<import('./types').Semester>; }
+export type SemesterSetupInput = Omit<import('./types').Semester, 'id'> & { schoolDates?: import('./registrarDates').SchoolDateSelection };
+export interface ApplicationServices { updateSemester(input:SemesterSetupInput):Promise<import('./types').Semester>; }
 export interface ApplicationServices {
   addCommitment(input: Omit<import('./types').Commitment,'id'|'seriesId'>): Promise<import('./types').Commitment>;
   editCommitment(input: {id:string;title:string;start:import('./types').Timestamp;end:import('./types').Timestamp}): Promise<import('./types').Commitment>;

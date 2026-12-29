@@ -51,7 +51,7 @@ function titleVariant(summary: string, detail: string) {
   return a.some((_, index) => a.filter((_word, i) => index !== i).join(' ') === b.join(' '));
 }
 
-const weightedLead = /^\s*(?:[•▪●◦*–-]\s*)?(.{3,125}?)\s*(?:\s*[:–—-]\s*|\s+\(?)\s*(\d{1,3}(?:\.\d+)?)\s*%\s*\)?\s*[:–—-]?\s*(.*)$/;
+const weightedLead = /^\s*(?:[•▪●◦*–-]\s*)?(.{3,125}?)\s*(?:\s*[:@–—-]\s*|\s+\(?)\s*(\d{1,3}(?:\.\d+)?)\s*%\s*\)?\s*[:–—-]?\s*(.*)$/;
 const explicitTiming = /^(?:\(?\s*(?:due(?:\s+date)?(?!\s+to\b)|deadline)\s*[:–-]?\s*)(.+)$/i;
 const namedTiming = /^(.{3,125}?)\s+(?:is\s+|will be\s+)?(?:due(?:\s+date)?(?!\s+to\b)|must be submitted)\s*[:–-]?\s*(.+)$/i;
 const clean = (text: string) => text.trim().replace(/^[•▪●◦*-]\s*/, '').replace(/[(:,\s]+$/, '');
@@ -60,11 +60,27 @@ const sameSource = (a: ReturnType<typeof rowEvidence>, b: ReturnType<typeof rowE
 const assessmentSection = /\b(?:assessments?|evaluation|grading|assignments?|deliverables|coursework)\b/i;
 const dateAtStart = new RegExp(String.raw`^(?:on\s+|by\s+)?(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*\.?,?\s+)?(?:${datePattern.source})`, 'i');
 const submissionPrefix = /^(?:on|through|via|in)\s+[\p{L}\w -]{2,35}?\s+(?:by|on|at)\s+(?:(?:\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?|noon|midnight)\s+on\s+)?/iu;
+const timingPair = /^(?:(handed out|released|posted|available|opens?)|(?:lecture|tutorial|lab|seminar)\s+(?:takes place|is held))\s+(?:(?:on|from)\s+)?(.+?)[,;]\s*(?:due(?:\s+(?:on|by))?|deadline)\s*[:–-]?\s+(.+)$/i;
 
 function nearby(row: PdfRow, next: PdfRow | undefined) {
   return !!next && !next.furniture && row.page === next.page && row.column === next.column &&
     row.box.y > next.box.y && row.box.y - next.box.y < Math.max(24, row.box.height * 2) &&
     Math.abs(row.box.x - next.box.x) <= 14;
+}
+
+function adjacentTimingPair(row: PdfRow, next: PdfRow | undefined, parseDates: ParseDates) {
+  if (!next || next.furniture || next.cells.length !== 1 || row.column !== next.column ||
+      Math.abs(row.box.x - next.box.x) > 14) return;
+  const acrossPage = next.page === row.page + 1 && row.box.y <= 85 &&
+    next.pageHeight !== undefined && next.box.y >= next.pageHeight - 105;
+  if (!nearby(row, next) && !acrossPage) return;
+  const pair = timingPair.exec(next.text.trim());
+  if (!pair || unsafe.test(next.text) || !dateAtStart.test(pair[2]) || !dateAtStart.test(pair[3])) return;
+  const earlier = parseDates(pair[2]);
+  const due = parseDates(pair[3]);
+  if (earlier.dates.length !== 1 || earlier.options.length || due.dates.length !== 1 || due.options.length ||
+      earlier.dates[0] > due.dates[0]) return;
+  return { due: pair[3], releaseDate: pair[1] ? earlier.dates[0] : undefined };
 }
 
 function teachingWeekStarts(rows: PdfRow[], parseDates: ParseDates) {
@@ -117,11 +133,13 @@ export function linkAssessmentDetails(rows: PdfRow[], assessments: DraftAssessme
     const named = explicitCells.length === 1 ? explicitCells[0].named : undefined;
     const next = rows[index + 1];
     const standalone = !weighted?.[3] && !named && nearby(row, next) ? explicitTiming.exec(next.text) : undefined;
+    const pair = weighted && !weighted[3] && !named && singleEntry && assessmentSection.test(row.heading ?? '')
+      ? adjacentTimingPair(row, next, parseDates) : undefined;
     const examHeading = /^\s*(?:final|cumulative) exam(?:ination)?\s*(?::?\s*\d{1,3}(?:\.\d+)?\s*%|\(\s*\d{1,3}(?:\.\d+)?\s*%\s*\))?\s*:?\s*$/i.test(row.text);
     const examNotice = examHeading && nearby(row, next) && (unannounced.test(next.text) || /\bat the end of the term\b/i.test(next.text)) && /\b(?:exam|scheduled)\b/i.test(next.text);
     const label = clean(tableTitle && tableDate ? tableTitle.text : weighted?.[1] ?? named?.[1] ?? row.text);
     const rawTiming = tableTitle && tableDate ? tableDate.text :
-      weighted?.[3] ? (explicitTiming.exec(weighted[3])?.[1] ?? parentheticalTail(weighted[3])) : named?.[2] ?? standalone?.[1] ?? (examNotice ? next.text : undefined);
+      weighted?.[3] ? (explicitTiming.exec(weighted[3])?.[1] ?? parentheticalTail(weighted[3])) : named?.[2] ?? standalone?.[1] ?? pair?.due ?? (examNotice ? next.text : undefined);
     if (!rawTiming || !label || unsafe.test(rawTiming)) continue;
     const timing = rawTiming.replace(/\)\s*$/, '').trim();
     const weight = weighted ? Number(weighted[2]) : undefined;
@@ -137,8 +155,9 @@ export function linkAssessmentDetails(rows: PdfRow[], assessments: DraftAssessme
     const detail = exact[0];
     const target = alias.length === 1 && (!detail || !detail.parentTitle && !detail.optional && detail.weightPercent === weight &&
       detail.evidence?.some(source => sameSource(source, anchor))) ? alias[0] : detail;
-    if (!target || target.deadlineStatus === 'conflicting') continue;
-    const pageEvidence = [anchor, ...(standalone || examNotice ? [rowEvidence(next)] : [])];
+    if (!target || target.deadlineStatus === 'conflicting' ||
+        pair && (target.weightPercent !== weight || !!target.weightOptions?.length)) continue;
+    const pageEvidence = [anchor, ...(standalone || pair || examNotice ? [rowEvidence(next)] : [])];
     const relative = relativeAssessmentTiming(timing, parseDates);
     if (relative) {
       // A week anchor is contextual even when a legacy layout reader parsed it.
@@ -186,6 +205,7 @@ export function linkAssessmentDetails(rows: PdfRow[], assessments: DraftAssessme
     if (!deferred && !dateAtStart.test(timing.replace(submissionPrefix, ''))) continue;
     const candidate = assessmentFromEvidence(target.title, null, timing, parseDates, pageEvidence);
     if (!candidate.dueDate && !candidate.dateOptions?.length && !deferred) continue;
+    if (pair) candidate.releaseDate = pair.releaseDate;
     if (candidate.dueDate && tentativeDate.test(row.heading ?? '')) candidate.deadlineStatus = 'tentative';
     if (detail && detail !== target) {
       merge(target, detail);

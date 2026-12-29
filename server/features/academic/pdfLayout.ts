@@ -76,7 +76,7 @@ export function columnsFromHeader(row:PdfRow):TableColumn[]|undefined {
   if(row.cells.length<2)return;
   const cols=row.cells.map(({text,x,width}):TableColumn=>{
     const title=/^(?:assignments?\s*\/\s*evaluations?|assessments?\s*\/\s*(?:assignments?|evaluations?)|assignments?\s+or\s+tests?)$/i.test(text) || /^(?:(?:method of |graded |course |evaluation |assessment )?(?:assessment|evaluation)(?: (?:task|type|item|method|component))?s?|assignments?|tasks?|components?|items?(?: graded)?|grade components?)$/i.test(text);
-    const weight=/^(?:%|(?:grade |total )?weight(?:ing)?s?(?:\s*\(?%\)?)?|% of (?:final )?(?:grade|mark)|percentage(?:\s+of\s+(?:final\s+)?(?:grade|mark))?|percent|contribution(?:\s+to\s+final\s+(?:mark|grade))?(?:\s*\(?%\)?)?|marks?(?:\s*\(?%\)?)?|value(?:\s*\(?%\)?)?)$/i.test(text);
+    const weight=/^(?:%|(?:grade |total )?weight(?:ing)?s?(?:\s*\(?%\)?)?|% of (?:(?:final|course|total|overall) )?(?:grade|mark)|percentage(?:\s+of\s+(?:(?:final|course|total|overall)\s+)?(?:grade|mark))?|percent|contribution(?:\s+to\s+(?:final|course|total|overall)\s+(?:mark|grade))?(?:\s*\(?%\)?)?|marks?(?:\s*\(?%\)?)?|value(?:\s*\(?%\)?)?)$/i.test(text);
     const deadline=/^(?:due(?: date)?s?|deadlines?|submission date|assessment date)\s*\**$/i.test(text);
     const release=/^(?:releas(?:e|ed|es)(?: (?:on|date))?|opens?(?: on| date)?|available(?: on| from)?|posted(?: on| date)?)$/i.test(text);
     const deliverable=/^(?:deliverables?|graded work|due\s*\/\s*other topics|related lab\s*&\s*quiz)$/i.test(text);
@@ -84,6 +84,13 @@ export function columnsFromHeader(row:PdfRow):TableColumn[]|undefined {
   });
   const grading=cols.some(c=>c.role==='weight'||c.role==='date'||c.role==='releaseDate');
   if(grading)for(const col of cols)if(col.role==='deliverable')col.role='title';
+  // A bare Date belongs to the graded component when the table is keyed by
+  // assessment title and weight and has no separate schedule or date lane.
+  if(cols.some(c=>c.role==='title')&&cols.some(c=>c.role==='weight')&&
+      !cols.some(c=>c.role==='date'||c.role==='releaseDate')) {
+    const dateColumns=cols.filter(c=>c.role==='scheduleDate');
+    if(dateColumns.length===1&&/^date$/i.test(row.cells[cols.indexOf(dateColumns[0])].text))dateColumns[0].role='date';
+  }
   if(cols.some(c=>c.role==='title'||c.role==='deliverable')&&(grading||cols.some(c=>c.role==='scheduleDate')))return cols;
 }
 

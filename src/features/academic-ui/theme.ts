@@ -1,6 +1,8 @@
 export type ThemeChoice = 'original' | 'light' | 'dark';
+export type PaletteChoice = 'cobalt' | 'indigo' | 'slate' | 'violet' | 'amethyst' | 'periwinkle';
 
 export const THEME_STORAGE_KEY = 'motion-appearance';
+export const PALETTE_STORAGE_KEY = 'motion-palette';
 
 export const themeOptions: readonly {
   id: ThemeChoice;
@@ -11,22 +13,75 @@ export const themeOptions: readonly {
   {
     id: 'original',
     label: 'Original',
-    description: 'Soft color across the workspace',
-    swatches: ['#e2ecfa', '#4964a2', '#fceee8']
+    description: 'Soft tinted backdrop with colorful cards',
+    swatches: ['#e2ecfa', '#2f5fd0', '#f5f7fd']
   },
   {
     id: 'light',
     label: 'Light',
-    description: 'Restrained neutral light workspace',
-    swatches: ['#f4f5f7', '#2c5da6', '#ffffff']
+    description: 'Clean white workspace with colorful cards',
+    swatches: ['#f4f6f9', '#2563eb', '#ffffff']
   },
   {
     id: 'dark',
     label: 'Dark',
-    description: 'Restrained graphite dark workspace',
-    swatches: ['#15171b', '#8fa4e8', '#1e2127']
+    description: 'Graphite dark workspace with vibrant cards',
+    swatches: ['#15171b', '#7da2f8', '#1e2127']
   }
 ];
+
+export const paletteOptions: readonly {
+  id: PaletteChoice;
+  label: string;
+  description: string;
+  swatch: string;
+  tint: string;
+}[] = [
+  {
+    id: 'cobalt',
+    label: 'Ocean Cobalt',
+    description: 'Crisp, clean royal blue',
+    swatch: '#2563eb',
+    tint: '#e8f0fe'
+  },
+  {
+    id: 'indigo',
+    label: 'Deep Indigo',
+    description: 'Balanced classic blue-indigo',
+    swatch: '#4338ca',
+    tint: '#ebeafd'
+  },
+  {
+    id: 'slate',
+    label: 'Nordic Slate',
+    description: 'Calm cool steel blue',
+    swatch: '#335c81',
+    tint: '#e8eff5'
+  },
+  {
+    id: 'violet',
+    label: 'Electric Violet',
+    description: 'Modern rich violet',
+    swatch: '#6d28d9',
+    tint: '#f0e9fe'
+  },
+  {
+    id: 'amethyst',
+    label: 'Soft Plum',
+    description: 'Warm muted purple',
+    swatch: '#7e3f8f',
+    tint: '#f4eaf7'
+  },
+  {
+    id: 'periwinkle',
+    label: 'Original Mist',
+    description: 'Classic soft periwinkle blue',
+    swatch: '#4964a2',
+    tint: '#e9edf9'
+  }
+];
+
+const validPalettes = new Set<string>(paletteOptions.map(p => p.id));
 
 export function resolveStoredTheme(): ThemeChoice {
   try {
@@ -39,6 +94,14 @@ export function resolveStoredTheme(): ThemeChoice {
   return 'original';
 }
 
+export function resolveStoredPalette(): PaletteChoice {
+  try {
+    const saved = localStorage.getItem(PALETTE_STORAGE_KEY);
+    if (saved && validPalettes.has(saved)) return saved as PaletteChoice;
+  } catch {}
+  return 'cobalt';
+}
+
 export function applyTheme(theme: ThemeChoice, persist = true) {
   document.documentElement.dataset.appearance = theme;
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
@@ -48,7 +111,15 @@ export function applyTheme(theme: ThemeChoice, persist = true) {
   }
 }
 
+export function applyPalette(palette: PaletteChoice, persist = true) {
+  document.documentElement.dataset.palette = palette;
+  if (persist) {
+    try { localStorage.setItem(PALETTE_STORAGE_KEY, palette); } catch {}
+  }
+}
+
 export function syncLegacySystemTheme(): () => void {
+  applyPalette(resolveStoredPalette(), false);
   try {
     if (localStorage.getItem(THEME_STORAGE_KEY) !== 'system') return () => {};
     const query = window.matchMedia('(prefers-color-scheme: dark)');

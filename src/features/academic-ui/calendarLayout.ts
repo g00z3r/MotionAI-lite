@@ -1,4 +1,4 @@
-import { academicDeadlines, academicOccurrences, activityLabels, eventLabels } from '../../../shared/academicCalendar';
+import { academicDeadlines, academicOccurrences, activityLabels, calendarDay, eventLabels } from '../../../shared/academicCalendar';
 import { localParts, overlapsLocalDates } from '../../../shared/calendarTime';
 import type { StudentContext, StudySession } from '../../../shared/types';
 import { assessmentKind, provisionalStudy } from '../../../shared/studyWorkload';
@@ -43,9 +43,15 @@ export interface CalendarEntry {
   preview?: boolean;
   confirmed?: boolean;
   courseColor?: string;
+  source?: string;
 }
 
 export function calendarEntries(s: StudentContext, date: string, types: ReadonlySet<CalendarType>, previews: StudySession[] = []): CalendarEntry[] {
+  if (date > calendarDay(s.today, 13)) {
+    const placements = new Set(s.proposals.filter(row => row.status === 'applied').flatMap(row => row.intent?.moves?.map(move => move.sessionId) ?? []));
+    s = { ...s, sessions: s.sessions.filter(item => item.date !== date || item.status !== 'planned' ||
+      item.reserved || item.userPlaced || item.blockKind || item.seriesId || placements.has(item.id)) };
+  }
   const previewIds = new Set(previews.filter(item => item.date === date).map(item => item.id));
   if (previewIds.size) s = { ...s, sessions: [...s.sessions, ...previews.filter(item => previewIds.has(item.id))] };
   const sessions = new Map(s.sessions.filter(item => item.date === date).map(item => [item.id, item]));
@@ -84,6 +90,17 @@ export function calendarEntries(s: StudentContext, date: string, types: Readonly
     if (event.allDay && overlapsLocalDates(event.start, event.end, date, date, s.profile.timezone)) {
       untimed.push({ id:event.id, date, title:event.title, type:'personal', label:'Imported calendar', allDay:true });
     }
+  }
+  if (date >= s.semester.start && date <= s.semester.end) {
+    for (const item of s.schoolDates ?? []) {
+      if (date >= item.start && date <= item.end) untimed.push({
+        id: 'school-date:' + item.title + ':' + item.start, date, title: item.title,
+        type: 'personal', label: 'School dates', allDay: true, source: item.source
+      });
+    }
+    if (s.studyDaysOff?.includes(date)) untimed.push({
+      id: 'study-day-off:' + date, date, title: 'Day off study', type: 'personal', label: 'Study plan', allDay: true
+    });
   }
   for (const item of sessions.values()) {
     if (item.mode === 'flexible') untimed.push({ id: item.id, date, title: item.title, type: 'study',

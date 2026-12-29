@@ -1,12 +1,13 @@
 import { clockLabel, dateRange, longDate } from './workspaceDates';
 import { localParts } from '../../../shared/calendarTime';
 import { calendarDay } from '../../../shared/academicCalendar';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { CalendarImportPreview, CalendarImportSelection } from '../../../shared/integrations';
 import type { TimetableExtraction } from '../../../shared/timetable';
 import { services } from '../../api';
 import type { EditorProps } from './Editors';
 import { ConnectedSources } from './ConnectedSources';
+import { WorkspaceDialog } from './WorkspaceDialog';
 
 const message = (error: unknown) => error instanceof Error
   ? error.message.replace(/^[A-Z_]+:\s*/, '')
@@ -68,14 +69,14 @@ export function CalendarIntegration({ editor, openTimetable, busy }: { editor: E
   const [preview, setPreview] = useState<CalendarImportPreview>();
   const [picked, setPicked] = useState<string[]>([]);
   const [mode, setMode] = useState<CalendarImportSelection['mode']>('display');
-  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const stale = !!preview && (preview.sourceRevision !== s.revision || preview.semesterId !== s.semester.id);
   const eligible = preview?.events.filter(event => event.status !== 'saved') ?? [];
   const eventTime = (stamp: string) => localParts(Date.parse(stamp), s.profile.timezone);
-
-  useEffect(() => {
-    if (preview) reviewHeading.current?.focus();
-  }, [preview]);
+  const groups = [
+    { status: 'add', title: 'New events' },
+    { status: 'changed', title: 'Changed at the source' },
+    { status: 'saved', title: 'Already saved' }
+  ] as const;
 
   function showPreview(data: CalendarImportPreview) {
     setStatus('');
@@ -137,32 +138,41 @@ export function CalendarIntegration({ editor, openTimetable, busy }: { editor: E
           </form>
         }/>
       {status && <p role="status">{status}</p>}
-      {preview && <section className="connection-section calendar-integration" aria-label="Calendar import review">
-        <h2 ref={reviewHeading} tabIndex={-1}>{preview.sourceName}</h2>
-        {preview.warnings.map(warning => <p key={warning}>{warning}</p>)}
+      {preview && <WorkspaceDialog title="Calendar import review" close={() => { if (!busy) setPreview(undefined); }}>
+        <p><strong>{preview.sourceName}</strong> · {picked.length} selected</p>
+        {preview.warnings.length > 0 && <div role="status">
+          <strong>Needs attention</strong>
+          <ul>{preview.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+        </div>}
         {stale && <p role="status">The semester changed. Review the source again before saving.</p>}
         {!preview.events.length ? <p>No events overlap this semester.</p> : <>
-          <div className="form-actions">
-            <p>{preview.events.length} events · {picked.length} selected</p>
-            {eligible.length > 0 && <button type="button" className="text-button" onClick={() =>
-              setPicked(picked.length === eligible.length ? [] : eligible.map(event => event.id))}>
-              {picked.length === eligible.length ? 'Clear selection' : 'Select all changes'}
-            </button>}
-          </div>
-          <ul className="calendar-import-events">
-            {preview.events.map(event => <li key={event.id}>
+          {groups.map(group => {
+            const events = preview.events.filter(event => event.status === group.status);
+            if (!events.length) return null;
+            const ids = new Set(events.map(event => event.id));
+            const allSelected = events.every(event => picked.includes(event.id));
+            return <details key={group.status} className="workspace-disclosure">
+              <summary>{group.title} · {events.length}{group.status !== 'saved' && ` · ${picked.filter(id => ids.has(id)).length} selected`}</summary>
+              {group.status !== 'saved' && <button type="button" className="text-button" disabled={busy || stale}
+                onClick={() => setPicked(previous => allSelected ? previous.filter(id => !ids.has(id)) : [...new Set([...previous, ...ids])])}>
+                {allSelected ? 'Clear group' : 'Select group'}
+              </button>}
+              <ul className="calendar-import-events">
+              {events.map(event => <li key={event.id}>
               <label className="planning-toggle-card">
-                <input type="checkbox" checked={picked.includes(event.id)} disabled={event.status === 'saved' || stale || busy}
+                {event.status !== 'saved' && <input type="checkbox" checked={picked.includes(event.id)} disabled={stale || busy}
                   onChange={change => setPicked(previous => change.target.checked ? [...previous, event.id] : previous.filter(id => id !== event.id))}/>
+                }
                 <span><strong>{event.title}</strong><small>
                   {event.allDay ? dateRange(eventTime(event.start).date, calendarDay(eventTime(event.end).date, -1)) : longDate(eventTime(event.start).date)}
                   {event.allDay ? ' · All day' : ` · ${clockLabel(eventTime(event.start).minutes)}–${eventTime(event.start).date !== eventTime(event.end).date ? longDate(eventTime(event.end).date) + ' · ' : ''}${clockLabel(eventTime(event.end).minutes)}`}
                   {event.location && ` · ${event.location}`}
-                  {event.status === 'saved' ? ' · Already saved' : event.status === 'changed' ? ' · Changed at source' : ''}
                 </small></span>
               </label>
-            </li>)}
-          </ul>
+              </li>)}
+              </ul>
+            </details>;
+          })}
           {eligible.length > 0 && <div className="edit-form">
             <label>Use selected events for
               <select value={mode} disabled={busy} onChange={event => setMode(event.target.value === 'busy' ? 'busy' : 'display')}>
@@ -172,9 +182,7 @@ export function CalendarIntegration({ editor, openTimetable, busy }: { editor: E
             <button type="button" disabled={busy || stale || !picked.length} onClick={() => void apply()}>Save selected events</button>
           </div>}
         </>}
-        <div className="form-actions">
-          <button type="button" className="text-button" onClick={() => setPreview(undefined)}>Close review</button>
-        </div>
-      </section>}
+        {status && <p role="status">{status}</p>}
+      </WorkspaceDialog>}
   </section>;
 }

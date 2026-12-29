@@ -24,7 +24,7 @@ export async function readMeta(docId: string): Promise<DocumentMeta> {
 }
 
 export const evaluationOnlySource = (meta: DocumentMeta) =>
-  /\bevaluation\s+only\b|\bnot\s+(?:for|cleared for)\s+(?:model\s+)?(?:fitting|training)\b/i.test(meta.source.permissionNote ?? '');
+  /\bevaluation\s+only\b|\bnot\s+(?:for|cleared for)\s+(?:model\s+)?(?:fitting|training)\b|\bcached evaluation corpus\b|\balready in evaluation[\\/]/i.test(meta.source.permissionNote ?? '');
 export const writeMeta = (meta: DocumentMeta) => withLock(() => writeJson(join(docDir(meta.docId), 'meta.json'), documentMetaSchema.parse(meta)));
 
 export async function readAnnotation(docId: string): Promise<Annotation | undefined> {

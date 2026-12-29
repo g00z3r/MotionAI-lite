@@ -48,6 +48,8 @@ export const services: ApplicationServices = {
   updateSemester: i=>callService("updateSemester",i), listSemesters: i=>callService("listSemesters",i), createSemester: i=>callService("createSemester",i),selectSemester: i=>callService("selectSemester",i),saveCourse:i=>callService("saveCourse",i),saveAssessment:i=>callService("saveAssessment",i),saveDocument:i=>callService("saveDocument",i),removeDocument:i=>callService("removeDocument",i),
   getWorkloadOutlook:input=>callService('getWorkloadOutlook',input),
   getStudyPreview:input=>callService('getStudyPreview',input),
+  previewStudyPlan:input=>callService('previewStudyPlan',input),
+  extendStudyPlan:input=>callService('extendStudyPlan',input),
   saveWorkload:input=>callService('saveWorkload',input),
   getStudentContext: input => callService('getStudentContext',input),
   updateStudentProfile: input => callService('updateStudentProfile',input),

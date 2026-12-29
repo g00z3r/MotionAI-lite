@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en" data-appearance="original">
+<html lang="en" data-appearance="original" data-palette="cobalt">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta name="color-scheme" content="light"/>
   <link rel="icon" href="/motion.svg" type="image/svg+xml"/>
+  <link rel="alternate icon" href="/motion.ico" type="image/x-icon"/>
   <link rel="preload" href="/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin/>
   <script>
-    // Apply the saved theme before first paint; default new users to Original.
+    // Apply the saved theme and accent palette before first paint.
     try {
       const saved = localStorage.getItem('motion-appearance');
       const resolved = saved === 'original' || saved === 'light' || saved === 'dark'
@@ -16,6 +17,9 @@
           ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
           : 'original';
       document.documentElement.dataset.appearance = resolved;
+      const savedPalette = localStorage.getItem('motion-palette');
+      const validPalettes = ['cobalt', 'indigo', 'slate', 'violet', 'amethyst', 'periwinkle'];
+      document.documentElement.dataset.palette = validPalettes.includes(savedPalette || '') ? savedPalette : 'cobalt';
       const scheme = document.querySelector('meta[name="color-scheme"]');
       if (scheme) scheme.content = resolved === 'dark' ? 'dark' : 'light';
     } catch {}

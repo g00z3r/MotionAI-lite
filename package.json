@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --import tsx server/index.ts --dev",
     "build": "tsc --noEmit && vite build",
+    "desktop": "electron integrations/desktop/main.cjs",
     "build:desktop": "node scripts/package-desktop.mjs",
     "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
     "test": "tsx --test tests/*.test.ts",
